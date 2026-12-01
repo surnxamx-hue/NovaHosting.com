@@ -689,6 +689,7 @@ test('Unified cluster storage pool, vRAM allocation, and package-free hosting pr
   createdUserIds.push((reg.json.user as { id: number }).id);
 
   // Provision hosting without planId (package-free mode)
+  db.prepare("UPDATE server_nodes SET cpu_usage_pct = 0 WHERE node_code = 'node-01'").run();
   const prov = await api('POST', '/portal/hosting', {
     token,
     body: {

@@ -310,11 +310,27 @@ $router->add('GET', '/api/plans', function () use ($pdo): void {
     Router::json(['plans' => $plans]);
 });
 
+$router->add('GET', '/api/auth/status', function () use ($pdo): void {
+    $adminRow = $pdo->query("
+        SELECT u.id
+        FROM users u
+        JOIN user_roles ur ON ur.user_id = u.id
+        JOIN roles r ON r.id = ur.role_id
+        WHERE r.name IN ('admin', 'super_admin') AND u.deleted_at IS NULL
+        LIMIT 1
+    ")->fetch();
+    Router::json([
+        'adminClaimed' => (bool) $adminRow,
+        'envPasscodeConfigured' => Env::get('ADMIN_PASSCODE', '') !== '',
+    ]);
+});
+
 $router->add('POST', '/api/auth/register', function () use ($pdo): void {
     $body = Router::jsonBody();
     $email = strtolower(trim((string) ($body['email'] ?? '')));
     $pass = (string) ($body['password'] ?? '');
-    $name = trim((string) ($body['full_name'] ?? ''));
+    $name = trim((string) ($body['fullName'] ?? $body['full_name'] ?? ''));
+    $company = trim((string) ($body['company'] ?? ''));
 
     if (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($pass) < 8 || $name === '') {
         Router::json(['error' => tr('auth.invalid_input')], 400);
@@ -337,7 +353,7 @@ $router->add('POST', '/api/auth/register', function () use ($pdo): void {
         $uid = (int) $pdo->lastInsertId();
         $roleId = (int) $pdo->query("SELECT id FROM roles WHERE name = 'customer'")->fetchColumn();
         $pdo->prepare('INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)')->execute([$uid, $roleId]);
-        $pdo->prepare('INSERT INTO user_profiles (user_id) VALUES (?)')->execute([$uid]);
+        $pdo->prepare('INSERT INTO user_profiles (user_id, company) VALUES (?, ?)')->execute([$uid, $company]);
         $pdo->commit();
     } catch (\Throwable $e) {
         $pdo->rollBack();

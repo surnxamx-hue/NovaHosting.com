@@ -57,6 +57,44 @@ php nova-hosting/database/migrate_sqlite_to_mysql.php --sqlite=/tmp/nova_control
 
 หรือแตกไฟล์ `nova-hosting-php82-multinode.zip` ไปยัง `C:\xampp\htdocs\nova-hosting` (XAMPP) หรือ `/var/www/nova-hosting` (Ubuntu LTS) ตั้งค่า `.env` จาก `.env.example` แล้วเปิด `/install/index.php` ดูคู่มือ Production เต็มรูปแบบที่ `nova-hosting/OPERATIONS.md`
 
+## Deploy Control Plane บน Cloudflare Workers + D1 + R2
+
+Worker ใช้ D1 สำหรับ control-plane database และ R2 สำหรับ tenant files, SQL dumps, SSL metadata และ backup archives:
+
+1. สร้าง D1 และ R2:
+
+   ```bash
+   npx wrangler d1 create nova-hosting
+   npx wrangler r2 bucket create nova-hosting-storage
+   ```
+
+2. นำ `database_id` ที่ Wrangler คืนมาใส่ใน `wrangler.jsonc` แทนค่า placeholder จากนั้นใช้ชื่อ bucket ให้ตรงกับ bucket ที่สร้าง
+3. สร้าง schema บน D1 และ build/deploy Worker:
+
+   ```bash
+   npx wrangler d1 migrations apply nova-hosting --remote
+   npm run deploy:worker
+   ```
+
+4. กำหนด secrets ที่ใช้จริงก่อน deploy:
+
+   ```bash
+   npx wrangler secret put NOVA_SESSION_SECRET
+   npx wrangler secret put ADMIN_PASSCODE
+   npx wrangler secret put NODE_AGENT_SHARED_SECRET
+   npx wrangler secret put PAYMENT_WEBHOOK_SECRET
+   npx wrangler secret put CLOUDFLARE_API_TOKEN
+   ```
+
+   ตั้งค่า `APP_URL` เป็น URL ของ Control Plane ใน `wrangler.jsonc` (`vars`) หรือใน Cloudflare Worker settings
+5. (ทางเลือก) หากต้องใช้ endpoint ดาวน์โหลด PHP bundle ให้อัปโหลด ZIP ที่ไม่รวม `.env` และข้อมูล runtime ไปยัง R2:
+
+   ```bash
+   npx wrangler r2 object put nova-hosting-storage/system/php-bundle.zip --file ./nova-hosting-php82-multinode.zip
+   ```
+
+ห้าม deploy โดยใช้ `database_id` placeholder หรือ secrets ว่างใน production. คำสั่งด้านบนยังไม่ได้สร้าง Cloudflare resources ให้โดยอัตโนมัติจาก repository.
+
 ## ตัวแปรสภาพแวดล้อม (Environment Variables)
 
 ### ฝั่ง Node.js Control Plane (`/.env.example`)

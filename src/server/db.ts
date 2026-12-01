@@ -1,8 +1,9 @@
-import { DatabaseSync } from 'node:sqlite';
+import { createRequire } from 'node:module';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createD1Adapter, getD1Database, getRuntimeVariable } from './d1-runtime';
 import {
   isPostgres,
   prepare as pgPrepare,
@@ -24,7 +25,9 @@ const DB_PATH = process.env.NOVA_DB_PATH?.trim()
   ? path.resolve(process.env.NOVA_DB_PATH.trim())
   : path.join(DEFAULT_STORAGE_DIR, 'nova_control_plane.db');
 const DATA_DIR = path.dirname(DB_PATH);
+const d1Binding = getD1Database();
 
+export const isD1 = Boolean(d1Binding);
 export const DB_FILE_PATH = isPostgres ? PG_DB_FILE_PATH : DB_PATH;
 export const TENANTS_ROOT = isPostgres
   ? PG_TENANTS_ROOT
@@ -42,30 +45,38 @@ export const CERTS_ROOT = isPostgres
     ? path.resolve(process.env.NOVA_CERTS_ROOT.trim())
     : path.join(DATA_DIR, 'certs');
 
-fs.mkdirSync(DATA_DIR, { recursive: true });
-fs.mkdirSync(TENANTS_ROOT, { recursive: true });
-fs.mkdirSync(BACKUPS_ROOT, { recursive: true });
-fs.mkdirSync(CERTS_ROOT, { recursive: true });
+if (!isD1) {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.mkdirSync(TENANTS_ROOT, { recursive: true });
+  fs.mkdirSync(BACKUPS_ROOT, { recursive: true });
+  fs.mkdirSync(CERTS_ROOT, { recursive: true });
+}
 
 /** Unified db: Postgres (async prepare/get/run) or SQLite (sync) */
-export const db: any = isPostgres
-  ? {
+export const db: any = d1Binding
+  ? createD1Adapter(d1Binding)
+  : isPostgres
+    ? {
       prepare: pgPrepare,
       exec: (sql: string) => pgExec(sql),
     }
-  : (() => {
+    : (() => {
+      const require = createRequire(path.resolve(process.cwd(), 'package.json'));
+      const { DatabaseSync } = require('node:sqlite') as typeof import('node:sqlite');
       const sqlite = new DatabaseSync(DB_PATH);
       sqlite.exec('PRAGMA journal_mode = WAL;');
       sqlite.exec('PRAGMA foreign_keys = ON;');
       return sqlite;
     })();
 
-const SERVER_SECRET =
-  process.env.NOVA_SESSION_SECRET?.trim() ||
-  crypto.randomBytes(32).toString('hex');
+let cachedServerSecret: string | undefined;
 
 export function getServerSecret(): string {
-  return isPostgres ? pgGetServerSecret() : SERVER_SECRET;
+  if (isPostgres) return pgGetServerSecret();
+  cachedServerSecret ??=
+    getRuntimeVariable('NOVA_SESSION_SECRET')?.trim() ||
+    crypto.randomBytes(32).toString('hex');
+  return cachedServerSecret;
 }
 
 export async function suspendLegacyDemoCustomer(): Promise<void> {
@@ -98,7 +109,7 @@ export function verifyPassword(password: string, storedHash: string): boolean {
 
 export function encryptSecret(plaintext: string): string {
   if (isPostgres) return pgEncryptSecret(plaintext);
-  const key = crypto.createHash('sha256').update(SERVER_SECRET).digest();
+  const key = crypto.createHash('sha256').update(getServerSecret()).digest();
   const iv = crypto.randomBytes(12);
   const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
   const encrypted = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
@@ -111,7 +122,7 @@ export function decryptSecret(ciphertext: string): string {
   const parts = ciphertext.split(':');
   if (parts.length !== 3) throw new Error('Invalid encrypted secret format.');
   const [ivHex, tagHex, dataHex] = parts;
-  const key = crypto.createHash('sha256').update(SERVER_SECRET).digest();
+  const key = crypto.createHash('sha256').update(getServerSecret()).digest();
   const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(ivHex, 'hex'));
   decipher.setAuthTag(Buffer.from(tagHex, 'hex'));
   return Buffer.concat([
@@ -121,7 +132,7 @@ export function decryptSecret(ciphertext: string): string {
 }
 
 export function initSchemaAndSeed(): void {
-  if (isPostgres) {
+  if (isPostgres || isD1) {
     // Postgres schema is applied asynchronously via initPostgresSchemaAndSeed() in server.ts
     return;
   }
@@ -736,7 +747,7 @@ export function initSchemaAndSeed(): void {
 
   const dnsProvCount = (db.prepare('SELECT COUNT(*) as c FROM dns_providers').get() as { c: number }).c;
   if (dnsProvCount === 0) {
-    const envToken = process.env.CLOUDFLARE_API_TOKEN?.trim() || '';
+    const envToken = getRuntimeVariable('CLOUDFLARE_API_TOKEN')?.trim() || '';
     db.prepare(`
       INSERT INTO dns_providers (provider_name, account_label, encrypted_api_token, default_zone_name, is_configured)
       VALUES ('cloudflare', 'Cloudflare DNS API v4', ?, 'novahost.cloud', ?)
@@ -758,7 +769,7 @@ export function initSchemaAndSeed(): void {
 }
 
 export async function refreshLocalNodeMetrics(): Promise<void> {
-  if (isPostgres) {
+  if (isPostgres || isD1) {
     // Lightweight no-op metrics refresh on Postgres; agent heartbeats own real metrics.
     try {
       await db.prepare(`

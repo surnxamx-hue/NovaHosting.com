@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { getD1Database } from './d1-runtime';
 
 const connectionString =
   process.env.DATABASE_URL?.trim() ||
@@ -13,6 +14,7 @@ const connectionString =
   process.env.POSTGRES_PRISMA_URL?.trim() ||
   '';
 
+const isD1 = Boolean(getD1Database());
 export const isPostgres = Boolean(connectionString);
 
 let pgPool: any = null;
@@ -113,17 +115,20 @@ export const CERTS_ROOT = process.env.NOVA_CERTS_ROOT?.trim()
   ? path.resolve(process.env.NOVA_CERTS_ROOT.trim())
   : path.join(DATA_DIR, 'certs');
 
-fs.mkdirSync(DATA_DIR, { recursive: true });
-fs.mkdirSync(TENANTS_ROOT, { recursive: true });
-fs.mkdirSync(BACKUPS_ROOT, { recursive: true });
-fs.mkdirSync(CERTS_ROOT, { recursive: true });
+if (!isD1) {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.mkdirSync(TENANTS_ROOT, { recursive: true });
+  fs.mkdirSync(BACKUPS_ROOT, { recursive: true });
+  fs.mkdirSync(CERTS_ROOT, { recursive: true });
+}
 
-const SERVER_SECRET =
-  process.env.NOVA_SESSION_SECRET?.trim() ||
-  crypto.randomBytes(32).toString('hex');
+let serverSecret: string | undefined;
 
 export function getServerSecret(): string {
-  return SERVER_SECRET;
+  serverSecret ??=
+    process.env.NOVA_SESSION_SECRET?.trim() ||
+    crypto.randomBytes(32).toString('hex');
+  return serverSecret;
 }
 
 export function hashPassword(password: string): string {
@@ -143,7 +148,7 @@ export function verifyPassword(password: string, storedHash: string): boolean {
 }
 
 export function encryptSecret(plaintext: string): string {
-  const key = crypto.createHash('sha256').update(SERVER_SECRET).digest();
+  const key = crypto.createHash('sha256').update(getServerSecret()).digest();
   const iv = crypto.randomBytes(12);
   const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
   const encrypted = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
@@ -155,7 +160,7 @@ export function decryptSecret(ciphertext: string): string {
   const parts = ciphertext.split(':');
   if (parts.length !== 3) throw new Error('Invalid encrypted secret format.');
   const [ivHex, tagHex, dataHex] = parts;
-  const key = crypto.createHash('sha256').update(SERVER_SECRET).digest();
+  const key = crypto.createHash('sha256').update(getServerSecret()).digest();
   const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(ivHex, 'hex'));
   decipher.setAuthTag(Buffer.from(tagHex, 'hex'));
   return Buffer.concat([

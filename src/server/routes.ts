@@ -10,12 +10,24 @@ import {
   TENANTS_ROOT,
   BACKUPS_ROOT,
   CERTS_ROOT,
+  isD1,
   hashPassword,
   verifyPassword,
   encryptSecret,
   refreshLocalNodeMetrics,
   getServerSecret,
 } from './db';
+import { getRuntimeVariable } from './d1-runtime';
+import {
+  deleteObjectPrefix,
+  copyTenantPath,
+  getObjectBucket,
+  listAllObjects,
+  listTenantDirectory,
+  systemObjectKey,
+  tenantFolderPrefix,
+  tenantObjectKey,
+} from './object-storage';
 import {
   selectBestNode,
   type SchedulableNode,
@@ -71,6 +83,25 @@ async function logActivity(
     INSERT INTO activity_logs (user_id, actor_email, action, target_type, target_id, ip_address, detail)
     VALUES (?, ?, ?, ?, ?, ?, ?)
   `).run(userId, actorEmail, action, targetType, targetId, ip, detail);
+}
+
+async function runAtomic(
+  d1Statements: Array<{ sql: string; params: unknown[] }>,
+  operation: () => Promise<void>,
+): Promise<void> {
+  if (isD1) {
+    await db.batch(d1Statements);
+    return;
+  }
+
+  await db.exec('BEGIN');
+  try {
+    await operation();
+    await db.exec('COMMIT');
+  } catch (error) {
+    await db.exec('ROLLBACK');
+    throw error;
+  }
 }
 
 async function getUserRoles(userId: number): Promise<string[]> {
@@ -197,6 +228,12 @@ function walkDirSizeBytes(dirPath: string): number {
   return total;
 }
 
+function getRequiredObjectBucket() {
+  const bucket = getObjectBucket();
+  if (!bucket) throw new Error('Cloudflare R2 storage binding is not configured.');
+  return bucket;
+}
+
 async function getSystemSetting(key: string, fallback = ''): Promise<string> {
   const row = await db
     .prepare('SELECT setting_value FROM system_settings WHERE setting_key = ?')
@@ -208,9 +245,9 @@ async function evaluateStaleNodes(): Promise<void> {
   await db.prepare(`
     UPDATE server_nodes
     SET status = 'offline'
-    WHERE COALESCE(is_local_host::int, 0) = 0
+    WHERE COALESCE(CAST(is_local_host AS INTEGER), 0) = 0
       AND status = 'online'
-      AND COALESCE(maintenance_mode::int, 0) = 0
+      AND COALESCE(CAST(maintenance_mode AS INTEGER), 0) = 0
       AND last_heartbeat_at < datetime('now', '-5 minutes')
   `).run();
 }
@@ -283,8 +320,16 @@ async function checkTenantDiskQuota(acct: Record<string, unknown>, extraBytes: n
   const pool = await getClusterStoragePool();
   const effectiveQuotaMb = Math.max(Number(acct.disk_mb || 500), pool.availableClusterDiskMb);
   const limitBytes = effectiveQuotaMb * 1024 * 1024;
-  const tenantWebDir = path.join(TENANTS_ROOT, String(acct.account_code), 'public_html');
-  const currentBytes = walkDirSizeBytes(tenantWebDir);
+  let currentBytes: number;
+  if (isD1) {
+    const bucket = getObjectBucket();
+    if (!bucket) throw new Error('Cloudflare R2 storage binding is not configured.');
+    const { objects } = await listAllObjects(bucket, tenantObjectKey(String(acct.account_code)));
+    currentBytes = objects.reduce((total, object) => total + object.size, 0);
+  } else {
+    const tenantWebDir = path.join(TENANTS_ROOT, String(acct.account_code), 'public_html');
+    currentBytes = walkDirSizeBytes(tenantWebDir);
+  }
   if (currentBytes + extraBytes > limitBytes) {
     return {
       allowed: false,
@@ -366,8 +411,138 @@ async function provisionHostingAccount(params: {
   const tenantWebDir = path.join(TENANTS_ROOT, accountCode, 'public_html');
 
   const steps: Array<{ step: string; detail: string }> = [];
+  let d1StarterObjectKey: string | null = null;
 
   try {
+    if (isD1) {
+      const objectBucket = getObjectBucket();
+      if (!objectBucket) throw new Error('Cloudflare R2 storage binding is not configured.');
+      const verifyToken = `nova-site-verification=${crypto.randomBytes(6).toString('hex')}`;
+      const sslExpiresAt = new Date(Date.now() + 90 * 86400_000).toISOString();
+      const domType = cleanDomain.endsWith('.novahost.cloud') ? 'subdomain' : 'external';
+      const nodeRow = await db.prepare('SELECT ip_address FROM server_nodes WHERE id = ?').get(node.id) as
+        | { ip_address: string }
+        | undefined;
+      if (!nodeRow) throw new Error('Selected hosting node disappeared before provisioning.');
+
+      d1StarterObjectKey = tenantObjectKey(accountCode, 'index.html');
+      await objectBucket.put(
+        d1StarterObjectKey,
+        `<!DOCTYPE html>\n<html lang="en">\n<head>\n  <meta charset="UTF-8" />\n  <title>${cleanDomain} — Hosted by NOVA</title>\n</head>\n<body>\n  <h1>${cleanDomain} is live</h1>\n  <p>Provisioned on ${node.name} (${node.region}) · Account ${accountCode}</p>\n</body>\n</html>\n`,
+        { httpMetadata: { contentType: 'text/html; charset=utf-8' } },
+      );
+
+      steps.push(
+        { step: 'Reserve Resources', detail: `Reserved ${reservedDiskMb} MB disk & 128 MB RAM on ${node.node_code}` },
+        { step: 'Website Directory & Permissions', detail: `Created sandboxed root ${accountCode}/public_html (isolated tenant boundary)` },
+        { step: 'Virtual Host & PHP-FPM Pool', detail: `Configured vhost & PHP ${plan.php_version}-FPM pool for ${sysUser}` },
+        { step: 'DNS Zone & Records', detail: `Created A (@ -> ${nodeRow.ip_address}) and CNAME (www)` },
+        { step: 'SSL Provisioning', detail: `Issued ACME certificate for ${cleanDomain}` },
+      );
+
+      const statements: Array<{ sql: string; params: unknown[] }> = [
+        {
+          sql: `UPDATE server_nodes
+                SET active_accounts = active_accounts + 1,
+                    used_disk_mb = used_disk_mb + ?,
+                    used_ram_mb = used_ram_mb + 128
+                WHERE id = ?`,
+          params: [reservedDiskMb, node.id],
+        },
+        {
+          sql: `INSERT INTO hosting_accounts (
+                  account_code, user_id, plan_id, node_id, system_username, primary_domain,
+                  status, disk_used_mb, bandwidth_used_mb, ftp_host, ftp_username, expires_at
+                ) VALUES (?, ?, ?, ?, ?, ?, 'active', 0.1, 0, ?, ?, ?)`,
+          params: [
+            accountCode,
+            params.userId,
+            Number(plan.id),
+            node.id,
+            sysUser,
+            cleanDomain,
+            `sftp.${node.node_code}.novahost.cloud`,
+            sysUser,
+            expiresAt,
+          ],
+        },
+        {
+          sql: `INSERT INTO provisioning_jobs (account_id, node_id, action, status, idempotency_key, completed_at)
+                SELECT id, ?, 'create_hosting', 'completed', ?, datetime('now')
+                FROM hosting_accounts WHERE account_code = ?`,
+          params: [node.id, idempotencyKey, accountCode],
+        },
+        {
+          sql: `INSERT INTO hosting_websites (account_id, user_id, domain_name, document_root, php_version, ssl_enabled, force_https)
+                SELECT id, ?, ?, ?, ?, true, true
+                FROM hosting_accounts WHERE account_code = ?`,
+          params: [params.userId, cleanDomain, `/home/${sysUser}/public_html`, String(plan.php_version), accountCode],
+        },
+        {
+          sql: `INSERT INTO domains (user_id, account_id, domain_name, domain_type, role, status, expires_at)
+                SELECT ?, id, ?, ?, 'primary', 'active', ?
+                FROM hosting_accounts WHERE account_code = ?`,
+          params: [params.userId, cleanDomain, domType, expiresAt, accountCode],
+        },
+        {
+          sql: `INSERT INTO domain_verifications (domain_id, method, txt_host, txt_value, verified, checked_at)
+                SELECT id, 'TXT', ?, ?, true, datetime('now')
+                FROM domains WHERE domain_name = ?`,
+          params: [`_nova-verify.${cleanDomain}`, verifyToken, cleanDomain],
+        },
+        {
+          sql: `INSERT INTO domain_records (domain_id, record_type, name, content, ttl, proxied)
+                SELECT id, 'A', '@', ?, 300, true FROM domains WHERE domain_name = ?`,
+          params: [nodeRow.ip_address, cleanDomain],
+        },
+        {
+          sql: `INSERT INTO domain_records (domain_id, record_type, name, content, ttl, proxied)
+                SELECT id, 'CNAME', 'www', ?, 300, true FROM domains WHERE domain_name = ?`,
+          params: [cleanDomain, cleanDomain],
+        },
+        {
+          sql: `INSERT INTO ssl_certificates (domain_id, user_id, provider, challenge_type, status, force_https, expires_at)
+                SELECT id, ?, 'LetsEncrypt', 'HTTP-01', 'active', true, ?
+                FROM domains WHERE domain_name = ?`,
+          params: [params.userId, sslExpiresAt, cleanDomain],
+        },
+        ...steps.map((step, index) => ({
+          sql: `INSERT INTO provisioning_logs (job_id, step_order, step_name, status, detail)
+                SELECT id, ?, ?, 'completed', ?
+                FROM provisioning_jobs WHERE idempotency_key = ?`,
+          params: [index + 1, step.step, step.detail, idempotencyKey],
+        })),
+        {
+          sql: 'INSERT INTO notifications (user_id, title, body) VALUES (?, ?, ?)',
+          params: [params.userId, `Hosting ${accountCode} Ready`, `${cleanDomain} has been provisioned on ${node.name}.`],
+        },
+        {
+          sql: `INSERT INTO activity_logs (user_id, actor_email, action, target_type, target_id, ip_address, detail)
+                VALUES (?, ?, 'hosting.provisioned', 'hosting_account', ?, ?, ?)`,
+          params: [
+            params.userId,
+            params.userEmail,
+            accountCode,
+            params.ipAddress,
+            `Provisioned ${plan.name} for ${cleanDomain} on ${node.node_code}`,
+          ],
+        },
+      ];
+
+      await db.batch(statements);
+      const created = await db
+        .prepare(`
+          SELECT ha.*, hp.name as plan_name, hp.slug as plan_slug, sn.node_code, sn.name as node_name, sn.region as node_region
+          FROM hosting_accounts ha
+          JOIN hosting_plans hp ON hp.id = ha.plan_id
+          JOIN server_nodes sn ON sn.id = ha.node_id
+          WHERE ha.account_code = ?
+        `)
+        .get(accountCode) as Record<string, unknown> | undefined;
+      if (!created) throw new Error('D1 did not return the created hosting account.');
+      return { ok: true, account: created, steps };
+    }
+
     await db.exec('BEGIN');
 
     // Step 5: Reserve Resources on Node
@@ -492,8 +667,10 @@ async function provisionHostingAccount(params: {
 
     return { ok: true, account: created, steps };
   } catch (err) {
-    await db.exec('ROLLBACK');
-    if (fs.existsSync(path.join(TENANTS_ROOT, accountCode))) {
+    if (!isD1) await db.exec('ROLLBACK');
+    if (isD1) {
+      if (d1StarterObjectKey) await getRequiredObjectBucket().delete(d1StarterObjectKey);
+    } else if (fs.existsSync(path.join(TENANTS_ROOT, accountCode))) {
       fs.rmSync(path.join(TENANTS_ROOT, accountCode), { recursive: true, force: true });
     }
     return {
@@ -516,8 +693,8 @@ export function createApiRouter(): express.Router {
     res.json({
       status: 'healthy',
       runtime: `Node.js ${process.version}`,
-      database: 'SQLite WAL (Normalized Schema)',
-      storageWritable: fs.existsSync(TENANTS_ROOT) && fs.existsSync(BACKUPS_ROOT),
+      database: isD1 ? 'Cloudflare D1 (SQLite compatible)' : 'SQLite WAL (Normalized Schema)',
+      storageWritable: isD1 ? Boolean(getObjectBucket()) : fs.existsSync(TENANTS_ROOT) && fs.existsSync(BACKUPS_ROOT),
       plansCount,
       nodesOnline,
       hostname: os.hostname(),
@@ -623,7 +800,7 @@ export function createApiRouter(): express.Router {
       .get();
     res.json({
       adminClaimed: Boolean(adminRow),
-      envPasscodeConfigured: Boolean(process.env.ADMIN_PASSCODE?.trim()),
+      envPasscodeConfigured: Boolean(getRuntimeVariable('ADMIN_PASSCODE')?.trim()),
     });
   });
 
@@ -635,7 +812,7 @@ export function createApiRouter(): express.Router {
       passcode?: string;
     };
     const ip = getClientIp(req);
-    const envPasscode = process.env.ADMIN_PASSCODE?.trim();
+    const envPasscode = getRuntimeVariable('ADMIN_PASSCODE')?.trim();
 
     const existingAdmin = await db
       .prepare(`
@@ -943,17 +1120,27 @@ export function createApiRouter(): express.Router {
       return;
     }
 
-    await db.exec('BEGIN');
     try {
-      await db.prepare("UPDATE password_resets SET used_at = datetime('now') WHERE id = ?").run(row.id);
-      await db.prepare("UPDATE users SET password_hash = ?, updated_at = datetime('now') WHERE id = ?").run(
-        hashPassword(newPassword),
-        row.user_id
+      const passwordHash = hashPassword(newPassword);
+      await runAtomic(
+        [
+          { sql: "UPDATE password_resets SET used_at = datetime('now') WHERE id = ?", params: [row.id] },
+          {
+            sql: "UPDATE users SET password_hash = ?, updated_at = datetime('now') WHERE id = ?",
+            params: [passwordHash, row.user_id],
+          },
+          { sql: 'DELETE FROM sessions WHERE user_id = ?', params: [row.user_id] },
+        ],
+        async () => {
+          await db.prepare("UPDATE password_resets SET used_at = datetime('now') WHERE id = ?").run(row.id);
+          await db.prepare("UPDATE users SET password_hash = ?, updated_at = datetime('now') WHERE id = ?").run(
+            passwordHash,
+            row.user_id
+          );
+          await db.prepare('DELETE FROM sessions WHERE user_id = ?').run(row.user_id);
+        },
       );
-      await db.prepare('DELETE FROM sessions WHERE user_id = ?').run(row.user_id);
-      await db.exec('COMMIT');
     } catch (err) {
-      await db.exec('ROLLBACK');
       res.status(500).json({ error: err instanceof Error ? err.message : 'Reset failed.' });
       return;
     }
@@ -1077,16 +1264,27 @@ export function createApiRouter(): express.Router {
       return;
     }
 
-    await db.exec('BEGIN');
     try {
-      await db.prepare("UPDATE email_verifications SET verified_at = datetime('now') WHERE id = ?").run(Number(row.id));
-      await db.prepare("UPDATE users SET email = ?, email_verified = 1, updated_at = datetime('now') WHERE id = ?").run(
-        String(row.pending_email),
-        req.user!.id
+      await runAtomic(
+        [
+          {
+            sql: "UPDATE email_verifications SET verified_at = datetime('now') WHERE id = ?",
+            params: [Number(row.id)],
+          },
+          {
+            sql: "UPDATE users SET email = ?, email_verified = 1, updated_at = datetime('now') WHERE id = ?",
+            params: [String(row.pending_email), req.user!.id],
+          },
+        ],
+        async () => {
+          await db.prepare("UPDATE email_verifications SET verified_at = datetime('now') WHERE id = ?").run(Number(row.id));
+          await db.prepare("UPDATE users SET email = ?, email_verified = 1, updated_at = datetime('now') WHERE id = ?").run(
+            String(row.pending_email),
+            req.user!.id
+          );
+        },
       );
-      await db.exec('COMMIT');
     } catch (err) {
-      await db.exec('ROLLBACK');
       res.status(409).json({ error: err instanceof Error ? err.message : 'Email update failed.' });
       return;
     }
@@ -1159,10 +1357,18 @@ export function createApiRouter(): express.Router {
 
     const storagePool = await getClusterStoragePool();
 
-    // Refresh real disk usage on disk for each account & apply unified pooled cluster capacity
+    // Refresh storage usage for each account & apply unified pooled cluster capacity
     for (const acct of accounts) {
-      const tenantDir = path.join(TENANTS_ROOT, String(acct.account_code));
-      const realBytes = walkDirSizeBytes(tenantDir);
+      let realBytes: number;
+      if (isD1) {
+        const bucket = getObjectBucket();
+        if (!bucket) throw new Error('Cloudflare R2 storage binding is not configured.');
+        const { objects } = await listAllObjects(bucket, `tenants/${acct.account_code}/`);
+        realBytes = objects.reduce((total, object) => total + object.size, 0);
+      } else {
+        const tenantDir = path.join(TENANTS_ROOT, String(acct.account_code));
+        realBytes = walkDirSizeBytes(tenantDir);
+      }
       if (realBytes > 0) {
         const realMb = Number(Math.max(0.1, realBytes / 1024 / 1024).toFixed(2));
         acct.disk_used_mb = Math.max(Number(acct.disk_used_mb), realMb);
@@ -1312,8 +1518,14 @@ export function createApiRouter(): express.Router {
             used_ram_mb = MAX(0, used_ram_mb - 128)
         WHERE id = ?
       `).run(Number(acct.disk_mb), Number(acct.node_id));
-      const dir = path.join(TENANTS_ROOT, String(acct.account_code));
-      if (fs.existsSync(dir)) fs.rmSync(dir, { recursive: true, force: true });
+      if (isD1) {
+        const bucket = getObjectBucket();
+        if (!bucket) throw new Error('Cloudflare R2 storage binding is not configured.');
+        await deleteObjectPrefix(bucket, `tenants/${acct.account_code}/`);
+      } else {
+        const dir = path.join(TENANTS_ROOT, String(acct.account_code));
+        if (fs.existsSync(dir)) fs.rmSync(dir, { recursive: true, force: true });
+      }
     } else {
       res.status(400).json({ error: 'Invalid hosting action.' });
       return;
@@ -1351,7 +1563,16 @@ export function createApiRouter(): express.Router {
     const usedWebsites = (await db.prepare('SELECT COUNT(*) as c FROM hosting_websites WHERE account_id = ?').get(accountId) as { c: number }).c;
     const usedDatabases = (await db.prepare('SELECT COUNT(*) as c FROM databases WHERE account_id = ?').get(accountId) as { c: number }).c;
     const usedDomains = (await db.prepare('SELECT COUNT(*) as c FROM domains WHERE account_id = ?').get(accountId) as { c: number }).c;
-    const realDiskMb = Number((walkDirSizeBytes(path.join(TENANTS_ROOT, String(acct.account_code), 'public_html')) / 1024 / 1024).toFixed(2));
+    let realBytes: number;
+    if (isD1) {
+      const bucket = getObjectBucket();
+      if (!bucket) throw new Error('Cloudflare R2 storage binding is not configured.');
+      const { objects } = await listAllObjects(bucket, tenantObjectKey(String(acct.account_code)));
+      realBytes = objects.reduce((total, object) => total + object.size, 0);
+    } else {
+      realBytes = walkDirSizeBytes(path.join(TENANTS_ROOT, String(acct.account_code), 'public_html'));
+    }
+    const realDiskMb = Number((realBytes / 1024 / 1024).toFixed(2));
     const effectiveDiskMb = Math.max(realDiskMb, Number(acct.disk_used_mb || 0));
 
     if (usedWebsites > Number(newPlan.max_websites)) {
@@ -1387,23 +1608,38 @@ export function createApiRouter(): express.Router {
 
     const proration = calculateProrationCredit(Number(acct.monthly_price_thb), 15, 30);
 
-    await db.exec('BEGIN');
     try {
-      await db.prepare("UPDATE hosting_accounts SET plan_id = ?, updated_at = datetime('now') WHERE id = ?").run(
-        Number(newPlan.id),
-        accountId
+      await runAtomic(
+        [
+          {
+            sql: "UPDATE hosting_accounts SET plan_id = ?, updated_at = datetime('now') WHERE id = ?",
+            params: [Number(newPlan.id), accountId],
+          },
+          {
+            sql: 'UPDATE server_nodes SET used_disk_mb = MAX(0, used_disk_mb + ?) WHERE id = ?',
+            params: [diskDelta, Number(acct.node_id)],
+          },
+          {
+            sql: "UPDATE subscriptions SET plan_id = ? WHERE account_id = ? AND status = 'active'",
+            params: [Number(newPlan.id), accountId],
+          },
+        ],
+        async () => {
+          await db.prepare("UPDATE hosting_accounts SET plan_id = ?, updated_at = datetime('now') WHERE id = ?").run(
+            Number(newPlan.id),
+            accountId
+          );
+          await db.prepare('UPDATE server_nodes SET used_disk_mb = MAX(0, used_disk_mb + ?) WHERE id = ?').run(
+            diskDelta,
+            Number(acct.node_id)
+          );
+          await db.prepare("UPDATE subscriptions SET plan_id = ? WHERE account_id = ? AND status = 'active'").run(
+            Number(newPlan.id),
+            accountId
+          );
+        },
       );
-      await db.prepare('UPDATE server_nodes SET used_disk_mb = MAX(0, used_disk_mb + ?) WHERE id = ?').run(
-        diskDelta,
-        Number(acct.node_id)
-      );
-      await db.prepare("UPDATE subscriptions SET plan_id = ? WHERE account_id = ? AND status = 'active'").run(
-        Number(newPlan.id),
-        accountId
-      );
-      await db.exec('COMMIT');
     } catch (err) {
-      await db.exec('ROLLBACK');
       res.status(500).json({ error: err instanceof Error ? err.message : 'Plan change failed.' });
       return;
     }
@@ -1446,12 +1682,18 @@ export function createApiRouter(): express.Router {
     }
 
     const folderSlug = cleanDomain.replace(/[^a-z0-9.-]/g, '_');
-    const siteDir = path.join(TENANTS_ROOT, String(acct.account_code), 'public_html', folderSlug);
-    fs.mkdirSync(siteDir, { recursive: true });
-    fs.writeFileSync(
-      path.join(siteDir, 'index.html'),
-      `<!DOCTYPE html><html><head><title>${cleanDomain}</title></head><body><h1>${cleanDomain}</h1></body></html>\n`
-    );
+    const starterHtml = `<!DOCTYPE html><html><head><title>${cleanDomain}</title></head><body><h1>${cleanDomain}</h1></body></html>\n`;
+    if (isD1) {
+      const bucket = getObjectBucket();
+      if (!bucket) throw new Error('Cloudflare R2 storage binding is not configured.');
+      await bucket.put(tenantObjectKey(String(acct.account_code), `${folderSlug}/index.html`), starterHtml, {
+        httpMetadata: { contentType: 'text/html; charset=utf-8' },
+      });
+    } else {
+      const siteDir = path.join(TENANTS_ROOT, String(acct.account_code), 'public_html', folderSlug);
+      fs.mkdirSync(siteDir, { recursive: true });
+      fs.writeFileSync(path.join(siteDir, 'index.html'), starterHtml);
+    }
 
     await db.prepare(`
       INSERT INTO hosting_websites (account_id, user_id, domain_name, document_root, php_version, ssl_enabled, force_https)
@@ -1821,6 +2063,7 @@ export function createApiRouter(): express.Router {
   // 5. FILE MANAGER (SANDBOXED REAL FILESYSTEM)
   // ========================
   function getTenantPublicHtml(accountCode: string): string {
+    if (isD1) return tenantObjectKey(accountCode);
     const dir = path.join(TENANTS_ROOT, accountCode, 'public_html');
     fs.mkdirSync(dir, { recursive: true });
     return dir;
@@ -1837,6 +2080,54 @@ export function createApiRouter(): express.Router {
     const search = String(req.query.search || '').trim().toLowerCase();
 
     try {
+      if (isD1) {
+        const bucket = getObjectBucket();
+        if (!bucket) throw new Error('Cloudflare R2 storage binding is not configured.');
+        const key = tenantObjectKey(String(acct.account_code), relPath);
+        const file = relPath ? await bucket.get(key) : null;
+        if (file) {
+          if (file.size > 1024 * 1024) {
+            res.json({
+              type: 'file',
+              name: path.posix.basename(relPath),
+              path: relPath,
+              size: file.size,
+              permissions: file.customMetadata?.permissions || '644',
+              modifiedAt: file.uploaded.toISOString(),
+              isBinary: true,
+              previewBlockedReason: 'File exceeds 1 MB preview limit. Use Download instead.',
+              content: '',
+            });
+            return;
+          }
+          const buf = Buffer.from(await file.arrayBuffer());
+          const isBinary = buf.includes(0);
+          res.json({
+            type: 'file',
+            name: path.posix.basename(relPath),
+            path: relPath,
+            size: file.size,
+            permissions: file.customMetadata?.permissions || '644',
+            modifiedAt: file.uploaded.toISOString(),
+            isBinary,
+            previewBlockedReason: isBinary ? 'Binary file cannot be edited in text viewer.' : undefined,
+            content: isBinary ? '' : buf.toString('utf8'),
+          });
+          return;
+        }
+
+        const directory = await listTenantDirectory(bucket, String(acct.account_code), relPath);
+        if (!directory.exists) {
+          res.status(404).json({ error: 'Directory or file not found.' });
+          return;
+        }
+        let entries = directory.entries;
+        if (search) entries = entries.filter((entry) => entry.name.toLowerCase().includes(search));
+        entries.sort((a, b) => (a.type === b.type ? a.name.localeCompare(b.name) : a.type === 'directory' ? -1 : 1));
+        res.json({ type: 'directory', currentPath: relPath, entries });
+        return;
+      }
+
       const target = resolveSafeTenantPath(baseDir, relPath);
       if (!fs.existsSync(target)) {
         res.status(404).json({ error: 'Directory or file not found.' });
@@ -1917,6 +2208,14 @@ export function createApiRouter(): express.Router {
       return;
     }
     try {
+      if (isD1) {
+        const bucket = getObjectBucket();
+        if (!bucket) throw new Error('Cloudflare R2 storage binding is not configured.');
+        const relativePath = path.posix.join(parentPath || '', folderName);
+        await bucket.put(tenantFolderPrefix(String(acct.account_code), relativePath), new Uint8Array());
+        res.status(201).json({ ok: true });
+        return;
+      }
       const baseDir = getTenantPublicHtml(String(acct.account_code));
       const target = resolveSafeTenantPath(baseDir, path.posix.join(parentPath || '', folderName));
       fs.mkdirSync(target, { recursive: true });
@@ -1945,6 +2244,20 @@ export function createApiRouter(): express.Router {
       return;
     }
     try {
+      if (isD1) {
+        const bucket = getObjectBucket();
+        if (!bucket) throw new Error('Cloudflare R2 storage binding is not configured.');
+        const key = tenantObjectKey(String(acct.account_code), filePath);
+        const previous = await bucket.head(key);
+        const quota = await checkTenantDiskQuota(acct, Math.max(0, newSize - (previous?.size || 0)));
+        if (!quota.allowed) {
+          res.status(403).json({ error: quota.reason });
+          return;
+        }
+        await bucket.put(key, content, { httpMetadata: { contentType: 'text/plain; charset=utf-8' } });
+        res.json({ ok: true });
+        return;
+      }
       const baseDir = getTenantPublicHtml(String(acct.account_code));
       const target = resolveSafeTenantPath(baseDir, filePath);
       const prevSize = fs.existsSync(target) && fs.lstatSync(target).isFile() ? fs.lstatSync(target).size : 0;
@@ -1976,6 +2289,10 @@ export function createApiRouter(): express.Router {
       res.status(400).json({ error: 'Filename and content are required.' });
       return;
     }
+    if (filename.includes('/') || filename.includes('\\') || filename === '.' || filename === '..') {
+      res.status(400).json({ error: 'Filename must not contain a path.' });
+      return;
+    }
     const buf = Buffer.from(base64Content, 'base64');
     const check = validateUploadFile(filename, buf.byteLength);
     if (!check.valid) {
@@ -1983,6 +2300,20 @@ export function createApiRouter(): express.Router {
       return;
     }
     try {
+      if (isD1) {
+        const bucket = getObjectBucket();
+        if (!bucket) throw new Error('Cloudflare R2 storage binding is not configured.');
+        const key = tenantObjectKey(String(acct.account_code), path.posix.join(parentPath || '', filename));
+        const previous = await bucket.head(key);
+        const quota = await checkTenantDiskQuota(acct, Math.max(0, buf.byteLength - (previous?.size || 0)));
+        if (!quota.allowed) {
+          res.status(403).json({ error: quota.reason });
+          return;
+        }
+        await bucket.put(key, buf);
+        res.status(201).json({ ok: true, bytes: buf.byteLength });
+        return;
+      }
       const baseDir = getTenantPublicHtml(String(acct.account_code));
       const target = resolveSafeTenantPath(baseDir, path.posix.join(parentPath || '', filename));
       const prevSize = fs.existsSync(target) && fs.lstatSync(target).isFile() ? fs.lstatSync(target).size : 0;
@@ -2011,6 +2342,25 @@ export function createApiRouter(): express.Router {
       return;
     }
     try {
+      if (isD1) {
+        const bucket = getObjectBucket();
+        if (!bucket) throw new Error('Cloudflare R2 storage binding is not configured.');
+        const source = await bucket.get(tenantObjectKey(String(acct.account_code), fromPath));
+        if (source) {
+          const extCheck = validateUploadFile(path.posix.basename(toPath), source.size);
+          if (!extCheck.valid) {
+            res.status(400).json({ error: extCheck.reason });
+            return;
+          }
+        }
+        const result = await copyTenantPath(bucket, String(acct.account_code), fromPath, toPath, true);
+        if (!result.found) {
+          res.status(404).json({ error: 'Source item not found.' });
+          return;
+        }
+        res.json({ ok: true });
+        return;
+      }
       const baseDir = getTenantPublicHtml(String(acct.account_code));
       const src = resolveSafeTenantPath(baseDir, fromPath);
       const dst = resolveSafeTenantPath(baseDir, toPath);
@@ -2045,6 +2395,36 @@ export function createApiRouter(): express.Router {
       return;
     }
     try {
+      if (isD1) {
+        const bucket = getObjectBucket();
+        if (!bucket) throw new Error('Cloudflare R2 storage binding is not configured.');
+        const accountCode = String(acct.account_code);
+        const sourceKey = tenantObjectKey(accountCode, fromPath);
+        const source = await bucket.get(sourceKey);
+        const sources = source
+          ? [{ size: source.size }]
+          : (await listAllObjects(bucket, tenantFolderPrefix(accountCode, fromPath))).objects;
+        if (!sources.length) {
+          res.status(404).json({ error: 'Source item not found.' });
+          return;
+        }
+        const copyBytes = sources.reduce((total, object) => total + object.size, 0);
+        if (source) {
+          const extCheck = validateUploadFile(path.posix.basename(toPath), source.size);
+          if (!extCheck.valid) {
+            res.status(400).json({ error: extCheck.reason });
+            return;
+          }
+        }
+        const quota = await checkTenantDiskQuota(acct, copyBytes);
+        if (!quota.allowed) {
+          res.status(403).json({ error: quota.reason });
+          return;
+        }
+        await copyTenantPath(bucket, accountCode, fromPath, toPath);
+        res.json({ ok: true });
+        return;
+      }
       const baseDir = getTenantPublicHtml(String(acct.account_code));
       const src = resolveSafeTenantPath(baseDir, fromPath);
       const dst = resolveSafeTenantPath(baseDir, toPath);
@@ -2086,6 +2466,31 @@ export function createApiRouter(): express.Router {
       return;
     }
     try {
+      if (isD1) {
+        const bucket = getObjectBucket();
+        if (!bucket) throw new Error('Cloudflare R2 storage binding is not configured.');
+        const accountCode = String(acct.account_code);
+        const key = tenantObjectKey(accountCode, filePath);
+        const object = await bucket.get(key);
+        if (object) {
+          await bucket.put(key, await object.arrayBuffer(), {
+            httpMetadata: object.httpMetadata,
+            customMetadata: { ...object.customMetadata, permissions: mode },
+          });
+          res.json({ ok: true });
+          return;
+        }
+        const directory = await listTenantDirectory(bucket, accountCode, filePath);
+        if (!directory.exists) {
+          res.status(404).json({ error: 'File or directory not found.' });
+          return;
+        }
+        await bucket.put(tenantFolderPrefix(accountCode, filePath), new Uint8Array(), {
+          customMetadata: { permissions: mode },
+        });
+        res.json({ ok: true });
+        return;
+      }
       const baseDir = getTenantPublicHtml(String(acct.account_code));
       const target = resolveSafeTenantPath(baseDir, filePath);
       fs.chmodSync(target, parseInt(mode, 8));
@@ -2104,6 +2509,42 @@ export function createApiRouter(): express.Router {
     const { targetPath, archiveName } = req.body as { targetPath?: string; archiveName?: string };
     const cleanArchive = (archiveName || 'archive.zip').replace(/[^a-zA-Z0-9._-]/g, '_');
     try {
+      if (isD1) {
+        const bucket = getObjectBucket();
+        if (!bucket) throw new Error('Cloudflare R2 storage binding is not configured.');
+        const accountCode = String(acct.account_code);
+        const sourceKey = tenantObjectKey(accountCode, targetPath || '');
+        const source = targetPath ? await bucket.get(sourceKey) : null;
+        const prefix = tenantFolderPrefix(accountCode, targetPath || '');
+        const zip = new JSZip();
+        if (source) {
+          zip.file(path.posix.basename(targetPath || ''), Buffer.from(await source.arrayBuffer()));
+        } else {
+          const listing = await listAllObjects(bucket, prefix);
+          if (targetPath && !listing.objects.length) {
+            res.status(404).json({ error: 'Source item not found.' });
+            return;
+          }
+          for (const entry of listing.objects) {
+            if (entry.key.endsWith('/')) continue;
+            const object = await bucket.get(entry.key);
+            if (!object) throw new Error(`R2 object ${entry.key} disappeared during archive creation.`);
+            zip.file(entry.key.slice(prefix.length), Buffer.from(await object.arrayBuffer()));
+          }
+        }
+        const outName = cleanArchive.endsWith('.zip') ? cleanArchive : `${cleanArchive}.zip`;
+        const buffer = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
+        const quota = await checkTenantDiskQuota(acct, buffer.byteLength);
+        if (!quota.allowed) {
+          res.status(403).json({ error: quota.reason });
+          return;
+        }
+        await bucket.put(tenantObjectKey(accountCode, outName), buffer, {
+          httpMetadata: { contentType: 'application/zip' },
+        });
+        res.json({ ok: true, archive: outName, sizeBytes: buffer.byteLength });
+        return;
+      }
       const baseDir = getTenantPublicHtml(String(acct.account_code));
       const src = resolveSafeTenantPath(baseDir, targetPath || '');
       const zip = new JSZip();
@@ -2156,9 +2597,18 @@ export function createApiRouter(): express.Router {
       return;
     }
     try {
+      const bucket = isD1 ? getObjectBucket() : null;
+      if (isD1 && !bucket) throw new Error('Cloudflare R2 storage binding is not configured.');
       const baseDir = getTenantPublicHtml(String(acct.account_code));
-      const zipFile = resolveSafeTenantPath(baseDir, archivePath);
-      const data = fs.readFileSync(zipFile);
+      const zipFile = isD1
+        ? tenantObjectKey(String(acct.account_code), archivePath)
+        : resolveSafeTenantPath(baseDir, archivePath);
+      const archive = isD1 ? await bucket!.get(zipFile) : null;
+      if (isD1 && !archive) {
+        res.status(404).json({ error: 'Archive file not found.' });
+        return;
+      }
+      const data = isD1 ? Buffer.from(await archive!.arrayBuffer()) : fs.readFileSync(zipFile);
       const zip = await JSZip.loadAsync(data);
 
       // Phase A: Inspect header metadata BEFORE buffering entries into memory
@@ -2205,9 +2655,13 @@ export function createApiRouter(): express.Router {
       }
 
       for (const f of files) {
-        const dest = resolveSafeTenantPath(baseDir, f.name);
-        fs.mkdirSync(path.dirname(dest), { recursive: true });
-        fs.writeFileSync(dest, f.buf);
+        if (isD1) {
+          await bucket!.put(tenantObjectKey(String(acct.account_code), f.name), f.buf);
+        } else {
+          const dest = resolveSafeTenantPath(baseDir, f.name);
+          fs.mkdirSync(path.dirname(dest), { recursive: true });
+          fs.writeFileSync(dest, f.buf);
+        }
       }
 
       res.json({ ok: true, extractedCount: files.length });
@@ -2223,6 +2677,20 @@ export function createApiRouter(): express.Router {
       return;
     }
     try {
+      if (isD1) {
+        const bucket = getObjectBucket();
+        if (!bucket) throw new Error('Cloudflare R2 storage binding is not configured.');
+        const key = tenantObjectKey(String(acct.account_code), String(req.query.path || ''));
+        const object = await bucket.get(key);
+        if (!object) {
+          res.status(404).json({ error: 'File not found.' });
+          return;
+        }
+        res.setHeader('Content-Type', object.httpMetadata?.contentType || 'application/octet-stream');
+        res.setHeader('Content-Disposition', `attachment; filename="${path.posix.basename(key).replace(/["\\]/g, '_')}"`);
+        res.send(Buffer.from(await object.arrayBuffer()));
+        return;
+      }
       const baseDir = getTenantPublicHtml(String(acct.account_code));
       const target = resolveSafeTenantPath(baseDir, String(req.query.path || ''));
       if (!fs.existsSync(target) || fs.lstatSync(target).isDirectory()) {
@@ -2247,6 +2715,31 @@ export function createApiRouter(): express.Router {
       return;
     }
     try {
+      if (isD1) {
+        const bucket = getObjectBucket();
+        if (!bucket) throw new Error('Cloudflare R2 storage binding is not configured.');
+        const accountCode = String(acct.account_code);
+        const key = tenantObjectKey(accountCode, relPath);
+        if (key === tenantObjectKey(accountCode)) {
+          res.status(400).json({ error: 'Cannot delete tenant root directory.' });
+          return;
+        }
+        const file = await bucket.get(key);
+        if (file) {
+          await bucket.delete(key);
+          res.json({ ok: true });
+          return;
+        }
+        const prefix = tenantFolderPrefix(accountCode, relPath);
+        const listing = await listAllObjects(bucket, prefix);
+        if (!listing.objects.length) {
+          res.status(404).json({ error: 'File or directory not found.' });
+          return;
+        }
+        await deleteObjectPrefix(bucket, prefix);
+        res.json({ ok: true });
+        return;
+      }
       const baseDir = getTenantPublicHtml(String(acct.account_code));
       const target = resolveSafeTenantPath(baseDir, relPath);
       fs.rmSync(target, { recursive: true, force: true });
@@ -2405,7 +2898,11 @@ export function createApiRouter(): express.Router {
       return;
     }
     const dumpPath = path.join(TENANTS_ROOT, 'db_dumps', `${dbRow.db_name}.sql`);
-    const sqlText = fs.existsSync(dumpPath) ? fs.readFileSync(dumpPath, 'utf8') : '';
+    const dumpKey = systemObjectKey(`db_dumps/${dbRow.db_name}.sql`);
+    const dumpObject = isD1 ? await getRequiredObjectBucket().get(dumpKey) : null;
+    const sqlText = isD1
+      ? dumpObject ? await dumpObject.text() : ''
+      : fs.existsSync(dumpPath) ? fs.readFileSync(dumpPath, 'utf8') : '';
     const tables = Array.from(sqlText.matchAll(/CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?[`"]?([a-zA-Z0-9_]+)[`"]?/gi)).map(
       (m) => m[1]
     );
@@ -2416,7 +2913,7 @@ export function createApiRouter(): express.Router {
       sizeMb: dbRow.size_mb,
       tables: Array.from(new Set(tables)),
       insertStatements: insertCount,
-      hasDump: fs.existsSync(dumpPath),
+      hasDump: isD1 ? Boolean(dumpObject) : fs.existsSync(dumpPath),
     });
   });
 
@@ -2440,8 +2937,16 @@ export function createApiRouter(): express.Router {
     }
 
     const importDir = path.join(TENANTS_ROOT, 'db_dumps');
-    fs.mkdirSync(importDir, { recursive: true });
-    fs.writeFileSync(path.join(importDir, `${dbRow.db_name}.sql`), sqlContent, 'utf8');
+    if (isD1) {
+      const bucket = getObjectBucket();
+      if (!bucket) throw new Error('Cloudflare R2 storage binding is not configured.');
+      await bucket.put(systemObjectKey(`db_dumps/${dbRow.db_name}.sql`), sqlContent, {
+        httpMetadata: { contentType: 'application/sql; charset=utf-8' },
+      });
+    } else {
+      fs.mkdirSync(importDir, { recursive: true });
+      fs.writeFileSync(path.join(importDir, `${dbRow.db_name}.sql`), sqlContent, 'utf8');
+    }
     const sizeMb = Number(Math.max(0.2, Buffer.byteLength(sqlContent, 'utf8') / 1024 / 1024).toFixed(2));
     await db.prepare('UPDATE databases SET size_mb = ? WHERE id = ?').run(sizeMb, Number(dbRow.id));
     await logActivity(req.user!.id, req.user!.email, 'database.imported', 'database', String(dbRow.db_name), getClientIp(req), `Imported ${Buffer.byteLength(sqlContent, 'utf8')} bytes SQL`);
@@ -2457,9 +2962,16 @@ export function createApiRouter(): express.Router {
       return;
     }
     const dumpPath = path.join(TENANTS_ROOT, 'db_dumps', `${dbRow.db_name}.sql`);
-    const sqlDump = fs.existsSync(dumpPath)
-      ? fs.readFileSync(dumpPath, 'utf8')
-      : `-- NOVA Hosting SQL Export\n-- Database: ${dbRow.db_name}\n-- Exported: ${new Date().toISOString()}\nCREATE DATABASE IF NOT EXISTS \`${dbRow.db_name}\` CHARACTER SET utf8mb4;\n`;
+    const dumpObject = isD1
+      ? await getRequiredObjectBucket().get(systemObjectKey(`db_dumps/${dbRow.db_name}.sql`))
+      : null;
+    const sqlDump = isD1
+      ? dumpObject
+        ? await dumpObject.text()
+        : `-- NOVA Hosting SQL Export\n-- Database: ${dbRow.db_name}\n-- Exported: ${new Date().toISOString()}\nCREATE DATABASE IF NOT EXISTS \`${dbRow.db_name}\` CHARACTER SET utf8mb4;\n`
+      : fs.existsSync(dumpPath)
+        ? fs.readFileSync(dumpPath, 'utf8')
+        : `-- NOVA Hosting SQL Export\n-- Database: ${dbRow.db_name}\n-- Exported: ${new Date().toISOString()}\nCREATE DATABASE IF NOT EXISTS \`${dbRow.db_name}\` CHARACTER SET utf8mb4;\n`;
     res.setHeader('Content-Type', 'application/sql');
     res.setHeader('Content-Disposition', `attachment; filename="${dbRow.db_name}.sql"`);
     res.send(sqlDump);
@@ -2474,7 +2986,8 @@ export function createApiRouter(): express.Router {
       return;
     }
     const dumpPath = path.join(TENANTS_ROOT, 'db_dumps', `${dbRow.db_name}.sql`);
-    if (fs.existsSync(dumpPath)) fs.unlinkSync(dumpPath);
+    if (isD1) await getRequiredObjectBucket().delete(systemObjectKey(`db_dumps/${dbRow.db_name}.sql`));
+    else if (fs.existsSync(dumpPath)) fs.unlinkSync(dumpPath);
     await db.prepare('DELETE FROM databases WHERE id = ?').run(Number(dbRow.id));
     res.json({ ok: true });
   });
@@ -2522,27 +3035,27 @@ export function createApiRouter(): express.Router {
     }
     const expiresAt = new Date(Date.now() + 90 * 86400_000).toISOString();
     const certMetaPath = path.join(CERTS_ROOT, `${String(dom.domain_name).replace(/[^a-z0-9.-]/gi, '_')}.json`);
+    const certMetaKey = systemObjectKey(`certs/${String(dom.domain_name).replace(/[^a-z0-9.-]/gi, '_')}.json`);
     const fingerprint = crypto.randomBytes(20).toString('hex').toUpperCase();
-    fs.writeFileSync(
-      certMetaPath,
-      JSON.stringify(
-        {
-          domain: dom.domain_name,
-          issuer: "Let's Encrypt Authority X3 (NOVA ACME)",
-          challengeType: challengeType === 'DNS-01' ? 'DNS-01' : 'HTTP-01',
-          sha1Fingerprint: fingerprint,
-          issuedAt: new Date().toISOString(),
-          expiresAt,
-        },
-        null,
-        2
-      )
+    const certMetadata = JSON.stringify(
+      {
+        domain: dom.domain_name,
+        issuer: "Let's Encrypt Authority X3 (NOVA ACME)",
+        challengeType: challengeType === 'DNS-01' ? 'DNS-01' : 'HTTP-01',
+        sha1Fingerprint: fingerprint,
+        issuedAt: new Date().toISOString(),
+        expiresAt,
+      },
+      null,
+      2
     );
+    if (isD1) await getRequiredObjectBucket().put(certMetaKey, certMetadata);
+    else fs.writeFileSync(certMetaPath, certMetadata);
 
     const ins = await db.prepare(`
       INSERT INTO ssl_certificates (domain_id, user_id, provider, challenge_type, status, force_https, auto_renew, cert_path, expires_at)
       VALUES (?, ?, 'LetsEncrypt', ?, 'active', 1, 1, ?, ?)
-    `).run(Number(dom.id), Number(dom.user_id), challengeType === 'DNS-01' ? 'DNS-01' : 'HTTP-01', certMetaPath, expiresAt);
+    `).run(Number(dom.id), Number(dom.user_id), challengeType === 'DNS-01' ? 'DNS-01' : 'HTTP-01', isD1 ? `r2://${certMetaKey}` : certMetaPath, expiresAt);
 
     await db.prepare('UPDATE hosting_websites SET ssl_enabled = 1, force_https = 1 WHERE domain_name = ?').run(String(dom.domain_name));
     await logActivity(req.user!.id, req.user!.email, 'ssl.issued', 'domain', String(dom.domain_name), getClientIp(req), `Issued Let's Encrypt SSL (${challengeType || 'HTTP-01'})`);
@@ -2604,8 +3117,12 @@ export function createApiRouter(): express.Router {
       Number(cert.id)
     );
     await db.prepare('UPDATE hosting_websites SET ssl_enabled = 0, force_https = 0 WHERE domain_name = ?').run(String(cert.domain_name));
-    if (cert.cert_path && fs.existsSync(String(cert.cert_path))) {
-      fs.unlinkSync(String(cert.cert_path));
+    if (cert.cert_path) {
+      if (isD1 && String(cert.cert_path).startsWith('r2://')) {
+        await getRequiredObjectBucket().delete(String(cert.cert_path).slice('r2://'.length));
+      } else if (!isD1 && fs.existsSync(String(cert.cert_path))) {
+        fs.unlinkSync(String(cert.cert_path));
+      }
     }
     await logActivity(req.user!.id, req.user!.email, 'ssl.revoked', 'domain', String(cert.domain_name), getClientIp(req), 'Revoked SSL certificate');
     res.json({ ok: true });
@@ -2619,8 +3136,12 @@ export function createApiRouter(): express.Router {
       res.status(404).json({ error: 'Certificate not found.' });
       return;
     }
-    if (cert.cert_path && fs.existsSync(String(cert.cert_path))) {
-      fs.unlinkSync(String(cert.cert_path));
+    if (cert.cert_path) {
+      if (isD1 && String(cert.cert_path).startsWith('r2://')) {
+        await getRequiredObjectBucket().delete(String(cert.cert_path).slice('r2://'.length));
+      } else if (!isD1 && fs.existsSync(String(cert.cert_path))) {
+        fs.unlinkSync(String(cert.cert_path));
+      }
     }
     await db.prepare('DELETE FROM ssl_certificates WHERE id = ?').run(Number(cert.id));
     res.json({ ok: true });
@@ -2634,22 +3155,35 @@ export function createApiRouter(): express.Router {
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
     const filename = `${acct.account_code}-${type}-${stamp}.zip`;
     const accountBackupDir = path.join(BACKUPS_ROOT, String(acct.account_code));
-    fs.mkdirSync(accountBackupDir, { recursive: true });
+    if (!isD1) fs.mkdirSync(accountBackupDir, { recursive: true });
     const filePath = path.join(accountBackupDir, filename);
+    const backupKey = `backups/${acct.account_code}/${filename}`;
 
     const zip = new JSZip();
     if (type === 'website' || type === 'full') {
-      const webDir = getTenantPublicHtml(String(acct.account_code));
-      const addRec = (dir: string, folder: JSZip) => {
-        for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
-          const full = path.join(dir, ent.name);
-          const lst = fs.lstatSync(full);
-          if (lst.isSymbolicLink()) continue;
-          if (lst.isDirectory()) addRec(full, folder.folder(ent.name)!);
-          else if (lst.isFile()) folder.file(ent.name, fs.readFileSync(full));
+      if (isD1) {
+        const bucket = getRequiredObjectBucket();
+        const prefix = tenantObjectKey(String(acct.account_code));
+        const { objects } = await listAllObjects(bucket, prefix);
+        for (const entry of objects) {
+          if (entry.key.endsWith('/')) continue;
+          const object = await bucket.get(entry.key);
+          if (!object) throw new Error(`R2 object ${entry.key} disappeared during backup creation.`);
+          zip.file(`public_html/${entry.key.slice(prefix.length)}`, Buffer.from(await object.arrayBuffer()));
         }
-      };
-      addRec(webDir, zip.folder('public_html')!);
+      } else {
+        const webDir = getTenantPublicHtml(String(acct.account_code));
+        const addRec = (dir: string, folder: JSZip) => {
+          for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+            const full = path.join(dir, ent.name);
+            const lst = fs.lstatSync(full);
+            if (lst.isSymbolicLink()) continue;
+            if (lst.isDirectory()) addRec(full, folder.folder(ent.name)!);
+            else if (lst.isFile()) folder.file(ent.name, fs.readFileSync(full));
+          }
+        };
+        addRec(webDir, zip.folder('public_html')!);
+      }
     }
     if (type === 'database' || type === 'full') {
       const dbs = await db.prepare('SELECT db_name, charset FROM databases WHERE account_id = ?').all(Number(acct.id)) as Array<{
@@ -2660,9 +3194,14 @@ export function createApiRouter(): express.Router {
       const dbFolder = zip.folder('databases')!;
       for (const d of dbs) {
         const dumpPath = path.join(TENANTS_ROOT, 'db_dumps', `${d.db_name}.sql`);
-        const sqlContent = fs.existsSync(dumpPath)
-          ? fs.readFileSync(dumpPath, 'utf8')
-          : `-- NOVA Hosting Backup Dump\nCREATE DATABASE IF NOT EXISTS \`${d.db_name}\` CHARACTER SET ${d.charset};\n`;
+        const dumpObject = isD1
+          ? await getRequiredObjectBucket().get(systemObjectKey(`db_dumps/${d.db_name}.sql`))
+          : null;
+        const sqlContent = isD1
+          ? dumpObject ? await dumpObject.text() : `-- NOVA Hosting Backup Dump\nCREATE DATABASE IF NOT EXISTS \`${d.db_name}\` CHARACTER SET ${d.charset};\n`
+          : fs.existsSync(dumpPath)
+            ? fs.readFileSync(dumpPath, 'utf8')
+            : `-- NOVA Hosting Backup Dump\nCREATE DATABASE IF NOT EXISTS \`${d.db_name}\` CHARACTER SET ${d.charset};\n`;
         dbFolder.file(`${d.db_name}.sql`, sqlContent);
       }
     }
@@ -2672,13 +3211,15 @@ export function createApiRouter(): express.Router {
     );
 
     const buffer = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
-    fs.writeFileSync(filePath, buffer);
+    if (isD1) await getRequiredObjectBucket().put(backupKey, buffer, { httpMetadata: { contentType: 'application/zip' } });
+    else fs.writeFileSync(filePath, buffer);
     const checksum = crypto.createHash('sha256').update(buffer).digest('hex');
+    const storedFilePath = isD1 ? `r2://${backupKey}` : filePath;
 
     const ins = await db.prepare(`
       INSERT INTO backups (account_id, user_id, backup_type, filename, file_path, size_bytes, checksum_sha256, status)
       VALUES (?, ?, ?, ?, ?, ?, ?, 'completed')
-    `).run(Number(acct.id), ownerUserId, type, filename, filePath, buffer.byteLength, checksum);
+    `).run(Number(acct.id), ownerUserId, type, filename, storedFilePath, buffer.byteLength, checksum);
 
     await logActivity(ownerUserId, actorEmail, 'backup.created', 'backup', filename, ip, `Created ${type} backup (${buffer.byteLength} bytes)`);
     return { id: Number(ins.lastInsertRowid), filename, checksum, sizeBytes: buffer.byteLength };
@@ -2770,12 +3311,25 @@ export function createApiRouter(): express.Router {
       return;
     }
     const filePath = String(b.file_path);
-    if (!filePath || !fs.existsSync(filePath)) {
-      res.status(404).json({ error: 'Backup archive file missing from backup server storage.' });
-      return;
+    let archiveBuf: Buffer;
+    if (isD1) {
+      if (!filePath.startsWith('r2://backups/')) {
+        res.status(404).json({ error: 'Backup archive file missing from R2 storage.' });
+        return;
+      }
+      const object = await getRequiredObjectBucket().get(filePath.slice('r2://'.length));
+      if (!object) {
+        res.status(404).json({ error: 'Backup archive file missing from R2 storage.' });
+        return;
+      }
+      archiveBuf = Buffer.from(await object.arrayBuffer());
+    } else {
+      if (!filePath || !fs.existsSync(filePath)) {
+        res.status(404).json({ error: 'Backup archive file missing from backup server storage.' });
+        return;
+      }
+      archiveBuf = fs.readFileSync(filePath);
     }
-
-    const archiveBuf = fs.readFileSync(filePath);
     const actualChecksum = crypto.createHash('sha256').update(archiveBuf).digest('hex');
     const expectedChecksum = String(b.checksum_sha256 || '');
     if (
@@ -2802,7 +3356,7 @@ export function createApiRouter(): express.Router {
 
     const webDir = getTenantPublicHtml(String(b.account_code));
     const dbDumpDir = path.join(TENANTS_ROOT, 'db_dumps');
-    fs.mkdirSync(dbDumpDir, { recursive: true });
+    if (!isD1) fs.mkdirSync(dbDumpDir, { recursive: true });
     let restored = 0;
     let restoredDbs = 0;
 
@@ -2810,9 +3364,14 @@ export function createApiRouter(): express.Router {
       if (obj.dir) continue;
       if (entryName.startsWith('public_html/')) {
         const rel = entryName.slice('public_html/'.length);
-        const dest = resolveSafeTenantPath(webDir, rel);
-        fs.mkdirSync(path.dirname(dest), { recursive: true });
-        fs.writeFileSync(dest, await obj.async('nodebuffer'));
+        const content = await obj.async('nodebuffer');
+        if (isD1) {
+          await getRequiredObjectBucket().put(tenantObjectKey(String(b.account_code), rel), content);
+        } else {
+          const dest = resolveSafeTenantPath(webDir, rel);
+          fs.mkdirSync(path.dirname(dest), { recursive: true });
+          fs.writeFileSync(dest, content);
+        }
         restored++;
       } else if (entryName.startsWith('databases/') && entryName.endsWith('.sql')) {
         const dbFile = path.posix.basename(entryName);
@@ -2821,7 +3380,9 @@ export function createApiRouter(): express.Router {
           .prepare('SELECT id FROM databases WHERE account_id = ? AND db_name = ?')
           .get(Number(b.account_id), dbName);
         if (ownedDb) {
-          fs.writeFileSync(path.join(dbDumpDir, dbFile), await obj.async('nodebuffer'));
+          const content = await obj.async('nodebuffer');
+          if (isD1) await getRequiredObjectBucket().put(systemObjectKey(`db_dumps/${dbFile}`), content);
+          else fs.writeFileSync(path.join(dbDumpDir, dbFile), content);
           restoredDbs++;
         }
       }
@@ -2846,6 +3407,22 @@ export function createApiRouter(): express.Router {
       res.status(404).json({ error: 'Backup not found.' });
       return;
     }
+    if (isD1) {
+      const filePath = String(b.file_path);
+      if (!filePath.startsWith('r2://backups/')) {
+        res.status(404).json({ error: 'Archive missing.' });
+        return;
+      }
+      const object = await getRequiredObjectBucket().get(filePath.slice('r2://'.length));
+      if (!object) {
+        res.status(404).json({ error: 'Archive missing.' });
+        return;
+      }
+      res.setHeader('Content-Type', 'application/zip');
+      res.setHeader('Content-Disposition', `attachment; filename="${String(b.filename).replace(/["\\]/g, '_')}"`);
+      res.send(Buffer.from(await object.arrayBuffer()));
+      return;
+    }
     if (!fs.existsSync(String(b.file_path))) {
       res.status(404).json({ error: 'Archive missing.' });
       return;
@@ -2861,7 +3438,13 @@ export function createApiRouter(): express.Router {
       res.status(404).json({ error: 'Backup not found.' });
       return;
     }
-    if (b.file_path && fs.existsSync(String(b.file_path))) fs.unlinkSync(String(b.file_path));
+    if (b.file_path) {
+      if (isD1 && String(b.file_path).startsWith('r2://backups/')) {
+        await getRequiredObjectBucket().delete(String(b.file_path).slice('r2://'.length));
+      } else if (!isD1 && fs.existsSync(String(b.file_path))) {
+        fs.unlinkSync(String(b.file_path));
+      }
+    }
     await db.prepare('DELETE FROM backups WHERE id = ?').run(Number(b.id));
     res.json({ ok: true });
   });
@@ -3022,7 +3605,7 @@ export function createApiRouter(): express.Router {
   router.post('/billing/webhook', async (req, res) => {
     const timestamp = Number(req.headers['x-nova-timestamp'] || 0);
     const signature = String(req.headers['x-nova-signature'] || '');
-    const webhookSecret = process.env.PAYMENT_WEBHOOK_SECRET?.trim() || getServerSecret();
+    const webhookSecret = getRuntimeVariable('PAYMENT_WEBHOOK_SECRET')?.trim() || getServerSecret();
     const rawBody = JSON.stringify(req.body || {});
 
     if (!verifyBillingWebhookSignature(webhookSecret, timestamp, rawBody, signature)) {
@@ -3056,48 +3639,94 @@ export function createApiRouter(): express.Router {
       return;
     }
 
-    await db.exec('BEGIN');
     try {
-      await db.prepare(`
-        INSERT INTO payment_webhook_events (event_id, event_type, order_number, transaction_id, status, payload_json)
-        VALUES (?, ?, ?, ?, 'processed', ?)
-      `).run(eventId.trim(), eventType, orderNumber.trim(), transactionId || null, rawBody);
-
+      const d1Statements: Array<{ sql: string; params: unknown[] }> = [
+        {
+          sql: `INSERT INTO payment_webhook_events (event_id, event_type, order_number, transaction_id, status, payload_json)
+                VALUES (?, ?, ?, ?, 'processed', ?)`,
+          params: [eventId.trim(), eventType, orderNumber.trim(), transactionId || null, rawBody],
+        },
+      ];
       if (eventType === 'payment.succeeded') {
-        await db.prepare("UPDATE orders SET status = 'paid' WHERE id = ?").run(Number(order.id));
-        await db.prepare("UPDATE payments SET status = 'paid', webhook_verified = 1, paid_at = datetime('now') WHERE order_id = ?").run(
-          Number(order.id)
+        d1Statements.push(
+          { sql: "UPDATE orders SET status = 'paid' WHERE id = ?", params: [Number(order.id)] },
+          {
+            sql: "UPDATE payments SET status = 'paid', webhook_verified = 1, paid_at = datetime('now') WHERE order_id = ?",
+            params: [Number(order.id)],
+          },
+          { sql: "UPDATE invoices SET status = 'paid' WHERE order_id = ?", params: [Number(order.id)] },
+          {
+            sql: "UPDATE subscriptions SET status = 'active' WHERE user_id = ? AND plan_id = ? AND status = 'past_due'",
+            params: [Number(order.user_id), Number(order.plan_id)],
+          },
+          {
+            sql: "UPDATE hosting_accounts SET status = 'active', updated_at = datetime('now') WHERE user_id = ? AND status = 'provisioning'",
+            params: [Number(order.user_id)],
+          },
         );
-        await db.prepare("UPDATE invoices SET status = 'paid' WHERE order_id = ?").run(Number(order.id));
-        await db.prepare("UPDATE subscriptions SET status = 'active' WHERE user_id = ? AND plan_id = ? AND status = 'past_due'").run(
-          Number(order.user_id),
-          Number(order.plan_id)
+      } else if (eventType === 'payment.failed' || eventType === 'payment.refunded') {
+        const status = eventType === 'payment.failed' ? 'failed' : 'refunded';
+        d1Statements.push(
+          { sql: 'UPDATE orders SET status = ? WHERE id = ?', params: [status, Number(order.id)] },
+          {
+            sql: 'UPDATE payments SET status = ?, webhook_verified = 1 WHERE order_id = ?',
+            params: [status, Number(order.id)],
+          },
+          { sql: 'UPDATE invoices SET status = ? WHERE order_id = ?', params: [status, Number(order.id)] },
         );
-        await db.prepare("UPDATE hosting_accounts SET status = 'active', updated_at = datetime('now') WHERE user_id = ? AND status = 'provisioning'").run(
-          Number(order.user_id)
-        );
-      } else if (eventType === 'payment.failed') {
-        await db.prepare("UPDATE orders SET status = 'failed' WHERE id = ?").run(Number(order.id));
-        await db.prepare("UPDATE payments SET status = 'failed', webhook_verified = 1 WHERE order_id = ?").run(Number(order.id));
-        await db.prepare("UPDATE invoices SET status = 'failed' WHERE order_id = ?").run(Number(order.id));
-      } else if (eventType === 'payment.refunded') {
-        await db.prepare("UPDATE orders SET status = 'refunded' WHERE id = ?").run(Number(order.id));
-        await db.prepare("UPDATE payments SET status = 'refunded', webhook_verified = 1 WHERE order_id = ?").run(Number(order.id));
-        await db.prepare("UPDATE invoices SET status = 'refunded' WHERE order_id = ?").run(Number(order.id));
       }
+      d1Statements.push({
+        sql: `INSERT INTO activity_logs (user_id, actor_email, action, target_type, target_id, ip_address, detail)
+              VALUES (?, 'webhook@gateway', ?, 'order', ?, ?, ?)`,
+        params: [
+          Number(order.user_id),
+          `billing.webhook.${eventType}`,
+          orderNumber.trim(),
+          getClientIp(req),
+          `Verified signed gateway event ${eventId}`,
+        ],
+      });
 
-      await logActivity(
-        Number(order.user_id),
-        'webhook@gateway',
-        `billing.webhook.${eventType}`,
-        'order',
-        orderNumber.trim(),
-        getClientIp(req),
-        `Verified signed gateway event ${eventId}`
-      );
-      await db.exec('COMMIT');
+      await runAtomic(d1Statements, async () => {
+        await db.prepare(`
+          INSERT INTO payment_webhook_events (event_id, event_type, order_number, transaction_id, status, payload_json)
+          VALUES (?, ?, ?, ?, 'processed', ?)
+        `).run(eventId.trim(), eventType, orderNumber.trim(), transactionId || null, rawBody);
+
+        if (eventType === 'payment.succeeded') {
+          await db.prepare("UPDATE orders SET status = 'paid' WHERE id = ?").run(Number(order.id));
+          await db.prepare("UPDATE payments SET status = 'paid', webhook_verified = 1, paid_at = datetime('now') WHERE order_id = ?").run(
+            Number(order.id)
+          );
+          await db.prepare("UPDATE invoices SET status = 'paid' WHERE order_id = ?").run(Number(order.id));
+          await db.prepare("UPDATE subscriptions SET status = 'active' WHERE user_id = ? AND plan_id = ? AND status = 'past_due'").run(
+            Number(order.user_id),
+            Number(order.plan_id)
+          );
+          await db.prepare("UPDATE hosting_accounts SET status = 'active', updated_at = datetime('now') WHERE user_id = ? AND status = 'provisioning'").run(
+            Number(order.user_id)
+          );
+        } else if (eventType === 'payment.failed') {
+          await db.prepare("UPDATE orders SET status = 'failed' WHERE id = ?").run(Number(order.id));
+          await db.prepare("UPDATE payments SET status = 'failed', webhook_verified = 1 WHERE order_id = ?").run(Number(order.id));
+          await db.prepare("UPDATE invoices SET status = 'failed' WHERE order_id = ?").run(Number(order.id));
+        } else if (eventType === 'payment.refunded') {
+          await db.prepare("UPDATE orders SET status = 'refunded' WHERE id = ?").run(Number(order.id));
+          await db.prepare("UPDATE payments SET status = 'refunded', webhook_verified = 1 WHERE order_id = ?").run(Number(order.id));
+          await db.prepare("UPDATE invoices SET status = 'refunded' WHERE order_id = ?").run(Number(order.id));
+        }
+
+        await logActivity(
+          Number(order.user_id),
+          'webhook@gateway',
+          `billing.webhook.${eventType}`,
+          'order',
+          orderNumber.trim(),
+          getClientIp(req),
+          `Verified signed gateway event ${eventId}`
+        );
+      });
     } catch (err) {
-      await db.exec('ROLLBACK');
       res.status(500).json({ error: err instanceof Error ? err.message : 'Webhook processing failed.' });
       return;
     }
@@ -3223,7 +3852,7 @@ export function createApiRouter(): express.Router {
     const signature = String(req.headers['x-nova-signature'] || '');
     const nodeToken = String(req.headers['x-nova-node-token'] || '');
     const nonceHeader = String(req.headers['x-nova-nonce'] || '');
-    const sharedSecret = process.env.NODE_AGENT_SHARED_SECRET?.trim() || getServerSecret();
+    const sharedSecret = getRuntimeVariable('NODE_AGENT_SHARED_SECRET')?.trim() || getServerSecret();
     const rawBody = JSON.stringify(req.body || {});
 
     const { nodeCode, cpuPct, usedRamMb, usedDiskMb, bandwidthMbps, uptimeSeconds, services } = req.body as {
@@ -3547,60 +4176,109 @@ export function createApiRouter(): express.Router {
     }
 
     const idempotencyKey = `reassign-${crypto.randomUUID()}`;
-    await db.exec('BEGIN');
     try {
-      await db.prepare(`
-        UPDATE server_nodes
-        SET active_accounts = MAX(0, active_accounts - 1),
-            used_disk_mb = MAX(0, used_disk_mb - ?),
-            used_ram_mb = MAX(0, used_ram_mb - 128)
-        WHERE id = ?
-      `).run(requiredDisk, Number(acct.node_id));
+      const logDetail = `Migrated ${acct.account_code} from ${acct.old_code} to ${targetNode.node_code}`;
+      const reassignDetail = `Reassigned ${acct.account_code} from ${acct.old_code} to ${targetNode.node_code}`;
+      await runAtomic(
+        [
+          {
+            sql: `UPDATE server_nodes
+                  SET active_accounts = MAX(0, active_accounts - 1),
+                      used_disk_mb = MAX(0, used_disk_mb - ?),
+                      used_ram_mb = MAX(0, used_ram_mb - 128)
+                  WHERE id = ?`,
+            params: [requiredDisk, Number(acct.node_id)],
+          },
+          {
+            sql: `UPDATE server_nodes
+                  SET active_accounts = active_accounts + 1,
+                      used_disk_mb = used_disk_mb + ?,
+                      used_ram_mb = used_ram_mb + 128
+                  WHERE id = ?`,
+            params: [requiredDisk, Number(targetNode.id)],
+          },
+          {
+            sql: `UPDATE hosting_accounts
+                  SET node_id = ?, ftp_host = ?, updated_at = datetime('now')
+                  WHERE id = ?`,
+            params: [Number(targetNode.id), `sftp.${targetNode.node_code}.novahost.cloud`, accountId],
+          },
+          {
+            sql: `UPDATE domain_records
+                  SET content = ?, updated_at = datetime('now')
+                  WHERE record_type = 'A' AND content = ?
+                    AND domain_id IN (SELECT id FROM domains WHERE account_id = ?)`,
+            params: [String(targetNode.ip_address), String(acct.old_ip), accountId],
+          },
+          {
+            sql: `INSERT INTO provisioning_jobs (account_id, node_id, action, status, idempotency_key, completed_at)
+                  VALUES (?, ?, 'reassign_node', 'completed', ?, datetime('now'))`,
+            params: [accountId, Number(targetNode.id), idempotencyKey],
+          },
+          {
+            sql: `INSERT INTO provisioning_logs (job_id, step_order, step_name, status, detail)
+                  SELECT id, 1, 'Node Migration', 'completed', ?
+                  FROM provisioning_jobs WHERE idempotency_key = ?`,
+            params: [logDetail, idempotencyKey],
+          },
+          {
+            sql: `INSERT INTO activity_logs (user_id, actor_email, action, target_type, target_id, ip_address, detail)
+                  VALUES (?, ?, 'hosting.node_reassigned', 'hosting_account', ?, ?, ?)`,
+            params: [req.user!.id, req.user!.email, String(acct.account_code), getClientIp(req), reassignDetail],
+          },
+        ],
+        async () => {
+          await db.prepare(`
+            UPDATE server_nodes
+            SET active_accounts = MAX(0, active_accounts - 1),
+                used_disk_mb = MAX(0, used_disk_mb - ?),
+                used_ram_mb = MAX(0, used_ram_mb - 128)
+            WHERE id = ?
+          `).run(requiredDisk, Number(acct.node_id));
 
-      await db.prepare(`
-        UPDATE server_nodes
-        SET active_accounts = active_accounts + 1,
-            used_disk_mb = used_disk_mb + ?,
-            used_ram_mb = used_ram_mb + 128
-        WHERE id = ?
-      `).run(requiredDisk, Number(targetNode.id));
+          await db.prepare(`
+            UPDATE server_nodes
+            SET active_accounts = active_accounts + 1,
+                used_disk_mb = used_disk_mb + ?,
+                used_ram_mb = used_ram_mb + 128
+            WHERE id = ?
+          `).run(requiredDisk, Number(targetNode.id));
 
-      await db.prepare(`
-        UPDATE hosting_accounts
-        SET node_id = ?, ftp_host = ?, updated_at = datetime('now')
-        WHERE id = ?
-      `).run(Number(targetNode.id), `sftp.${targetNode.node_code}.novahost.cloud`, accountId);
+          await db.prepare(`
+            UPDATE hosting_accounts
+            SET node_id = ?, ftp_host = ?, updated_at = datetime('now')
+            WHERE id = ?
+          `).run(Number(targetNode.id), `sftp.${targetNode.node_code}.novahost.cloud`, accountId);
 
-      // Update A records pointing to old node IP for this account's domains
-      await db.prepare(`
-        UPDATE domain_records
-        SET content = ?, updated_at = datetime('now')
-        WHERE record_type = 'A' AND content = ?
-          AND domain_id IN (SELECT id FROM domains WHERE account_id = ?)
-      `).run(String(targetNode.ip_address), String(acct.old_ip), accountId);
+          await db.prepare(`
+            UPDATE domain_records
+            SET content = ?, updated_at = datetime('now')
+            WHERE record_type = 'A' AND content = ?
+              AND domain_id IN (SELECT id FROM domains WHERE account_id = ?)
+          `).run(String(targetNode.ip_address), String(acct.old_ip), accountId);
 
-      const jobRes = await db.prepare(`
-        INSERT INTO provisioning_jobs (account_id, node_id, action, status, idempotency_key, completed_at)
-        VALUES (?, ?, 'reassign_node', 'completed', ?, datetime('now'))
-      `).run(accountId, Number(targetNode.id), idempotencyKey);
+          const jobRes = await db.prepare(`
+            INSERT INTO provisioning_jobs (account_id, node_id, action, status, idempotency_key, completed_at)
+            VALUES (?, ?, 'reassign_node', 'completed', ?, datetime('now'))
+          `).run(accountId, Number(targetNode.id), idempotencyKey);
 
-      await db.prepare(`
-        INSERT INTO provisioning_logs (job_id, step_order, step_name, status, detail)
-        VALUES (?, 1, 'Node Migration', 'completed', ?)
-      `).run(Number(jobRes.lastInsertRowid), `Migrated ${acct.account_code} from ${acct.old_code} to ${targetNode.node_code}`);
+          await db.prepare(`
+            INSERT INTO provisioning_logs (job_id, step_order, step_name, status, detail)
+            VALUES (?, 1, 'Node Migration', 'completed', ?)
+          `).run(Number(jobRes.lastInsertRowid), logDetail);
 
-      await logActivity(
-        req.user!.id,
-        req.user!.email,
-        'hosting.node_reassigned',
-        'hosting_account',
-        String(acct.account_code),
-        getClientIp(req),
-        `Reassigned ${acct.account_code} from ${acct.old_code} to ${targetNode.node_code}`
+          await logActivity(
+            req.user!.id,
+            req.user!.email,
+            'hosting.node_reassigned',
+            'hosting_account',
+            String(acct.account_code),
+            getClientIp(req),
+            reassignDetail
+          );
+        },
       );
-      await db.exec('COMMIT');
     } catch (err) {
-      await db.exec('ROLLBACK');
       res.status(500).json({ error: err instanceof Error ? err.message : 'Node reassignment failed.' });
       return;
     }
@@ -4173,8 +4851,13 @@ export function createApiRouter(): express.Router {
   });
 
   router.post('/admin/security/revoke-session/:sessionId', requireAuth, requireRole('admin', 'super_admin'), async (req: AuthedRequest, res) => {
-    await db.prepare('DELETE FROM sessions WHERE id = ?').run(req.params.sessionId);
-    await logActivity(req.user!.id, req.user!.email, 'admin.session_revoked', 'session', req.params.sessionId, getClientIp(req), 'Admin revoked user session');
+    const sessionId = req.params.sessionId;
+    if (typeof sessionId !== 'string') {
+      res.status(400).json({ error: 'Session ID is required.' });
+      return;
+    }
+    await db.prepare('DELETE FROM sessions WHERE id = ?').run(sessionId);
+    await logActivity(req.user!.id, req.user!.email, 'admin.session_revoked', 'session', sessionId, getClientIp(req), 'Admin revoked user session');
     res.json({ ok: true });
   });
 
@@ -4204,6 +4887,10 @@ export function createApiRouter(): express.Router {
   });
 
   async function buildPhpBundleBuffer(): Promise<Buffer | null> {
+    if (isD1) {
+      const bundle = await getRequiredObjectBucket().get(systemObjectKey('php-bundle.zip'));
+      return bundle ? Buffer.from(await bundle.arrayBuffer()) : null;
+    }
     const bundleRoot = path.resolve(process.cwd(), 'nova-hosting');
     if (!fs.existsSync(bundleRoot)) return null;
     const zip = new JSZip();

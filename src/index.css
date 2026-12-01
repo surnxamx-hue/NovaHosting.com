@@ -31,3 +31,71 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+.nova-console {
+  color-scheme: dark;
+  background-color: #080d18;
+  color: #e2e8f0;
+}
+
+.nova-console [class~="bg-white"],
+.nova-console [class*="bg-white/"],
+.nova-console [class~="dark:bg-[#111622]"] {
+  background-color: #111a2b;
+}
+
+.nova-console [class~="bg-slate-50"],
+.nova-console [class*="bg-slate-50/"],
+.nova-console [class~="dark:bg-[#090B10]"] {
+  background-color: #0b1220;
+}
+
+.nova-console [class~="bg-slate-100"],
+.nova-console [class~="dark:bg-[#1B2233]"] {
+  background-color: #18243a;
+}
+
+.nova-console [class*="border-slate-200"],
+.nova-console [class*="border-slate-300"],
+.nova-console [class*="dark:border-slate-700"],
+.nova-console [class*="dark:border-slate-800"] {
+  border-color: #293852;
+}
+
+.nova-console [class*="text-slate-950"],
+.nova-console [class*="text-slate-900"],
+.nova-console [class*="text-slate-800"] {
+  color: #f8fafc;
+}
+
+.nova-console [class*="text-slate-700"],
+.nova-console [class*="text-slate-600"],
+.nova-console [class*="text-slate-500"],
+.nova-console [class*="dark:text-slate-400"] {
+  color: #94a3b8;
+}
+
+.nova-console [class~="bg-blue-600"] {
+  background-color: #4f62c8;
+}
+
+.nova-console [class~="hover:bg-blue-700"]:hover {
+  background-color: #6175df;
+}
+
+.nova-console input:not([type="checkbox"]),
+.nova-console textarea,
+.nova-console select {
+  border-color: #30415f;
+  background-color: #0b1220;
+  color: #e2e8f0;
+}
+
+.nova-console input::placeholder,
+.nova-console textarea::placeholder {
+  color: #64748b;
+}
+
+.nova-console :focus-visible {
+  outline-color: #818cf8;
+}

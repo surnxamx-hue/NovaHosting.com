@@ -149,7 +149,7 @@ export function AuthView({
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-[#090B10] flex flex-col justify-center py-10 px-4 sm:px-6">
+    <div className="nova-console min-h-screen bg-slate-50 dark:bg-[#090B10] flex flex-col justify-center py-10 px-4 sm:px-6">
       <div className="max-w-5xl w-full mx-auto">
         <div className="flex items-center justify-between gap-4 mb-6">
           <button
@@ -188,7 +188,7 @@ export function AuthView({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111622]">
+        <div className="grid grid-cols-1 lg:grid-cols-12 rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111622] shadow-2xl shadow-black/20">
           {/* Architectural Infrastructure Visual Panel */}
           <div className="hidden lg:flex lg:col-span-5 relative bg-slate-950 flex-col justify-between">
             <SmartImage

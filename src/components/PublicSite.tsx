@@ -183,15 +183,19 @@ export function PublicSite({
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-[#090B10] dark:text-slate-100">
+    <div className="nova-console min-h-screen bg-slate-50 text-slate-900 dark:bg-[#090B10] dark:text-slate-100">
       {/* Strict 3-Zone Top Navigation Contract */}
       <header className="sticky top-0 z-40 border-b border-slate-200/80 dark:border-slate-800/80 bg-white/90 dark:bg-[#090B10]/90 backdrop-blur-md">
-        <div className="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between gap-8">
+        <div className="max-w-7xl mx-auto px-6 h-[76px] flex items-center justify-between gap-8">
           <a
             href="#top"
-            className="font-display text-lg font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap shrink-0"
+            className="flex items-center gap-2.5 font-display text-lg font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap shrink-0"
           >
-            NOVA Hosting
+            <span className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-br from-indigo-400 to-indigo-600 text-lg font-bold text-white shadow-lg shadow-indigo-950/40">N</span>
+            <span>
+              <span className="block leading-4 tracking-wide">NOVA</span>
+              <span className="mt-1 block text-[8px] uppercase tracking-[0.2em] text-slate-400">Hosting Platform</span>
+            </span>
           </a>
 
           <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-600 dark:text-slate-300">

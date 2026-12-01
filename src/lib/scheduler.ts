@@ -1,0 +1,124 @@
+export type NodeStatus = 'online' | 'offline' | 'degraded' | 'overloaded' | 'maintenance' | 'pending';
+
+export interface SchedulableNode {
+  id: number;
+  node_code: string;
+  name: string;
+  region: string;
+  status: NodeStatus;
+  maintenance_mode: number | boolean;
+  total_disk_mb: number;
+  used_disk_mb: number;
+  total_ram_mb: number;
+  used_ram_mb: number;
+  vram_mb?: number;
+  used_vram_mb?: number;
+  max_accounts: number;
+  active_accounts: number;
+  cpu_usage_pct: number;
+  weight: number;
+}
+
+export interface ScheduleRequirements {
+  requiredDiskMb: number;
+  requiredRamMb?: number;
+  preferredRegion?: string;
+}
+
+export interface NodeScoreResult {
+  node: SchedulableNode;
+  score: number;
+  freeDiskMb: number;
+  freeRamMb: number;
+  availableSlots: number;
+}
+
+export interface ScheduleDecision {
+  selected: NodeScoreResult | null;
+  candidates: NodeScoreResult[];
+  rejectedReasons: Array<{ node_code: string; reason: string }>;
+}
+
+export function selectBestNode(
+  nodes: SchedulableNode[],
+  req: ScheduleRequirements
+): ScheduleDecision {
+  const requiredRamMb = req.requiredRamMb ?? 128;
+  const candidates: NodeScoreResult[] = [];
+  const rejectedReasons: Array<{ node_code: string; reason: string }> = [];
+
+  for (const node of nodes) {
+    if (node.status !== 'online') {
+      rejectedReasons.push({ node_code: node.node_code, reason: `Status is ${node.status}` });
+      continue;
+    }
+    if (Boolean(node.maintenance_mode)) {
+      rejectedReasons.push({ node_code: node.node_code, reason: 'Maintenance mode enabled' });
+      continue;
+    }
+    if (node.cpu_usage_pct >= 95) {
+      rejectedReasons.push({ node_code: node.node_code, reason: `CPU overloaded (${node.cpu_usage_pct}%)` });
+      continue;
+    }
+
+    const freeDiskMb = node.total_disk_mb - node.used_disk_mb;
+    const effectiveTotalRamMb = node.total_ram_mb + Math.max(0, Number(node.vram_mb ?? 0));
+    const effectiveUsedRamMb = node.used_ram_mb + Math.max(0, Number(node.used_vram_mb ?? 0));
+    const freeRamMb = effectiveTotalRamMb - effectiveUsedRamMb;
+    const availableSlots = node.max_accounts - node.active_accounts;
+
+    if (availableSlots <= 0) {
+      rejectedReasons.push({ node_code: node.node_code, reason: 'Account capacity reached' });
+      continue;
+    }
+    if (freeDiskMb < req.requiredDiskMb) {
+      rejectedReasons.push({
+        node_code: node.node_code,
+        reason: `Insufficient disk (${freeDiskMb} MB free < ${req.requiredDiskMb} MB required)`,
+      });
+      continue;
+    }
+    if (freeRamMb < requiredRamMb) {
+      rejectedReasons.push({
+        node_code: node.node_code,
+        reason: `Insufficient RAM (${freeRamMb} MB free < ${requiredRamMb} MB required)`,
+      });
+      continue;
+    }
+
+    const diskFreeRatio = node.total_disk_mb > 0 ? freeDiskMb / node.total_disk_mb : 0;
+    const ramFreeRatio = effectiveTotalRamMb > 0 ? freeRamMb / effectiveTotalRamMb : 0;
+    const slotFreeRatio = node.max_accounts > 0 ? availableSlots / node.max_accounts : 0;
+    const cpuHeadroom = Math.max(0, (100 - Math.min(100, node.cpu_usage_pct)) / 100);
+    const regionBonus =
+      req.preferredRegion && node.region.toLowerCase() === req.preferredRegion.toLowerCase()
+        ? 25
+        : 0;
+    const weightFactor = Math.max(0.1, Math.min(5, node.weight / 100));
+
+    const baseScore =
+      diskFreeRatio * 30 +
+      ramFreeRatio * 25 +
+      slotFreeRatio * 20 +
+      cpuHeadroom * 25 +
+      regionBonus;
+
+    const score = Number((baseScore * weightFactor).toFixed(2));
+
+    candidates.push({
+      node,
+      score,
+      freeDiskMb,
+      freeRamMb,
+      availableSlots,
+    });
+  }
+
+  candidates.sort((a, b) => b.score - a.score);
+
+  return {
+    selected: candidates[0] ?? null,
+    candidates,
+    rejectedReasons,
+  };
+}

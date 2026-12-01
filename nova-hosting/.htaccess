@@ -1,0 +1,11 @@
+Options -Indexes
+RewriteEngine On
+
+# Protect sensitive directories and configuration files
+RewriteRule ^(app|config|database|storage|infrastructure|tests)/ - [F,L]
+RewriteRule ^\.env - [F,L]
+
+# Route all requests to public front controller
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^(.*)$ public/index.php [QSA,L]

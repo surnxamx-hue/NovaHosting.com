@@ -1,0 +1,6 @@
+{
+  "name": "NOVA Hosting",
+  "description": "Multi-node public web hosting control plane with Cloudflare DNS, automated provisioning, file and database management, SSL, billing, and node telemetry.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -18,6 +18,7 @@ import type { StoragePoolSummary, User } from '../types';
 import { apiRequest } from '../api/client';
 import { type Locale, t, translateDomainReason } from '../i18n/translations';
 import { SmartImage } from './SmartImage';
+import { NovaLogo } from './NovaLogo';
 
 interface DomainResult {
   domain: string;
@@ -191,11 +192,7 @@ export function PublicSite({
             href="#top"
             className="flex items-center gap-2.5 font-display text-lg font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap shrink-0"
           >
-            <span className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-br from-indigo-400 to-indigo-600 text-lg font-bold text-white shadow-lg shadow-indigo-950/40">N</span>
-            <span>
-              <span className="block leading-4 tracking-wide">NOVA</span>
-              <span className="mt-1 block text-[8px] uppercase tracking-[0.2em] text-slate-400">Hosting Platform</span>
-            </span>
+            <NovaLogo />
           </a>
 
           <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-600 dark:text-slate-300">
@@ -241,7 +238,7 @@ export function PublicSite({
       <main id="top">
         {/* Hero Section */}
         <section className="max-w-7xl mx-auto px-6 pt-8 pb-10 lg:pt-12 lg:pb-14">
-          <div className="relative isolate overflow-hidden rounded-3xl border border-slate-800 bg-gradient-to-br from-[#111a2b] via-[#0d1525] to-[#090d18] p-5 shadow-2xl shadow-black/20 sm:p-8 lg:p-10">
+          <div className="relative isolate overflow-hidden rounded-3xl border border-[#E5EBF5] bg-gradient-to-b from-white to-[#F0F4FF] p-5 shadow-[0_24px_60px_rgba(59,91,255,0.12)] sm:p-8 lg:p-10">
             <div className="pointer-events-none absolute -right-24 -top-32 h-72 w-72 rounded-full bg-indigo-500/10 blur-3xl" />
             <div className="relative grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
             <div className="lg:col-span-6 flex flex-col justify-center">

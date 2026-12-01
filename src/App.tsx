@@ -15,7 +15,7 @@ export default function App() {
   const [authMode, setAuthMode] = useState<'login' | 'register' | 'admin'>('login');
   const [user, setUser] = useState<User | null>(null);
   const [storagePool, setStoragePool] = useState<StoragePoolSummary | null>(null);
-  const [isDark, setIsDark] = useState(true);
+  const [isDark, setIsDark] = useState(false); // FULL REDESIGN: light default
   const [lang, setLang] = useState<Locale>(() => {
     try {
       const saved = window.localStorage.getItem('nova_lang');

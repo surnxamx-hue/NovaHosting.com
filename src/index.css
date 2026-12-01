@@ -3,193 +3,54 @@
 
 @layer base {
   :root {
-    --font-display: "Plus Jakarta Sans", "IBM Plex Sans Thai", system-ui, -apple-system, sans-serif;
-    --font-sans: "DM Sans", "IBM Plex Sans Thai", system-ui, -apple-system, sans-serif;
-    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --font-display: "Plus Jakarta Sans", "IBM Plex Sans Thai", system-ui, sans-serif;
+    --font-sans: "DM Sans", "IBM Plex Sans Thai", system-ui, sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, monospace;
   }
-
-  body {
-    font-family: var(--font-sans);
-    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
-  }
-
-  h1, h2, h3, h4, .font-display {
-    font-family: var(--font-display);
-  }
-
-  .font-mono, code, pre, .tabular-nums {
-    font-family: var(--font-mono);
-    font-variant-numeric: tabular-nums;
-  }
+  body { font-family: var(--font-sans); background: #F5F7FD; }
+  h1,h2,h3,h4,.font-display { font-family: var(--font-display); letter-spacing: -.02em; }
 }
 
-/* Smooth focus & reduced motion compliance */
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-  }
-}
+/* ===== NOVA Full Redesign 2026 — Modern Premium Light ===== */
+.nova-console { color-scheme: light; background-color:#F5F7FD;
+  background-image: radial-gradient(800px 400px at 85% -10%, #DCE6FF 0%, transparent 60%), radial-gradient(700px 380px at 5% 0%, #E9E0FF 0%, transparent 55%);
+  background-attachment: fixed; color:#0E1B33; }
 
-.nova-console {
-  --nova-bg: #080d18;
-  --nova-surface: #111a2b;
-  --nova-surface-raised: #141f32;
-  --nova-border: #293852;
-  --nova-muted: #94a3b8;
-  --nova-indigo: #4f62c8;
-  color-scheme: dark;
-  background-color: var(--nova-bg);
-  background-image:
-    radial-gradient(ellipse at 12% 0%, rgb(79 98 200 / 12%), transparent 34rem),
-    radial-gradient(ellipse at 92% 18%, rgb(79 98 200 / 7%), transparent 30rem);
-  background-attachment: fixed;
-  color: #e2e8f0;
-}
+/* headers: white blur */
+.nova-home > header, .nova-customer > div > header, .nova-admin > div > header {
+  background: rgba(255,255,255,.88) !important; border-color:#E5EBF5 !important;
+  backdrop-filter: blur(14px); box-shadow: 0 4px 20px rgba(15,30,80,.06); }
 
-.nova-console [class~="bg-white"],
-.nova-console [class*="bg-white/"],
-.nova-console [class~="dark:bg-[#111622]"] {
-  background-color: var(--nova-surface);
-}
+/* hero card light */
+.nova-home main section:first-child > div {
+  background: linear-gradient(180deg,#fff 0%,#F0F4FF 100%) !important;
+  border:1px solid #E5EBF5 !important; box-shadow:0 24px 60px rgba(59,91,255,.12) !important; }
 
-.nova-console [class~="bg-slate-50"],
-.nova-console [class*="bg-slate-50/"],
-.nova-console [class~="dark:bg-[#090B10]"] {
-  background-color: #0b1220;
-}
+/* cards shadow */
+.nova-console [class*="rounded-xl"][class*="border"], .nova-console [class*="rounded-2xl"][class*="border"] {
+  box-shadow: 0 10px 30px rgba(15,30,80,.08) !important; }
 
-.nova-console [class~="bg-slate-100"],
-.nova-console [class~="dark:bg-[#1B2233]"] {
-  background-color: #18243a;
-}
+/* primary buttons gradient */
+.nova-console [class~="bg-blue-600"] { background: linear-gradient(135deg,#3B5BFF,#5B7CFF) !important;
+  box-shadow:0 10px 24px rgba(59,91,255,.35) !important; }
 
-.nova-console [class*="border-slate-200"],
-.nova-console [class*="border-slate-300"],
-.nova-console [class*="dark:border-slate-700"],
-.nova-console [class*="dark:border-slate-800"] {
-  border-color: var(--nova-border);
-}
+/* inputs */
+.nova-console input:not([type="checkbox"]), .nova-console textarea, .nova-console select {
+  background:#fff !important; border-color:#D9E2F2 !important; color:#0E1B33 !important; border-radius:.7rem; }
+.nova-console input::placeholder, .nova-console textarea::placeholder { color:#8A99B5 !important; }
 
-.nova-console [class*="text-slate-950"],
-.nova-console [class*="text-slate-900"],
-.nova-console [class*="text-slate-800"] {
-  color: #f8fafc;
-}
+/* customer/admin sidebar -> light premium but keep dark text readable */
+.nova-customer > aside, .nova-admin > aside {
+  background: linear-gradient(180deg,#0E1B33 0%,#16234A 100%) !important;
+  border-color:#22315A !important; }
+/* keep sidebar links */
+.nova-customer aside nav button, .nova-admin aside nav button { color:#B9C6E2; }
+.nova-customer aside nav button:hover, .nova-admin aside nav button:hover { color:#fff; }
 
-.nova-console [class*="text-slate-700"],
-.nova-console [class*="text-slate-600"],
-.nova-console [class*="text-slate-500"],
-.nova-console [class*="dark:text-slate-400"] {
-  color: #94a3b8;
-}
+/* auth page light card */
+.nova-auth { background-image: radial-gradient(600px 300px at 20% 10%, #DCE6FF, transparent), radial-gradient(600px 300px at 90% 90%, #E9E0FF, transparent); }
+.nova-auth > div > div:last-child { background:#fff !important; border:1px solid #E5EBF5 !important;
+  box-shadow:0 24px 60px rgba(59,91,255,.14) !important; }
 
-.nova-console [class~="bg-blue-600"] {
-  background-color: var(--nova-indigo);
-}
-
-.nova-console [class~="hover:bg-blue-700"]:hover {
-  background-color: #6175df;
-}
-
-.nova-console button,
-.nova-console a {
-  -webkit-tap-highlight-color: transparent;
-}
-
-.nova-console button {
-  transition:
-    color 160ms ease,
-    background-color 160ms ease,
-    border-color 160ms ease,
-    box-shadow 160ms ease;
-}
-
-.nova-console [class~="bg-blue-600"] {
-  box-shadow: 0 8px 22px rgb(79 98 200 / 18%);
-}
-
-.nova-console [class~="bg-blue-600"]:hover {
-  box-shadow: 0 10px 26px rgb(79 98 200 / 28%);
-}
-
-.nova-console [class*="rounded-xl"][class*="border"][class*="bg-white"],
-.nova-console [class*="rounded-2xl"][class*="border"][class*="bg-white"],
-.nova-console [class*="rounded-xl"][class*="border"][class*="dark:bg-[#111622]"],
-.nova-console [class*="rounded-2xl"][class*="border"][class*="dark:bg-[#111622]"] {
-  border-color: var(--nova-border);
-  box-shadow: 0 12px 32px rgb(0 0 0 / 12%);
-}
-
-.nova-dashboard [class*="bg-[#111a2b]"][class*="border"] {
-  background-image: linear-gradient(145deg, rgb(25 39 65 / 70%), rgb(17 26 43 / 95%));
-  box-shadow: 0 12px 32px rgb(0 0 0 / 16%);
-}
-
-.nova-customer > aside,
-.nova-admin > aside {
-  background-image: linear-gradient(180deg, #0d1526 0%, #0a101d 100%);
-  border-color: #26344e;
-  box-shadow: 12px 0 42px rgb(0 0 0 / 12%);
-}
-
-.nova-customer > div > header,
-.nova-admin > div > header,
-.nova-home > header {
-  background-color: rgb(13 21 38 / 88%);
-  border-color: #26344e;
-  backdrop-filter: blur(18px);
-}
-
-.nova-customer aside nav button:hover,
-.nova-admin aside nav button:hover {
-  color: #f8fafc;
-}
-
-.nova-customer aside nav button[class*="bg-[#253458]"],
-.nova-admin aside nav button[class*="bg-[#253458]"] {
-  box-shadow: inset 3px 0 #818cf8, 0 8px 20px rgb(0 0 0 / 14%);
-}
-
-.nova-auth {
-  background-image:
-    radial-gradient(ellipse at 15% 15%, rgb(79 98 200 / 16%), transparent 30rem),
-    radial-gradient(ellipse at 90% 85%, rgb(79 98 200 / 10%), transparent 28rem);
-}
-
-.nova-auth > div > div:last-child {
-  border-color: var(--nova-border);
-  background: linear-gradient(145deg, rgb(17 26 43 / 98%), rgb(11 18 32 / 98%));
-  box-shadow: 0 30px 90px rgb(0 0 0 / 35%);
-}
-
-.nova-home section[id="domains"],
-.nova-home section[id="infrastructure"],
-.nova-home section[id="docs"] {
-  border-color: var(--nova-border);
-}
-
-.nova-home h2,
-.nova-admin h1,
-.nova-customer h1 {
-  letter-spacing: -0.025em;
-}
-
-.nova-console input:not([type="checkbox"]),
-.nova-console textarea,
-.nova-console select {
-  border-color: #30415f;
-  background-color: #0b1220;
-  border-radius: 0.7rem;
-  color: #e2e8f0;
-}
-
-.nova-console input::placeholder,
-.nova-console textarea::placeholder {
-  color: #64748b;
-}
-
-.nova-console :focus-visible {
-  outline-color: #818cf8;
-}
+/* dark toggle still works */
+.dark .nova-console { color-scheme:dark; background-color:#080d18; color:#e2e8f0; }

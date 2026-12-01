@@ -40,6 +40,7 @@ import type {
 } from '../types';
 import { UsageAreaChart } from './Charts';
 import { FileManagerPanel } from './FileManagerPanel';
+import { NovaLogo } from './NovaLogo';
 import { type Locale, t as tr } from '../i18n/translations';
 
 type CustomerTab =
@@ -439,11 +440,7 @@ export function CustomerPortal({
       >
         <div className="h-[76px] px-7 border-b border-[#26344e] flex items-center justify-between">
           <button type="button" onClick={onOpenPublic} className="flex items-center gap-2.5 text-left">
-            <span className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-br from-indigo-400 to-indigo-600 text-lg font-bold text-white shadow-lg shadow-indigo-950/40">N</span>
-            <span>
-              <span className="block font-display text-base font-bold leading-4 tracking-wide text-white">NOVA</span>
-              <span className="mt-1 block text-[8px] uppercase tracking-[0.2em] text-slate-400">Hosting Platform</span>
-            </span>
+            <NovaLogo dark />
           </button>
           <button
             type="button"

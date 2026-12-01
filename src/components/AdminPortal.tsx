@@ -27,6 +27,7 @@ import { apiRequest, downloadWithAuth } from '../api/client';
 import type { ServerNodeItem, User } from '../types';
 import { NodeUtilizationBars } from './Charts';
 import { NodeHealthVisualizer, type PollIntervalMs } from './NodeHealthVisualizer';
+import { NovaLogo } from './NovaLogo';
 import { type Locale, t as tr } from '../i18n/translations';
 
 type AdminTab =
@@ -341,11 +342,7 @@ export function AdminPortal({
             onClick={onOpenPublic}
             className="flex items-center gap-2.5 text-left font-display text-base font-bold tracking-tight text-slate-950 dark:text-white whitespace-nowrap"
           >
-            <span className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-br from-indigo-400 to-indigo-600 text-lg font-bold text-white">N</span>
-            <span>
-              <span className="block leading-4 tracking-wide">NOVA</span>
-              <span className="mt-1 block text-[8px] uppercase tracking-[0.2em] text-slate-400">Admin Console</span>
-            </span>
+            <NovaLogo />
           </button>
           <button
             type="button"

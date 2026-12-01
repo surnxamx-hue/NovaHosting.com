@@ -33,15 +33,25 @@
 }
 
 .nova-console {
+  --nova-bg: #080d18;
+  --nova-surface: #111a2b;
+  --nova-surface-raised: #141f32;
+  --nova-border: #293852;
+  --nova-muted: #94a3b8;
+  --nova-indigo: #4f62c8;
   color-scheme: dark;
-  background-color: #080d18;
+  background-color: var(--nova-bg);
+  background-image:
+    radial-gradient(ellipse at 12% 0%, rgb(79 98 200 / 12%), transparent 34rem),
+    radial-gradient(ellipse at 92% 18%, rgb(79 98 200 / 7%), transparent 30rem);
+  background-attachment: fixed;
   color: #e2e8f0;
 }
 
 .nova-console [class~="bg-white"],
 .nova-console [class*="bg-white/"],
 .nova-console [class~="dark:bg-[#111622]"] {
-  background-color: #111a2b;
+  background-color: var(--nova-surface);
 }
 
 .nova-console [class~="bg-slate-50"],
@@ -59,7 +69,7 @@
 .nova-console [class*="border-slate-300"],
 .nova-console [class*="dark:border-slate-700"],
 .nova-console [class*="dark:border-slate-800"] {
-  border-color: #293852;
+  border-color: var(--nova-border);
 }
 
 .nova-console [class*="text-slate-950"],
@@ -76,11 +86,94 @@
 }
 
 .nova-console [class~="bg-blue-600"] {
-  background-color: #4f62c8;
+  background-color: var(--nova-indigo);
 }
 
 .nova-console [class~="hover:bg-blue-700"]:hover {
   background-color: #6175df;
+}
+
+.nova-console button,
+.nova-console a {
+  -webkit-tap-highlight-color: transparent;
+}
+
+.nova-console button {
+  transition:
+    color 160ms ease,
+    background-color 160ms ease,
+    border-color 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.nova-console [class~="bg-blue-600"] {
+  box-shadow: 0 8px 22px rgb(79 98 200 / 18%);
+}
+
+.nova-console [class~="bg-blue-600"]:hover {
+  box-shadow: 0 10px 26px rgb(79 98 200 / 28%);
+}
+
+.nova-console [class*="rounded-xl"][class*="border"][class*="bg-white"],
+.nova-console [class*="rounded-2xl"][class*="border"][class*="bg-white"],
+.nova-console [class*="rounded-xl"][class*="border"][class*="dark:bg-[#111622]"],
+.nova-console [class*="rounded-2xl"][class*="border"][class*="dark:bg-[#111622]"] {
+  border-color: var(--nova-border);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 12%);
+}
+
+.nova-dashboard [class*="bg-[#111a2b]"][class*="border"] {
+  background-image: linear-gradient(145deg, rgb(25 39 65 / 70%), rgb(17 26 43 / 95%));
+  box-shadow: 0 12px 32px rgb(0 0 0 / 16%);
+}
+
+.nova-customer > aside,
+.nova-admin > aside {
+  background-image: linear-gradient(180deg, #0d1526 0%, #0a101d 100%);
+  border-color: #26344e;
+  box-shadow: 12px 0 42px rgb(0 0 0 / 12%);
+}
+
+.nova-customer > div > header,
+.nova-admin > div > header,
+.nova-home > header {
+  background-color: rgb(13 21 38 / 88%);
+  border-color: #26344e;
+  backdrop-filter: blur(18px);
+}
+
+.nova-customer aside nav button:hover,
+.nova-admin aside nav button:hover {
+  color: #f8fafc;
+}
+
+.nova-customer aside nav button[class*="bg-[#253458]"],
+.nova-admin aside nav button[class*="bg-[#253458]"] {
+  box-shadow: inset 3px 0 #818cf8, 0 8px 20px rgb(0 0 0 / 14%);
+}
+
+.nova-auth {
+  background-image:
+    radial-gradient(ellipse at 15% 15%, rgb(79 98 200 / 16%), transparent 30rem),
+    radial-gradient(ellipse at 90% 85%, rgb(79 98 200 / 10%), transparent 28rem);
+}
+
+.nova-auth > div > div:last-child {
+  border-color: var(--nova-border);
+  background: linear-gradient(145deg, rgb(17 26 43 / 98%), rgb(11 18 32 / 98%));
+  box-shadow: 0 30px 90px rgb(0 0 0 / 35%);
+}
+
+.nova-home section[id="domains"],
+.nova-home section[id="infrastructure"],
+.nova-home section[id="docs"] {
+  border-color: var(--nova-border);
+}
+
+.nova-home h2,
+.nova-admin h1,
+.nova-customer h1 {
+  letter-spacing: -0.025em;
 }
 
 .nova-console input:not([type="checkbox"]),
@@ -88,6 +181,7 @@
 .nova-console select {
   border-color: #30415f;
   background-color: #0b1220;
+  border-radius: 0.7rem;
   color: #e2e8f0;
 }
 

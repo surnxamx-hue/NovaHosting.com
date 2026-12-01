@@ -328,7 +328,7 @@ export function AdminPortal({
   }
 
   return (
-    <div className="nova-console min-h-screen bg-slate-50 dark:bg-[#090B10] text-slate-900 dark:text-slate-100 flex">
+    <div className="nova-console nova-admin min-h-screen bg-slate-50 dark:bg-[#090B10] text-slate-900 dark:text-slate-100 flex">
       {/* Sidebar */}
       <aside
         className={`fixed inset-y-0 left-0 z-40 w-[250px] border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D111A] flex flex-col transition-transform duration-150 lg:static lg:translate-x-0 ${

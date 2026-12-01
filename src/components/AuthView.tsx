@@ -149,7 +149,7 @@ export function AuthView({
   }
 
   return (
-    <div className="nova-console min-h-screen bg-slate-50 dark:bg-[#090B10] flex flex-col justify-center py-10 px-4 sm:px-6">
+    <div className="nova-console nova-auth min-h-screen bg-slate-50 dark:bg-[#090B10] flex flex-col justify-center py-10 px-4 sm:px-6">
       <div className="max-w-5xl w-full mx-auto">
         <div className="flex items-center justify-between gap-4 mb-6">
           <button

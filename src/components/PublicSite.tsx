@@ -183,7 +183,7 @@ export function PublicSite({
   }
 
   return (
-    <div className="nova-console min-h-screen bg-slate-50 text-slate-900 dark:bg-[#090B10] dark:text-slate-100">
+    <div className="nova-console nova-home min-h-screen bg-slate-50 text-slate-900 dark:bg-[#090B10] dark:text-slate-100">
       {/* Strict 3-Zone Top Navigation Contract */}
       <header className="sticky top-0 z-40 border-b border-slate-200/80 dark:border-slate-800/80 bg-white/90 dark:bg-[#090B10]/90 backdrop-blur-md">
         <div className="max-w-7xl mx-auto px-6 h-[76px] flex items-center justify-between gap-8">

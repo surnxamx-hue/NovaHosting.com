@@ -430,7 +430,7 @@ export function CustomerPortal({
   };
 
   return (
-    <div className="nova-console nova-dashboard min-h-screen bg-[#080d18] text-slate-100 flex">
+    <div className="nova-console nova-customer nova-dashboard min-h-screen bg-[#080d18] text-slate-100 flex">
       {/* Sidebar */}
       <aside
         className={`fixed inset-y-0 left-0 z-40 w-[250px] border-r border-[#26344e] bg-[#0d1526] flex flex-col transition-transform duration-150 lg:static lg:translate-x-0 ${

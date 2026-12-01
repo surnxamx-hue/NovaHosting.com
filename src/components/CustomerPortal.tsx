@@ -25,6 +25,9 @@ import {
   Trash2,
   CheckCircle2,
   Layers,
+  Search,
+  ChevronRight,
+  CircleHelp,
 } from 'lucide-react';
 import { apiRequest, downloadWithAuth } from '../api/client';
 import type {
@@ -72,6 +75,8 @@ const NAV_ITEMS: Array<{ id: CustomerTab; labelTh: string; labelEn: string; icon
   { id: 'settings', labelTh: 'ตั้งค่าบัญชี', labelEn: 'Account Settings', icon: Settings },
 ];
 
+const DASHBOARD_NAV_IDS: CustomerTab[] = ['overview', 'websites', 'hosting', 'usage', 'billing'];
+
 export function CustomerPortal({
   user,
   isDark,
@@ -97,6 +102,8 @@ export function CustomerPortal({
 }) {
   const [tab, setTab] = useState<CustomerTab>(initialTab || 'overview');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [moreNavOpen, setMoreNavOpen] = useState(false);
+  const [siteSearch, setSiteSearch] = useState('');
   const [loading, setLoading] = useState(true);
 
   const [accounts, setAccounts] = useState<HostingAccount[]>([]);
@@ -342,6 +349,18 @@ export function CustomerPortal({
     : accounts.reduce((acc, a) => acc + Number(a.quota_disk_mb || 0), 0);
   const totalBwUsedMb = accounts.reduce((acc, a) => acc + Number(a.bandwidth_used_mb || 0), 0);
   const totalBwQuotaMb = accounts.reduce((acc, a) => acc + Number(a.quota_bandwidth_mb || 0), 0);
+  const activeWebsiteCount = websites.filter((website) => website.status === 'active').length;
+  const visibleWebsites = websites
+    .filter((website) => website.domain_name.toLowerCase().includes(siteSearch.trim().toLowerCase()))
+    .slice(0, 4);
+  const totalNodes = storagePool?.nodes.length ?? 0;
+  const onlineNodes = storagePool?.onlineNodesCount ?? 0;
+
+  function formatTraffic(mb: number) {
+    if (mb >= 1024 * 1024) return `${(mb / (1024 * 1024)).toFixed(2)} TB`;
+    if (mb >= 1024) return `${(mb / 1024).toFixed(1)} GB`;
+    return `${mb.toFixed(1)} MB`;
+  }
 
   async function handleCreateHosting(e: FormEvent) {
     e.preventDefault();
@@ -382,64 +401,115 @@ export function CustomerPortal({
   }
 
   const hasAdminRole = user.roles.some((r) => ['admin', 'super_admin', 'support'].includes(r));
+  const renderNavItem = (item: (typeof NAV_ITEMS)[number]) => {
+    const Icon = item.icon;
+    const active = tab === item.id;
+    return (
+      <button
+        key={item.id}
+        type="button"
+        onClick={() => {
+          setTab(item.id);
+          setMobileNavOpen(false);
+        }}
+        className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg border-l-[3px] text-xs font-medium transition-colors ${
+          active
+            ? 'border-indigo-400 bg-[#253458] text-white'
+            : 'border-transparent text-slate-400 hover:bg-[#17243a] hover:text-white'
+        }`}
+      >
+        <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-indigo-300' : 'text-slate-500'}`} />
+        <span className="flex-1 text-left">{lang === 'th' ? item.labelTh : item.labelEn}</span>
+        {item.id === 'websites' && websites.length > 0 && (
+          <span className="rounded-md bg-[#34466d] px-1.5 py-0.5 text-[10px] text-indigo-100">
+            {String(websites.length).padStart(2, '0')}
+          </span>
+        )}
+      </button>
+    );
+  };
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-[#090B10] text-slate-900 dark:text-slate-100 flex">
+    <div className="nova-dashboard min-h-screen bg-[#080d18] text-slate-100 flex">
       {/* Sidebar */}
       <aside
-        className={`fixed inset-y-0 left-0 z-40 w-56 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D111A] flex flex-col transition-transform duration-150 lg:static lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-40 w-[250px] border-r border-[#26344e] bg-[#0d1526] flex flex-col transition-transform duration-150 lg:static lg:translate-x-0 ${
           mobileNavOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
-        <div className="h-16 px-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-          <button
-            type="button"
-            onClick={onOpenPublic}
-            className="font-display text-base font-bold tracking-tight text-slate-950 dark:text-white whitespace-nowrap"
-          >
-            NOVA Hosting
+        <div className="h-[76px] px-7 border-b border-[#26344e] flex items-center justify-between">
+          <button type="button" onClick={onOpenPublic} className="flex items-center gap-2.5 text-left">
+            <span className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-br from-indigo-400 to-indigo-600 text-lg font-bold text-white shadow-lg shadow-indigo-950/40">N</span>
+            <span>
+              <span className="block font-display text-base font-bold leading-4 tracking-wide text-white">NOVA</span>
+              <span className="mt-1 block text-[8px] uppercase tracking-[0.2em] text-slate-400">Hosting Platform</span>
+            </span>
           </button>
           <button
             type="button"
             onClick={() => setMobileNavOpen(false)}
             aria-label="Close navigation menu"
-            className="lg:hidden p-1 text-slate-500"
+            className="lg:hidden p-1 text-slate-400"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <nav className="flex-1 overflow-y-auto p-3 space-y-0.5" aria-label={tr(lang, 'เมนูพอร์ทัลลูกค้า', 'Customer portal navigation')}>
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active = tab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => {
-                  setTab(item.id);
-                  setMobileNavOpen(false);
-                }}
-                className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
-                  active
-                    ? 'bg-blue-600 text-white'
-                    : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/70 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                <Icon className="w-4 h-4 shrink-0" />
-                <span>{lang === 'th' ? item.labelTh : item.labelEn}</span>
-              </button>
-            );
-          })}
+        <nav className="flex-1 overflow-y-auto px-4 py-8" aria-label={tr(lang, 'เมนูพอร์ทัลลูกค้า', 'Customer portal navigation')}>
+          <p className="px-3 pb-3 text-[9px] font-semibold uppercase tracking-[0.22em] text-slate-500">
+            {tr(lang, 'พื้นที่ทำงาน', 'Workspace')}
+          </p>
+          <div className="space-y-1">
+            {NAV_ITEMS.filter((item) => DASHBOARD_NAV_IDS.slice(0, 4).includes(item.id)).map(renderNavItem)}
+          </div>
+          <p className="px-3 pb-3 pt-7 text-[9px] font-semibold uppercase tracking-[0.22em] text-slate-500">
+            {tr(lang, 'บัญชี', 'Account')}
+          </p>
+          <div className="space-y-1">
+            {NAV_ITEMS.filter((item) => item.id === 'billing').map(renderNavItem)}
+            <button
+              type="button"
+              onClick={() => setMoreNavOpen((open) => !open)}
+              aria-expanded={moreNavOpen}
+              className="w-full flex items-center gap-3 rounded-lg px-3 py-2.5 text-xs font-medium text-slate-400 transition-colors hover:bg-[#17243a] hover:text-white"
+            >
+              <Layers className="h-4 w-4 text-slate-500" />
+              <span className="flex-1 text-left">{tr(lang, 'บริการเพิ่มเติม', 'More services')}</span>
+              <ChevronRight className={`h-3.5 w-3.5 transition-transform ${moreNavOpen ? 'rotate-90' : ''}`} />
+            </button>
+            {moreNavOpen && (
+              <div className="ml-2 space-y-1 border-l border-[#26344e] pl-2">
+                {NAV_ITEMS.filter((item) => !DASHBOARD_NAV_IDS.includes(item.id)).map(renderNavItem)}
+              </div>
+            )}
+          </div>
         </nav>
 
-        <div className="p-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
+        <div className="px-4 pb-4">
+          <button
+            type="button"
+            onClick={() => {
+              setTab('tickets');
+              setMobileNavOpen(false);
+            }}
+            className="w-full rounded-xl border border-[#3b4e76] bg-gradient-to-br from-[#23365e] to-[#17243e] p-4 text-left transition hover:border-indigo-400"
+          >
+            <span className="flex items-center gap-2 text-xs font-semibold text-white">
+              <CircleHelp className="h-4 w-4 text-indigo-300" />
+              {tr(lang, 'ศูนย์ช่วยเหลือ', 'Help Center')}
+            </span>
+            <span className="mt-2 block text-[11px] leading-relaxed text-slate-300">
+              {tr(lang, 'คู่มือเริ่มต้นใช้งาน DNS, SSL และการจัดการเว็บไซต์', 'Guides for DNS, SSL, and website management')}
+            </span>
+          </button>
+          <p className="px-2 pt-4 text-[9px] font-semibold uppercase tracking-[0.2em] text-slate-500">NOVA CONTROL / DEMO</p>
+        </div>
+        <div className="px-4 pb-4 border-t border-[#26344e] pt-3 space-y-2">
           {hasAdminRole && onSwitchAdmin && (
             <button
               type="button"
               onClick={onSwitchAdmin}
-              className="w-full py-2 px-3 rounded-lg border border-blue-600/40 text-blue-600 dark:text-blue-400 text-xs font-semibold hover:bg-blue-600/10 transition-colors"
+              className="w-full py-2 px-3 rounded-lg border border-indigo-400/40 text-indigo-300 text-xs font-semibold hover:bg-indigo-400/10 transition-colors"
             >
               {tr(lang, 'สลับไปหน้าผู้ดูแลระบบ', 'Switch to Admin Panel')}
             </button>
@@ -447,7 +517,7 @@ export function CustomerPortal({
           <button
             type="button"
             onClick={onLogout}
-            className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-red-500"
+            className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-lg border border-[#26344e] text-xs font-medium text-slate-400 hover:text-red-400"
           >
             <LogOut className="w-3.5 h-3.5" />
             {tr(lang, 'ออกจากระบบ', 'Sign Out')}
@@ -457,22 +527,23 @@ export function CustomerPortal({
 
       {/* Main Content */}
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="h-16 px-4 sm:px-6 border-b border-slate-200 dark:border-slate-800 bg-white/90 dark:bg-[#0D111A]/90 flex items-center justify-between gap-2 sm:gap-4">
+        <header className="h-[76px] px-4 sm:px-7 border-b border-[#26344e] bg-[#0d1526] flex items-center justify-between gap-2 sm:gap-4">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileNavOpen(true)}
               aria-label={tr(lang, 'เปิดเมนูนำทาง', 'Open navigation menu')}
-              className="lg:hidden p-1.5 rounded-lg border border-slate-200 dark:border-slate-800 shrink-0"
+              className="lg:hidden p-1.5 rounded-lg border border-[#26344e] text-slate-300 shrink-0"
             >
               <Menu className="w-4 h-4" />
             </button>
-            <div className="text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap truncate">
-              <span className="hidden sm:inline">{tr(lang, 'พอร์ทัลลูกค้า', 'Customer Portal')}</span>
-              <span className="hidden sm:inline mx-1.5">/</span>
-              <span className="font-semibold text-slate-950 dark:text-white">
+            <div className="text-xs text-slate-400 whitespace-nowrap truncate">
+              <span className="hidden sm:inline">Workspace</span>
+              <span className="hidden sm:inline mx-2">/</span>
+              <span className="font-semibold text-white">
                 {(() => {
                   const found = NAV_ITEMS.find((n) => n.id === tab);
+                  if (tab === 'overview') return tr(lang, 'ภาพรวม', 'Overview');
                   return found ? (lang === 'th' ? found.labelTh : found.labelEn) : '';
                 })()}
               </span>
@@ -480,52 +551,47 @@ export function CustomerPortal({
           </div>
 
           <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
-            <span className="hidden md:inline text-xs font-mono text-slate-500 dark:text-slate-400">
-              {user.email}
-            </span>
-            <div
-              className="inline-flex items-center p-0.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#090B10] text-[11px]"
-              role="group"
-              aria-label={tr(lang, 'เลือกภาษา', 'Select language')}
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                setTab('websites');
+              }}
+              className="relative hidden sm:block"
             >
-              <button
-                type="button"
-                onClick={() => onToggleLang('th')}
-                className={`px-2 py-1 rounded-md font-medium whitespace-nowrap ${
-                  lang === 'th' ? 'bg-blue-600 text-white' : 'text-slate-600 dark:text-slate-300'
-                }`}
-              >
-                ไทย
-              </button>
-              <button
-                type="button"
-                onClick={() => onToggleLang('en')}
-                className={`px-2 py-1 rounded-md font-medium whitespace-nowrap ${
-                  lang === 'en' ? 'bg-blue-600 text-white' : 'text-slate-600 dark:text-slate-300'
-                }`}
-              >
-                EN
-              </button>
+              <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
+              <input
+                value={siteSearch}
+                onChange={(event) => setSiteSearch(event.target.value)}
+                placeholder={tr(lang, 'ค้นหาเว็บไซต์...', 'Search websites...')}
+                aria-label={tr(lang, 'ค้นหาเว็บไซต์', 'Search websites')}
+                className="h-10 w-44 md:w-56 rounded-lg border border-[#30415f] bg-[#141f32] pl-9 pr-3 text-xs text-slate-100 placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
+              />
+            </form>
+            <div className="hidden md:flex items-center gap-1 rounded-lg border border-[#26344e] p-0.5 text-[10px]" role="group" aria-label={tr(lang, 'เลือกภาษา', 'Select language')}>
+              <button type="button" onClick={() => onToggleLang('th')} className={`rounded-md px-2 py-1 ${lang === 'th' ? 'bg-[#34466d] text-white' : 'text-slate-400'}`}>ไทย</button>
+              <button type="button" onClick={() => onToggleLang('en')} className={`rounded-md px-2 py-1 ${lang === 'en' ? 'bg-[#34466d] text-white' : 'text-slate-400'}`}>EN</button>
             </div>
             <button
               type="button"
               onClick={onToggleTheme}
               aria-label={isDark ? tr(lang, 'โหมดสว่าง', 'Switch to light mode') : tr(lang, 'โหมดมืด', 'Switch to dark mode')}
-              className="p-2 rounded-lg border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300"
+              className="grid h-10 w-10 place-items-center rounded-lg border border-[#26344e] bg-[#141f32] text-slate-300"
             >
               {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
             <button
               type="button"
-              onClick={() => setTab('hosting')}
-              className="px-3 sm:px-3.5 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 whitespace-nowrap shrink-0"
+              onClick={() => setTab('settings')}
+              aria-label={tr(lang, 'ตั้งค่าบัญชี', 'Account settings')}
+              className="grid h-10 w-10 place-items-center rounded-lg bg-indigo-100 text-xs font-bold text-[#1b2b4d]"
             >
-              {tr(lang, 'เปิดโฮสติ้งใหม่', 'New Hosting')}
+              {user.full_name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || 'NV'}
             </button>
           </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-5 w-full space-y-4">
+        <main className="flex-1 w-full px-4 py-6 sm:px-7 xl:px-10">
+          <div className="mx-auto w-full max-w-[1432px] space-y-4">
           {loading && accounts.length === 0 ? (
             <div className="text-sm text-slate-500 py-12 text-center">
               {tr(lang, 'กำลังโหลดพื้นที่ทำงาน Control Plane...', 'Loading control plane workspace...')}
@@ -534,137 +600,209 @@ export function CustomerPortal({
 
           {/* 1. OVERVIEW */}
           {tab === 'overview' && (
-            <div className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                <div className="border border-slate-200 dark:border-slate-800 rounded-xl p-4 bg-white dark:bg-[#111622]">
-                  <p className="text-xs text-slate-500 dark:text-slate-400">{tr(lang, 'บัญชีโฮสติ้งทั้งหมด', 'Total Hosting')}</p>
-                  <p className="font-mono text-2xl font-bold mt-1 tabular-nums">{accounts.length}</p>
-                  <p className="text-xs text-emerald-600 dark:text-emerald-400 mt-1">
-                    {accounts.filter((a) => a.status === 'active').length} {tr(lang, 'กำลังทำงาน', 'Active')}
+            <div className="space-y-4 sm:space-y-5">
+              <div className="flex flex-wrap items-end justify-between gap-4 py-1">
+                <div>
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-indigo-300">NOVA CONTROL CENTER</p>
+                  <h1 className="mt-2 font-display text-2xl font-bold tracking-tight text-white sm:text-[30px]">
+                    {tr(lang, 'ภาพรวมระบบ', 'System overview')}
+                  </h1>
+                  <p className="mt-1 text-xs text-slate-400 sm:text-sm">
+                    {tr(lang, 'ดูเว็บไซต์และทรัพยากรทั้งหมดของคุณได้ในที่เดียว', 'Manage your websites and infrastructure from one place')}
                   </p>
                 </div>
-                <div className="border border-slate-200 dark:border-slate-800 rounded-xl p-4 bg-white dark:bg-[#111622]">
-                  <p className="text-xs text-slate-500 dark:text-slate-400">{tr(lang, 'เว็บไซต์ / โดเมน', 'Websites / Domains')}</p>
-                  <p className="font-mono text-2xl font-bold mt-1 tabular-nums">
-                    {websites.length} / {domains.length}
-                  </p>
-                  <p className="text-xs text-slate-500 mt-1">SSL: {sslCerts.length} {tr(lang, 'ใบรับรอง', 'Issued')}</p>
-                </div>
-                <div className="border border-slate-200 dark:border-slate-800 rounded-xl p-4 bg-white dark:bg-[#111622]">
-                  <p className="text-xs text-slate-500 dark:text-slate-400">{tr(lang, 'พื้นที่ดิสก์ที่ใช้ (พูลรวม)', 'Pooled Disk Used')}</p>
-                  <p className="font-mono text-2xl font-bold mt-1 tabular-nums">
-                    {totalDiskUsedMb.toFixed(1)} MB
-                  </p>
-                  <p className="text-xs text-slate-500 mt-1 tabular-nums">
-                    {tr(lang, `จากพูลรวม ${(totalDiskQuotaMb / 1024).toFixed(1)} GB`, `of ${(totalDiskQuotaMb / 1024).toFixed(1)} GB unified pool`)}
-                  </p>
-                </div>
-                <div className="border border-slate-200 dark:border-slate-800 rounded-xl p-4 bg-white dark:bg-[#111622]">
-                  <p className="text-xs text-slate-500 dark:text-slate-400">{tr(lang, 'แบนด์วิดท์ที่ใช้', 'Bandwidth Usage')}</p>
-                  <p className="font-mono text-2xl font-bold mt-1 tabular-nums">
-                    {totalBwUsedMb.toFixed(1)} MB
-                  </p>
-                  <p className="text-xs text-slate-500 mt-1 tabular-nums">
-                    {tr(lang, `จากโควตา ${(totalBwQuotaMb / 1024).toFixed(0)} GB`, `of ${(totalBwQuotaMb / 1024).toFixed(0)} GB pool`)}
-                  </p>
-                </div>
+                <button
+                  type="button"
+                  onClick={refreshOverview}
+                  disabled={loading}
+                  className="inline-flex items-center gap-2 rounded-lg border border-[#34466a] bg-[#17243a] px-3 py-2 text-[11px] font-medium text-indigo-100 transition hover:bg-[#213354] disabled:opacity-60"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+                  {tr(lang, 'รีเฟรชข้อมูล', 'Refresh data')}
+                </button>
               </div>
 
-              {storagePool && storagePool.nodes.length > 0 && (
-                <div className="border border-slate-200 dark:border-slate-800 rounded-xl p-4 bg-white dark:bg-[#111622]">
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs mb-3">
-                    <span className="font-semibold">
-                      {tr(lang, 'พื้นที่ 652 GB & หน่วยความจำ vRAM บนโหนดหลัก', 'Unified 652 GB Node Storage & vRAM Pool')}
-                    </span>
-                    <span className="font-mono text-slate-500 tabular-nums">
-                      NVMe: {Math.round(storagePool.availableClusterDiskMb / 1024)}/{Math.round(storagePool.totalClusterDiskMb / 1024)} GB {tr(lang, 'ว่าง', 'free')} · RAM+vRAM: {Math.round((storagePool.availableClusterRamMb + storagePool.availableClusterVramMb) / 1024)}/{Math.round((storagePool.totalClusterRamMb + storagePool.totalClusterVramMb) / 1024)} GB {tr(lang, 'ว่าง', 'free')}
-                    </span>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                {[
+                  {
+                    label: tr(lang, 'เว็บไซต์ทั้งหมด', 'Total websites'),
+                    value: String(websites.length).padStart(2, '0'),
+                    note: `${activeWebsiteCount} ${tr(lang, 'เว็บไซต์ออนไลน์', 'active websites')}`,
+                    icon: Globe,
+                    color: 'text-indigo-300',
+                  },
+                  {
+                    label: tr(lang, 'โหนดที่พร้อมใช้งาน', 'Available nodes'),
+                    value: totalNodes ? `${String(onlineNodes).padStart(2, '0')}/${String(totalNodes).padStart(2, '0')}` : '—',
+                    note: tr(lang, 'สถานะจากคลัสเตอร์ของคุณ', 'Current cluster status'),
+                    icon: Server,
+                    color: 'text-cyan-300',
+                  },
+                  {
+                    label: tr(lang, 'ทราฟฟิกสะสม', 'Total traffic'),
+                    value: formatTraffic(totalBwUsedMb),
+                    note: `${tr(lang, 'จากโควตา', 'of')} ${formatTraffic(totalBwQuotaMb)}`,
+                    icon: Network,
+                    color: 'text-emerald-300',
+                  },
+                  {
+                    label: tr(lang, 'โฮสติ้งที่ทำงาน', 'Active hosting'),
+                    value: String(accounts.filter((account) => account.status === 'active').length).padStart(2, '0'),
+                    note: `${sslCerts.length} ${tr(lang, 'ใบรับรอง SSL', 'SSL certificates')}`,
+                    icon: Shield,
+                    color: 'text-violet-300',
+                  },
+                ].map((metric) => {
+                  const Icon = metric.icon;
+                  return (
+                    <div key={metric.label} className="rounded-[15px] border border-[#293852] bg-[#111a2b] p-5">
+                      <div className="flex items-start justify-between gap-3">
+                        <p className="text-xs text-slate-300">{metric.label}</p>
+                        <span className="grid h-9 w-9 place-items-center rounded-lg bg-[#26375b]">
+                          <Icon className={`h-4 w-4 ${metric.color}`} />
+                        </span>
+                      </div>
+                      <p className="mt-4 font-display text-[27px] font-bold leading-none tracking-tight text-white tabular-nums">{metric.value}</p>
+                      <p className="mt-2 text-[10px] text-slate-400">
+                        <span className="text-emerald-300">{metric.note.split(' ')[0]}</span>{' '}
+                        {metric.note.split(' ').slice(1).join(' ')}
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 2xl:grid-cols-12">
+                <section className="min-h-[350px] rounded-[15px] border border-[#293852] bg-[#111a2b] p-5 2xl:col-span-8">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <h2 className="text-sm font-semibold text-white">{tr(lang, 'การใช้งานทรัพยากร', 'Resource usage')}</h2>
+                      <p className="mt-1 text-[10px] text-slate-400">{tr(lang, 'ปริมาณแบนด์วิดท์ย้อนหลัง 7 วัน', 'Bandwidth over the last 7 days')}</p>
+                    </div>
+                    <div className="inline-flex rounded-lg border border-[#2b3a54] bg-[#18243a] p-1 text-[10px]">
+                      <span className="rounded-md bg-[#34466d] px-2.5 py-1 text-white">{tr(lang, '7 วัน', '7 days')}</span>
+                      <button type="button" onClick={() => setTab('usage')} className="px-2.5 py-1 text-slate-400 hover:text-white">{tr(lang, 'ดูสถิติ', 'Details')}</button>
+                    </div>
                   </div>
-                  <div className={`grid grid-cols-1 ${storagePool.nodes.length > 1 ? 'md:grid-cols-3' : ''} gap-3`}>
-                    {storagePool.nodes.map((node) => {
-                      const freeGb = Math.round(node.free_disk_mb / 1024);
-                      const totalGb = Math.round(node.total_disk_mb / 1024);
-                      const usedPct = node.total_disk_mb > 0 ? Math.min(100, Math.round((node.used_disk_mb / node.total_disk_mb) * 100)) : 0;
-                      const totalMemGb = Math.round((node.total_ram_mb + node.vram_mb) / 1024);
-                      const freeMemGb = Math.round((Math.max(0, node.total_ram_mb - node.used_ram_mb) + Math.max(0, node.vram_mb - node.used_vram_mb)) / 1024);
-                      const memPct =
-                        node.total_ram_mb + node.vram_mb > 0
-                          ? Math.min(100, Math.round(((node.used_ram_mb + node.used_vram_mb) / (node.total_ram_mb + node.vram_mb)) * 100))
-                          : 0;
+                  <div className="mt-6 min-h-[245px]">
+                    <UsageAreaChart data={usageSeries} lang={lang} />
+                  </div>
+                  <div className="mt-2 flex items-center gap-5 text-[10px] text-slate-300">
+                    <span className="inline-flex items-center gap-2"><i className="h-2 w-2 rounded-full bg-indigo-400" />Traffic</span>
+                    <span className="text-slate-500">{tr(lang, 'ข้อมูลจากการใช้งานจริง', 'Based on recorded usage')}</span>
+                  </div>
+                </section>
+
+                <section className="min-h-[350px] rounded-[15px] border border-[#293852] bg-[#111a2b] p-5 2xl:col-span-4">
+                  <div className="flex items-start justify-between">
+                    <div>
+                      <h2 className="text-sm font-semibold text-white">{tr(lang, 'สถานะเซิร์ฟเวอร์', 'Server status')}</h2>
+                      <p className="mt-1 text-[10px] text-slate-400">{tr(lang, 'โหนดที่ให้บริการเว็บไซต์ของคุณ', 'Nodes serving your websites')}</p>
+                    </div>
+                    <button type="button" onClick={() => setTab('hosting')} className="text-[10px] text-indigo-300 hover:text-white">
+                      {tr(lang, 'ดูทั้งหมด →', 'View all →')}
+                    </button>
+                  </div>
+                  <div className="mt-5 divide-y divide-[#293852]">
+                    {storagePool?.nodes.length ? storagePool.nodes.slice(0, 4).map((node) => {
+                      const online = node.status.toLowerCase() === 'online';
                       return (
-                        <div key={node.id} className="border border-slate-200 dark:border-slate-800 rounded-lg p-3.5 bg-slate-50/70 dark:bg-[#090B10] text-xs font-mono space-y-2.5">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="font-semibold">{node.node_code} · {node.name} ({node.region})</span>
-                            <span className="text-emerald-500 tabular-nums">NVMe {freeGb}/{totalGb} GB · Mem {freeMemGb}/{totalMemGb} GB</span>
+                        <div key={node.id} className="flex items-center gap-3 py-3.5 first:pt-1">
+                          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[#22324d]">
+                            <Server className="h-4 w-4 text-slate-400" />
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-[11px] font-semibold text-white">{node.name} · {node.node_code}</p>
+                            <p className="mt-1 truncate font-mono text-[9px] text-slate-400">{node.region}</p>
                           </div>
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[11px] text-slate-500">
-                            <div>
-                              <div className="flex justify-between mb-1">
-                                <span>NVMe Storage</span>
-                                <span className="tabular-nums">{usedPct}%</span>
-                              </div>
-                              <div className="h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-                                <div className="h-full bg-blue-600 rounded-full" style={{ width: `${usedPct}%` }} />
-                              </div>
-                            </div>
-                            <div>
-                              <div className="flex justify-between mb-1">
-                                <span>RAM ({Math.round(node.total_ram_mb / 1024)} GB) + vRAM ({Math.round(node.vram_mb / 1024)} GB)</span>
-                                <span className="tabular-nums">{memPct}%</span>
-                              </div>
-                              <div className="h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-                                <div className="h-full bg-emerald-500 rounded-full" style={{ width: `${memPct}%` }} />
-                              </div>
-                            </div>
-                          </div>
+                          <span className="text-right text-[10px]">
+                            <span className={`flex items-center justify-end gap-1.5 ${online ? 'text-emerald-300' : 'text-amber-300'}`}>
+                              <i className={`h-1.5 w-1.5 rounded-full ${online ? 'bg-emerald-400' : 'bg-amber-400'}`} />
+                              {online ? tr(lang, 'ปกติ', 'Online') : node.status}
+                            </span>
+                            <span className="mt-1 block text-slate-400">{Math.round(node.free_disk_mb / 1024)}/{Math.round(node.total_disk_mb / 1024)} GB</span>
+                          </span>
                         </div>
                       );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-                <div className="lg:col-span-7 border border-slate-200 dark:border-slate-800 rounded-xl p-4 bg-white dark:bg-[#111622]">
-                  <h2 className="text-sm font-semibold mb-4">{tr(lang, 'ปริมาณแบนด์วิดท์ย้อนหลัง 7 วัน', '7-Day Bandwidth Telemetry')}</h2>
-                  <UsageAreaChart data={usageSeries} lang={lang} />
-                </div>
-
-                <div className="lg:col-span-5 border border-slate-200 dark:border-slate-800 rounded-xl p-5 bg-white dark:bg-[#111622]">
-                  <h2 className="text-sm font-semibold mb-3">{tr(lang, 'กิจกรรมล่าสุด', 'Recent Activity')}</h2>
-                  <div className="space-y-3 max-h-52 overflow-y-auto">
-                    {activities.length === 0 ? (
-                      <p className="text-xs text-slate-500">{tr(lang, 'ยังไม่มีบันทึกกิจกรรมล่าสุด', 'No recent activities recorded.')}</p>
-                    ) : (
-                      activities.slice(0, 6).map((act, idx) => (
-                        <div key={idx} className="text-xs border-b border-slate-100 dark:border-slate-800/70 pb-2">
-                          <p className="font-medium text-slate-800 dark:text-slate-200">{String(act.detail)}</p>
-                          <p className="font-mono text-[11px] text-slate-500 mt-0.5">
-                            {String(act.action)} · {String(act.created_at)}
-                          </p>
-                        </div>
-                      ))
+                    }) : (
+                      <p className="py-8 text-xs text-slate-400">{tr(lang, 'ยังไม่มีข้อมูลเซิร์ฟเวอร์', 'No server telemetry available yet.')}</p>
                     )}
                   </div>
-                </div>
+                </section>
               </div>
 
-              {provisioningLogs.length > 0 && (
-                <div className="border border-slate-200 dark:border-slate-800 rounded-xl p-5 bg-white dark:bg-[#111622]">
-                  <h2 className="text-sm font-semibold mb-3">
-                    {tr(lang, 'บันทึกการทำงานของระบบจัดสรรโหนดอัตโนมัติ', 'Automated Provisioning Execution Log')}
-                  </h2>
-                  <div className="space-y-1.5 font-mono text-xs">
-                    {provisioningLogs.slice(0, 6).map((l, idx) => (
-                      <div key={idx} className="flex flex-wrap items-center justify-between gap-2 py-1 border-b border-slate-100 dark:border-slate-800/60">
-                        <span>
-                          [{String(l.account_code)}] Step {String(l.step_order || 1)}: {String(l.step_name || l.action)}
+              <div className="grid grid-cols-1 gap-4 2xl:grid-cols-12">
+                <section className="rounded-[15px] border border-[#293852] bg-[#111a2b] p-5 2xl:col-span-8">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <h2 className="text-sm font-semibold text-white">{tr(lang, 'เว็บไซต์ของคุณ', 'Your websites')}</h2>
+                      <p className="mt-1 text-[10px] text-slate-400">{tr(lang, 'ติดตามและจัดการโปรเจกต์ที่โฮสต์', 'Monitor and manage your hosted projects')}</p>
+                    </div>
+                    <button type="button" onClick={() => setTab('websites')} className="text-[10px] text-indigo-300 hover:text-white">
+                      {tr(lang, 'ทั้งหมด →', 'View all →')}
+                    </button>
+                  </div>
+                  <div className="mt-4 divide-y divide-[#293852]">
+                    {visibleWebsites.length ? visibleWebsites.map((website) => (
+                      <button
+                        key={website.id}
+                        type="button"
+                        onClick={() => setTab('websites')}
+                        className="flex w-full items-center justify-between gap-3 py-3 text-left"
+                      >
+                        <span className="min-w-0">
+                          <span className="block truncate text-xs font-semibold text-white">{website.domain_name}</span>
+                          <span className="mt-1 block text-[10px] text-slate-400">PHP {website.php_version} · {website.node_code}</span>
                         </span>
-                        <span className="text-slate-500">{String(l.detail || l.job_status)}</span>
+                        <span className={`shrink-0 rounded-full px-2 py-1 text-[9px] ${website.status === 'active' ? 'bg-emerald-400/10 text-emerald-300' : 'bg-amber-400/10 text-amber-300'}`}>
+                          {website.status}
+                        </span>
+                      </button>
+                    )) : (
+                      <p className="py-8 text-xs text-slate-400">
+                        {siteSearch ? tr(lang, 'ไม่พบเว็บไซต์ที่ตรงกับคำค้นหา', 'No websites match your search.') : tr(lang, 'ยังไม่มีเว็บไซต์ เริ่มต้นโดยสร้างโฮสติ้งและเพิ่มเว็บไซต์ของคุณ', 'No websites yet. Create a hosting account to get started.')}
+                      </p>
+                    )}
+                  </div>
+                </section>
+
+                <section className="rounded-[15px] border border-[#394d78] bg-gradient-to-br from-[#202f52] to-[#111a2b] p-5 2xl:col-span-4">
+                  <span className="inline-flex rounded-md bg-[#344a7d] px-2 py-1 text-[9px] font-semibold text-indigo-100">
+                    {tr(lang, 'แพ็กเกจปัจจุบัน', 'CURRENT PLAN')}
+                  </span>
+                  <h2 className="mt-4 font-display text-xl font-bold text-white">NOVA Hosting</h2>
+                  <p className="mt-1 text-[10px] text-indigo-100/70">{tr(lang, 'พื้นที่โฮสติ้งและบริการในบัญชีของคุณ', 'Hosting resources and services on your account')}</p>
+                  <div className="my-5 border-t border-white/10" />
+                  <p className="text-xs text-slate-200">{accounts.length} {tr(lang, 'บัญชีโฮสติ้ง', 'hosting accounts')}</p>
+                  <p className="mt-1 text-xs text-slate-300">{formatTraffic(totalDiskUsedMb)} {tr(lang, 'พื้นที่ใช้งาน', 'storage used')}</p>
+                  <button
+                    type="button"
+                    onClick={() => setTab('billing')}
+                    className="mt-5 w-full rounded-lg border border-indigo-200/20 bg-white/10 px-3 py-2.5 text-xs font-semibold text-white transition hover:bg-white/15"
+                  >
+                    {tr(lang, 'ดูแพ็กเกจและบิล', 'View plan and billing')}
+                  </button>
+                </section>
+              </div>
+
+              {(activities.length > 0 || provisioningLogs.length > 0) && (
+                <section className="rounded-[15px] border border-[#293852] bg-[#111a2b] p-5">
+                  <h2 className="text-sm font-semibold text-white">{tr(lang, 'กิจกรรมล่าสุด', 'Recent activity')}</h2>
+                  <div className="mt-3 grid gap-x-6 sm:grid-cols-2">
+                    {activities.slice(0, 4).map((activity, index) => (
+                      <div key={`activity-${index}`} className="border-t border-[#293852] py-2.5 text-[10px]">
+                        <p className="text-slate-200">{String(activity.detail)}</p>
+                        <p className="mt-1 font-mono text-slate-500">{String(activity.action)} · {String(activity.created_at)}</p>
+                      </div>
+                    ))}
+                    {provisioningLogs.slice(0, 2).map((log, index) => (
+                      <div key={`provision-${index}`} className="border-t border-[#293852] py-2.5 text-[10px]">
+                        <p className="text-slate-200">[{String(log.account_code)}] {String(log.step_name || log.action)}</p>
+                        <p className="mt-1 font-mono text-slate-500">{String(log.detail || log.job_status)}</p>
                       </div>
                     ))}
                   </div>
-                </div>
+                </section>
               )}
             </div>
           )}
@@ -2614,6 +2752,7 @@ export function CustomerPortal({
               </div>
             </div>
           )}
+          </div>
         </main>
       </div>
     </div>

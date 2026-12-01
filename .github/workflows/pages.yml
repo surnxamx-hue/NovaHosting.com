@@ -42,14 +42,6 @@ jobs:
           VITE_BASE: /
         run: npm run build
 
-      - name: Create Cloudflare Pages project if needed
-        continue-on-error: true
-        uses: cloudflare/wrangler-action@v3
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages project create nova-hosting-com --production-branch main
-
       - name: Deploy to Cloudflare Pages
         uses: cloudflare/wrangler-action@v3
         with:

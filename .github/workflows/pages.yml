@@ -6,6 +6,11 @@ on:
     paths:
       - "README.md"
       - "docs/**"
+      - "src/**"
+      - "index.html"
+      - "vite.config.ts"
+      - "package.json"
+      - "package-lock.json"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -27,34 +32,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Build static docs site
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install dependencies
+        run: npm install --legacy-peer-deps
+
+      - name: Build Vite UI (PublicSite + Auth + Portals)
+        env:
+          VITE_BASE: /nova-hosting-platform/
         run: |
-          mkdir -p _site
-          cp README.md _site/index.md
-          # Simple HTML landing from README
-          {
-            echo '<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"/>'
-            echo '<meta name="viewport" content="width=device-width,initial-scale=1"/>'
-            echo '<title>NOVA Hosting Platform</title>'
-            echo '<style>body{font-family:system-ui,sans-serif;max-width:880px;margin:2rem auto;padding:0 1rem;line-height:1.55;color:#111}'
-            echo 'pre,code{background:#f4f4f5;border-radius:6px} pre{padding:1rem;overflow:auto}'
-            echo 'a{color:#2563eb}</style></head><body>'
-            echo '<h1>NOVA Hosting Platform</h1>'
-            echo '<p>Multi-node public web hosting control plane (Node.js + React + PHP).</p>'
-            echo '<ul>'
-            echo '<li><a href="https://github.com/surnxamx-hue/nova-hosting-platform">GitHub Repository</a></li>'
-            echo '<li>PostgreSQL-ready · Billing · Support Tickets · Multi-node scheduler</li>'
-            echo '</ul>'
-            echo '<hr/><pre style="white-space:pre-wrap">'
-            # escape basic HTML from README head
-            head -80 README.md | sed 's/&/\&amp;/g;s/</\&lt;/g;s/>/\&gt;/g'
-            echo '</pre></body></html>'
-          } > _site/index.html
+          npm run build
+          cp dist/index.html dist/404.html
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: _site
+          path: dist
 
       - name: Deploy to GitHub Pages
         id: deployment

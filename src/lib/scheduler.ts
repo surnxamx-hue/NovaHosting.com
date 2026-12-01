@@ -39,6 +39,19 @@ export interface ScheduleDecision {
   rejectedReasons: Array<{ node_code: string; reason: string }>;
 }
 
+/**
+ * Multi-Node Scheduler:
+ * Evaluates nodes strictly on:
+ * 1. Node Availability (must be 'online')
+ * 2. Maintenance Status (must not be in maintenance_mode)
+ * 3. CPU Saturation guard (cpu_usage_pct < 95)
+ * 4. Available Disk (prevents over-allocation)
+ * 5. Available RAM (prevents over-allocation)
+ * 6. Account Capacity (active_accounts < max_accounts)
+ * 7. Region preference boost
+ * 8. Resource Load (CPU, RAM, Disk utilization)
+ * 9. Node Weight
+ */
 export function selectBestNode(
   nodes: SchedulableNode[],
   req: ScheduleRequirements

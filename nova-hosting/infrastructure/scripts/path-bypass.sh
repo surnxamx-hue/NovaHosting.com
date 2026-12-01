@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# NOVA Public Web Hosting — Path Bypass & Upload Execution Guard Test
+#
+# Usage:
+#   BASE_URL="https://staging.yourdomain.com" bash nova-hosting/infrastructure/scripts/path-bypass.sh
+#   BASE_URL="https://staging.local:8443" CA_CERT="/path/ca.crt" RESOLVE="staging.local:8443:127.0.0.1" bash nova-hosting/infrastructure/scripts/path-bypass.sh
+
 BASE_URL="${BASE_URL:-https://127.0.0.1}"
 CA_CERT="${CA_CERT:-}"
 RESOLVE="${RESOLVE:-}"
@@ -15,10 +21,50 @@ if [ -n "$RESOLVE" ]; then
 fi
 
 PATHS=(
-  "/.env" "//.env" "/./.env" "/%2e%65nv" "/.env%00" "/.env/" "/.ENV"
-  "/index.php/.env" "/public/../.env" "/..%2f.env" "/%2e%2e/.env"
-  "/config/database.php" "/database/schema.sql" "/storage/nova_control_plane.db"
-  "/.git/config" "/.git/HEAD" "/composer.json" "/backup.sql" "/uploads/shell.php"
+  "/.env"
+  "//.env"
+  "/./.env"
+  "/%2e%65nv"
+  "/%2E%2Eenv"
+  "/.env%00"
+  "/.env%20"
+  "/.env/"
+  "/.ENV"
+  "/index.php/.env"
+  "/index.php%2f.env"
+  "/public/../.env"
+  "/..%2f.env"
+  "/%2e%2e/.env"
+  "/%252e%252e/.env"
+  "/config/database.php"
+  "/config%2fdatabase.php"
+  "//config/database.php"
+  "/database/schema.sql"
+  "/database//schema.sql"
+  "/database/%2e/schema.sql"
+  "/storage/nova_control_plane.db"
+  "/storage/nova_control_plane.db-wal"
+  "/storage/nova_control_plane.db-shm"
+  "/storage/installation.lock"
+  "/.aistudio/"
+  "/nova-hosting-php82-multinode.zip"
+  "/walkthrough.md"
+  "/README.md"
+  "/app/Services/SecurityService.php"
+  "/tests/NovaPlatformTest.php"
+  "/lang/th.php"
+  "/install/index.php"
+  "/infrastructure/nginx/control-plane.conf"
+  "/.git/config"
+  "/.git/HEAD"
+  "/composer.json"
+  "/backup.sql"
+  "/backup.zip"
+  "/index.php.bak"
+  "/index.php~"
+  "/.DS_Store"
+  "/uploads/shell.php"
+  "/storage/tenants/NV-1001/public_html/test.php"
 )
 
 echo "=== NOVA Path Bypass Verification against ${BASE_URL} ==="
@@ -38,8 +84,8 @@ done
 rm -f /tmp/nova-path-bypass-body
 
 if [ "$FAIL" -ne 0 ]; then
-  echo "ERROR: sensitive path returned HTTP 200 or failed to connect." >&2
+  echo "ERROR: One or more sensitive paths returned HTTP 200 or failed to connect (see ${OUT_FILE})." >&2
   exit 2
 fi
 
-echo "PASS: sensitive path probes blocked."
+echo "PASS: 0 sensitive paths returned HTTP 200 (all ${#PATHS[@]} bypass probes blocked with 301/400/403/404)."

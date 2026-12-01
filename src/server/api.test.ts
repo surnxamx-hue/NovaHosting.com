@@ -1,0 +1,713 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import type http from 'node:http';
+import express from 'express';
+import JSZip from 'jszip';
+import { signBillingWebhook, signNodeAgentPayload } from '../lib/security';
+
+const testTempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'nova-api-test-'));
+process.env.NOVA_DB_PATH = path.join(testTempRoot, 'nova_test.db');
+process.env.NOVA_TENANTS_ROOT = path.join(testTempRoot, 'tenants');
+process.env.NOVA_BACKUPS_ROOT = path.join(testTempRoot, 'backups');
+process.env.NOVA_CERTS_ROOT = path.join(testTempRoot, 'certs');
+
+const {
+  db,
+  DB_FILE_PATH,
+  initSchemaAndSeed,
+  TENANTS_ROOT,
+  BACKUPS_ROOT,
+  CERTS_ROOT,
+  getServerSecret,
+} = await import('./db');
+const { createApiRouter } = await import('./routes');
+
+let server: http.Server;
+let baseUrl = '';
+
+const runId = crypto.randomBytes(4).toString('hex');
+const createdUserIds: number[] = [];
+const createdAccountCodes: string[] = [];
+const createdBackupPaths: string[] = [];
+const createdCertPaths: string[] = [];
+const createdDbDumpNames: string[] = [];
+const createdWebhookEventIds: string[] = [];
+const createdNodeCodes: string[] = [];
+
+async function api(
+  method: string,
+  routePath: string,
+  opts: { token?: string; body?: unknown; headers?: Record<string, string> } = {}
+): Promise<{ status: number; json: Record<string, unknown>; raw: Buffer }> {
+  const headers: Record<string, string> = { ...(opts.headers || {}) };
+  if (opts.token) headers.Authorization = `Bearer ${opts.token}`;
+  let bodyStr: string | undefined;
+  if (opts.body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+    bodyStr = JSON.stringify(opts.body);
+  }
+  const res = await fetch(`${baseUrl}/api${routePath}`, {
+    method,
+    headers,
+    body: bodyStr,
+  });
+  const raw = Buffer.from(await res.arrayBuffer());
+  let json: Record<string, unknown> = {};
+  try {
+    json = JSON.parse(raw.toString('utf8')) as Record<string, unknown>;
+  } catch {
+    json = {};
+  }
+  return { status: res.status, json, raw };
+}
+
+test.before(async () => {
+  initSchemaAndSeed();
+  const app = express();
+  app.use(express.json({ limit: '16mb' }));
+  app.use('/api', createApiRouter());
+
+  await new Promise<void>((resolve) => {
+    server = app.listen(0, '127.0.0.1', () => {
+      const addr = server.address();
+      if (addr && typeof addr === 'object') {
+        baseUrl = `http://127.0.0.1:${addr.port}`;
+      }
+      resolve();
+    });
+  });
+});
+
+test.after(async () => {
+  if (server) {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+
+  for (const evtId of createdWebhookEventIds) {
+    db.prepare('DELETE FROM payment_webhook_events WHERE event_id = ?').run(evtId);
+  }
+  for (const code of createdNodeCodes) {
+    db.prepare('DELETE FROM agent_nonces WHERE node_code = ?').run(code);
+    db.prepare('DELETE FROM server_nodes WHERE node_code = ?').run(code);
+  }
+  for (const uid of createdUserIds) {
+    db.prepare('DELETE FROM activity_logs WHERE user_id = ?').run(uid);
+    db.prepare('DELETE FROM users WHERE id = ?').run(uid);
+  }
+  for (const acctCode of createdAccountCodes) {
+    const dir = path.join(TENANTS_ROOT, acctCode);
+    if (fs.existsSync(dir)) fs.rmSync(dir, { recursive: true, force: true });
+  }
+  for (const bkpPath of createdBackupPaths) {
+    if (bkpPath && fs.existsSync(bkpPath)) fs.rmSync(bkpPath, { force: true });
+  }
+  for (const certPath of createdCertPaths) {
+    if (certPath && fs.existsSync(certPath)) fs.rmSync(certPath, { force: true });
+  }
+  for (const dbName of createdDbDumpNames) {
+    const dumpPath = path.join(TENANTS_ROOT, 'db_dumps', `${dbName}.sql`);
+    if (fs.existsSync(dumpPath)) fs.rmSync(dumpPath, { force: true });
+  }
+
+  try {
+    db.close();
+  } catch {
+    // Already closed
+  }
+  if (fs.existsSync(testTempRoot)) {
+    fs.rmSync(testTempRoot, { recursive: true, force: true });
+  }
+});
+
+test('Guard: API tests use an isolated temp database and never touch storage/nova_control_plane.db', () => {
+  const prodStorageDir = path.resolve(process.cwd(), 'storage');
+  const prodDbPath = path.join(prodStorageDir, 'nova_control_plane.db');
+  const resolvedDbPath = path.resolve(DB_FILE_PATH);
+  assert.notEqual(
+    resolvedDbPath,
+    prodDbPath,
+    `Refusing to run tests against production database: ${prodDbPath}`
+  );
+  assert.equal(
+    resolvedDbPath.startsWith(prodStorageDir + path.sep),
+    false,
+    `Test DB_FILE_PATH (${resolvedDbPath}) must not be inside production storage directory (${prodStorageDir})`
+  );
+  for (const [label, dirPath] of [
+    ['TENANTS_ROOT', TENANTS_ROOT],
+    ['BACKUPS_ROOT', BACKUPS_ROOT],
+    ['CERTS_ROOT', CERTS_ROOT],
+  ] as const) {
+    const resolvedDir = path.resolve(dirPath);
+    assert.equal(
+      resolvedDir.startsWith(prodStorageDir + path.sep),
+      false,
+      `${label} (${resolvedDir}) must not reside inside production storage directory (${prodStorageDir})`
+    );
+  }
+});
+
+test('Auth, RBAC, Public vs Admin PHP bundle export, and session revocation', async () => {
+  const emailA = `audit-a-${runId}@example.test`;
+  const emailB = `audit-b-${runId}@example.test`;
+
+  const regA = await api('POST', '/auth/register', {
+    body: {
+      email: emailA,
+      password: 'StrongPassword1!',
+      fullName: 'Audit User A',
+      company: 'Audit Co',
+    },
+  });
+  assert.equal(regA.status, 201);
+  const tokenA = String(regA.json.token);
+  const userA = regA.json.user as { id: number };
+  createdUserIds.push(userA.id);
+
+  // Customer must NOT access admin routes or admin bundle export
+  const adminOverview = await api('GET', '/admin/overview', { token: tokenA });
+  assert.equal(adminOverview.status, 403);
+
+  const adminExport = await api('GET', '/admin/export-php-bundle', { token: tokenA });
+  assert.equal(adminExport.status, 403);
+
+  const unauthOverview = await api('GET', '/admin/overview');
+  assert.equal(unauthOverview.status, 401);
+
+  // Public PHP source bundle must download cleanly as ZIP with no runtime .env/storage leaks
+  const publicExport = await api('GET', '/public/php-bundle');
+  assert.equal(publicExport.status, 200);
+  assert.ok(publicExport.raw.byteLength > 1024);
+  const exportedZip = await JSZip.loadAsync(publicExport.raw);
+  const entryNames = Object.keys(exportedZip.files);
+  assert.ok(entryNames.includes('nova-hosting/lang/th.php'));
+  assert.ok(entryNames.includes('nova-hosting/lang/en.php'));
+  assert.ok(entryNames.includes('nova-hosting/database/migrate_sqlite_to_mysql.php'));
+  assert.ok(!entryNames.some((n) => n.endsWith('/.env') || n.includes('nova-hosting/storage/')));
+
+  // Register second user for cross-tenant IDOR checks
+  const regB = await api('POST', '/auth/register', {
+    body: {
+      email: emailB,
+      password: 'StrongPassword2!',
+      fullName: 'Audit User B',
+    },
+  });
+  assert.equal(regB.status, 201);
+  createdUserIds.push((regB.json.user as { id: number }).id);
+
+  // Password reset flow must invalidate active sessions
+  const forgot = await api('POST', '/auth/forgot-password', { body: { email: emailA } });
+  assert.equal(forgot.status, 200);
+
+  // Issue a deterministic reset token directly into password_resets for userA to test reset-password
+  const resetToken = `rst-${runId}-${crypto.randomBytes(6).toString('hex')}`;
+  const resetHash = crypto.createHash('sha256').update(resetToken).digest('hex');
+  db.prepare('INSERT INTO password_resets (user_id, token_hash, expires_at) VALUES (?, ?, ?)').run(
+    userA.id,
+    resetHash,
+    new Date(Date.now() + 600_000).toISOString()
+  );
+
+  const resetRes = await api('POST', '/auth/reset-password', {
+    body: {
+      email: emailA,
+      token: resetToken,
+      newPassword: 'UpdatedPassword9!',
+    },
+  });
+  assert.equal(resetRes.status, 200);
+
+  // Old tokenA must now be rejected (session invalidated on password reset)
+  const staleMe = await api('GET', '/auth/me', { token: tokenA });
+  assert.equal(staleMe.status, 401);
+
+  // Sign in with new password
+  const loginA = await api('POST', '/auth/login', {
+    body: {
+      email: emailA,
+      password: 'UpdatedPassword9!',
+    },
+  });
+  assert.equal(loginA.status, 200);
+  const freshTokenA = String(loginA.json.token);
+
+  // 2FA toggle generates 6 per-user recovery codes; static '246810' is rejected
+  const toggle2fa = await api('POST', '/auth/2fa/toggle', {
+    token: freshTokenA,
+    body: { enable: true },
+  });
+  assert.equal(toggle2fa.status, 200);
+  const codes = toggle2fa.json.recoveryCodes as string[];
+  assert.equal(Array.isArray(codes) && codes.length === 6, true);
+
+  const bad2faLogin = await api('POST', '/auth/login', {
+    body: {
+      email: emailA,
+      password: 'UpdatedPassword9!',
+      twoFactorCode: '246810',
+    },
+  });
+  assert.equal(bad2faLogin.status, 401);
+
+  const recoveryLogin = await api('POST', '/auth/login', {
+    body: {
+      email: emailA,
+      password: 'UpdatedPassword9!',
+      twoFactorCode: codes[0],
+    },
+  });
+  assert.equal(recoveryLogin.status, 200);
+
+  // Disable 2FA cleanly
+  await api('POST', '/auth/2fa/toggle', {
+    token: String(recoveryLogin.json.token),
+    body: { enable: false },
+  });
+});
+
+test('End-to-end Tenant Isolation, File Manager security, Domains, Databases, SSL, and Backup/Restore Integrity', async () => {
+  const emailOwner = `tenant-owner-${runId}@example.test`;
+  const emailAttacker = `tenant-attacker-${runId}@example.test`;
+
+  const regOwner = await api('POST', '/auth/register', {
+    body: {
+      email: emailOwner,
+      password: 'OwnerPassword1!',
+      fullName: 'Tenant Owner',
+    },
+  });
+  assert.equal(regOwner.status, 201);
+  const ownerToken = String(regOwner.json.token);
+  const ownerId = (regOwner.json.user as { id: number }).id;
+  createdUserIds.push(ownerId);
+
+  const regAttacker = await api('POST', '/auth/register', {
+    body: {
+      email: emailAttacker,
+      password: 'AttackerPassword1!',
+      fullName: 'Tenant Attacker',
+    },
+  });
+  assert.equal(regAttacker.status, 201);
+  const attackerToken = String(regAttacker.json.token);
+  createdUserIds.push((regAttacker.json.user as { id: number }).id);
+
+  // Provision Free Hosting account on subdomain
+  const freePlan = db.prepare("SELECT id FROM hosting_plans WHERE slug = 'free'").get() as { id: number };
+  const primarySubdomain = `site-${runId}.novahost.cloud`;
+  const prov = await api('POST', '/portal/hosting', {
+    token: ownerToken,
+    body: {
+      planId: freePlan.id,
+      primaryDomain: primarySubdomain,
+    },
+  });
+  assert.equal(prov.status, 201);
+  const account = prov.json.account as { id: number; account_code: string };
+  createdAccountCodes.push(account.account_code);
+
+  // Cross-tenant IDOR protection: Attacker cannot read owner's files, DBs, or delete owner's hosting
+  const idorFiles = await api('GET', `/portal/files/${account.id}`, { token: attackerToken });
+  assert.equal(idorFiles.status, 404);
+  const idorStatus = await api('POST', `/portal/hosting/${account.id}/status`, {
+    token: attackerToken,
+    body: { action: 'delete' },
+  });
+  assert.equal(idorStatus.status, 404);
+
+  // File Manager: Path traversal & disallowed extensions blocked
+  const trav = await api('GET', `/portal/files/${account.id}?path=../../etc/passwd`, { token: ownerToken });
+  assert.equal(trav.status, 400);
+
+  const badUpload = await api('POST', `/portal/files/${account.id}/upload`, {
+    token: ownerToken,
+    body: {
+      parentPath: '',
+      filename: 'payload.exe',
+      base64Content: Buffer.from('MZ').toString('base64'),
+    },
+  });
+  assert.equal(badUpload.status, 400);
+
+  // Symlink escape inside tenant directory must be rejected
+  const tenantWebDir = path.join(TENANTS_ROOT, account.account_code, 'public_html');
+  const outsideFile = path.join(TENANTS_ROOT, `outside-${runId}.txt`);
+  fs.writeFileSync(outsideFile, 'forbidden', 'utf8');
+  fs.symlinkSync(outsideFile, path.join(tenantWebDir, 'sym-escape.txt'));
+  const symRead = await api('GET', `/portal/files/${account.id}?path=sym-escape.txt`, { token: ownerToken });
+  assert.ok(symRead.status === 400 || symRead.status === 403);
+  fs.unlinkSync(path.join(tenantWebDir, 'sym-escape.txt'));
+  fs.unlinkSync(outsideFile);
+
+  // Binary file preview blocked safely with isBinary flag
+  const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x01]);
+  const uploadPng = await api('POST', `/portal/files/${account.id}/upload`, {
+    token: ownerToken,
+    body: {
+      parentPath: '',
+      filename: 'logo.png',
+      base64Content: pngBytes.toString('base64'),
+    },
+  });
+  assert.equal(uploadPng.status, 201);
+  const previewPng = await api('GET', `/portal/files/${account.id}?path=logo.png`, { token: ownerToken });
+  assert.equal(previewPng.status, 200);
+  assert.equal(previewPng.json.isBinary, true);
+  assert.equal(typeof previewPng.json.previewBlockedReason, 'string');
+
+  // Safe text file save + rename allowed -> disallowed extension blocked
+  const saveHtml = await api('POST', `/portal/files/${account.id}/save`, {
+    token: ownerToken,
+    body: { filePath: 'hello.html', content: '<h1>Hello NOVA</h1>' },
+  });
+  assert.equal(saveHtml.status, 200);
+
+  const badRename = await api('POST', `/portal/files/${account.id}/rename`, {
+    token: ownerToken,
+    body: { fromPath: 'hello.html', toPath: 'hello.exe' },
+  });
+  assert.equal(badRename.status, 400);
+
+  // External domain fail-closed verification (unverified external domain fails DNS check & blocks SSL)
+  const extDomain = `audit-${runId}.example.invalid`;
+  const addDom = await api('POST', '/portal/domains', {
+    token: ownerToken,
+    body: { accountId: account.id, domainName: extDomain, domainType: 'external', role: 'addon' },
+  });
+  assert.equal(addDom.status, 201);
+  const extDomId = Number(addDom.json.domainId);
+
+  const verifyFail = await api('POST', `/portal/domains/${extDomId}/verify`, { token: ownerToken });
+  assert.equal(verifyFail.status, 400);
+
+  const sslUnverified = await api('POST', '/portal/ssl/issue', {
+    token: ownerToken,
+    body: { domainId: extDomId, challengeType: 'HTTP-01' },
+  });
+  assert.equal(sslUnverified.status, 400);
+
+  // Issue SSL on verified primary subdomain
+  const primaryDomRow = db.prepare('SELECT id FROM domains WHERE domain_name = ?').get(primarySubdomain) as { id: number };
+  const sslIssued = await api('POST', '/portal/ssl/issue', {
+    token: ownerToken,
+    body: { domainId: primaryDomRow.id, challengeType: 'DNS-01' },
+  });
+  assert.equal(sslIssued.status, 201);
+  const certRow = db.prepare('SELECT cert_path FROM ssl_certificates WHERE id = ?').get(Number(sslIssued.json.id)) as {
+    cert_path: string;
+  };
+  if (certRow?.cert_path) createdCertPaths.push(certRow.cert_path);
+
+  // Create Database + import SQL + inspect tables + add/update/delete DB user
+  const createDb = await api('POST', `/portal/databases/${account.id}`, {
+    token: ownerToken,
+    body: { suffixName: 'appdb', dbUsername: 'appuser', dbPassword: 'DbPassword123!' },
+  });
+  assert.equal(createDb.status, 201);
+  const dbId = Number(createDb.json.id);
+  const dbName = String(createDb.json.dbName);
+  createdDbDumpNames.push(dbName);
+
+  const importSql = await api('POST', `/portal/databases/db/${dbId}/import`, {
+    token: ownerToken,
+    body: { sqlContent: 'CREATE TABLE items (id INT PRIMARY KEY); INSERT INTO items VALUES (1);' },
+  });
+  assert.equal(importSql.status, 200);
+
+  const inspectDb = await api('GET', `/portal/databases/db/${dbId}/inspect`, { token: ownerToken });
+  assert.equal(inspectDb.status, 200);
+  assert.deepEqual(inspectDb.json.tables, ['items']);
+
+  // Create backup, delete hello.html, verify SHA-256 restore recovers hello.html, and tampered ZIP fails
+  const createBkp = await api('POST', '/portal/backups', {
+    token: ownerToken,
+    body: { accountId: account.id, backupType: 'full' },
+  });
+  assert.equal(createBkp.status, 201);
+  const bkpRow = db.prepare('SELECT id, file_path FROM backups WHERE account_id = ? ORDER BY id DESC LIMIT 1').get(account.id) as {
+    id: number;
+    file_path: string;
+  };
+  createdBackupPaths.push(bkpRow.file_path);
+
+  fs.unlinkSync(path.join(tenantWebDir, 'hello.html'));
+  const restoreOk = await api('POST', `/portal/backups/${bkpRow.id}/restore`, { token: ownerToken });
+  assert.equal(restoreOk.status, 200);
+  assert.equal(restoreOk.json.checksumVerified, true);
+  assert.equal(fs.existsSync(path.join(tenantWebDir, 'hello.html')), true);
+
+  // Tamper with backup ZIP on disk -> restore must reject SHA-256 mismatch
+  const tamperedZip = new JSZip();
+  tamperedZip.file('public_html/hello.html', '<h1>Tampered</h1>');
+  fs.writeFileSync(bkpRow.file_path, await tamperedZip.generateAsync({ type: 'nodebuffer' }));
+  const restoreTampered = await api('POST', `/portal/backups/${bkpRow.id}/restore`, { token: ownerToken });
+  assert.equal(restoreTampered.status, 400);
+
+  // Clean up hosting account via API so node capacity counters decrement cleanly
+  const delAccount = await api('POST', `/portal/hosting/${account.id}/status`, {
+    token: ownerToken,
+    body: { action: 'delete' },
+  });
+  assert.equal(delAccount.status, 200);
+});
+
+test('Billing signed HMAC webhook idempotency and Node Agent anti-replay + overload detection', async () => {
+  const email = `billing-user-${runId}@example.test`;
+  const reg = await api('POST', '/auth/register', {
+    body: {
+      email,
+      password: 'BillingPassword1!',
+      fullName: 'Billing Tester',
+    },
+  });
+  assert.equal(reg.status, 201);
+  const token = String(reg.json.token);
+  createdUserIds.push((reg.json.user as { id: number }).id);
+
+  const starterPlan = db.prepare("SELECT id FROM hosting_plans WHERE slug = 'starter'").get() as { id: number };
+  const checkoutDomain = `pay-${runId}.novahost.cloud`;
+  const checkout = await api('POST', '/portal/billing/checkout', {
+    token,
+    body: {
+      planId: starterPlan.id,
+      billingCycle: 'monthly',
+      gateway: 'stripe',
+      promoCode: 'NOVA20',
+      primaryDomain: checkoutDomain,
+      simulatePending: true,
+    },
+  });
+  assert.equal(checkout.status, 201);
+  assert.equal(checkout.json.status, 'pending');
+  const orderNumber = String(checkout.json.orderNumber);
+  const acct = checkout.json.account as { id: number; account_code: string };
+  createdAccountCodes.push(acct.account_code);
+
+  // Bad signature webhook rejected (401)
+  const evtId = `evt-${runId}-1`;
+  createdWebhookEventIds.push(evtId);
+  const payload = { eventId: evtId, eventType: 'payment.succeeded', orderNumber };
+  const badWebhook = await api('POST', '/billing/webhook', {
+    body: payload,
+    headers: {
+      'X-Nova-Timestamp': String(Date.now()),
+      'X-Nova-Signature': 'deadbeef',
+    },
+  });
+  assert.equal(badWebhook.status, 401);
+
+  // Valid signed webhook transitions order -> paid and activates hosting account
+  const webhookSecret = process.env.PAYMENT_WEBHOOK_SECRET?.trim() || getServerSecret();
+  const ts = Date.now();
+  const sig = signBillingWebhook(webhookSecret, ts, JSON.stringify(payload));
+  const goodWebhook = await api('POST', '/billing/webhook', {
+    body: payload,
+    headers: {
+      'X-Nova-Timestamp': String(ts),
+      'X-Nova-Signature': sig,
+    },
+  });
+  assert.equal(goodWebhook.status, 200);
+
+  const orderRow = db.prepare('SELECT status FROM orders WHERE order_number = ?').get(orderNumber) as { status: string };
+  assert.equal(orderRow.status, 'paid');
+
+  // Replay same eventId -> idempotent duplicate=true
+  const replayWebhook = await api('POST', '/billing/webhook', {
+    body: payload,
+    headers: {
+      'X-Nova-Timestamp': String(ts),
+      'X-Nova-Signature': sig,
+    },
+  });
+  assert.equal(replayWebhook.status, 200);
+  assert.equal(replayWebhook.json.duplicate, true);
+
+  // Node Agent heartbeat: anti-replay nonce & CPU >= 95% overload guard on disposable test node
+  const testNodeCode = `test-node-${runId}`;
+  createdNodeCodes.push(testNodeCode);
+  db.prepare(`
+    INSERT INTO server_nodes (node_code, name, hostname, ip_address, region, status, total_disk_mb, total_ram_mb, max_accounts, node_agent_url)
+    VALUES (?, 'Disposable Test Node', 'test.novahost.invalid', '198.51.100.10', 'ap-southeast-1', 'online', 100000, 16384, 50, 'https://test.novahost.invalid/agent')
+  `).run(testNodeCode);
+
+  const agentSecret = process.env.NODE_AGENT_SHARED_SECRET?.trim() || getServerSecret();
+  const agentTs = Date.now();
+  const hbBody = {
+    nodeCode: testNodeCode,
+    cpuPct: 97.5,
+    usedRamMb: 4096,
+    usedDiskMb: 10000,
+    bandwidthMbps: 120,
+    uptimeSeconds: 3600,
+  };
+  const hbSig = signNodeAgentPayload(agentSecret, agentTs, JSON.stringify(hbBody));
+  const hbHeaders = {
+    'X-Nova-Timestamp': String(agentTs),
+    'X-Nova-Signature': hbSig,
+    'X-Nova-Nonce': `nonce-${runId}-1`,
+  };
+
+  const hbOk = await api('POST', '/agent/heartbeat', { body: hbBody, headers: hbHeaders });
+  assert.equal(hbOk.status, 200);
+  assert.equal(hbOk.json.overloaded, true);
+  assert.equal(hbOk.json.status, 'degraded');
+
+  // Replay exact same nonce -> rejected (401)
+  const hbReplay = await api('POST', '/agent/heartbeat', { body: hbBody, headers: hbHeaders });
+  assert.equal(hbReplay.status, 401);
+
+  // Clean up disposable hosting account and disposable test node
+  await api('POST', `/portal/hosting/${acct.id}/status`, {
+    token,
+    body: { action: 'delete' },
+  });
+  db.prepare('DELETE FROM agent_nonces WHERE node_code = ?').run(testNodeCode);
+  db.prepare('DELETE FROM server_nodes WHERE node_code = ?').run(testNodeCode);
+});
+
+test('GET /admin/nodes returns live CPU, memory, uptime, and chronological metricsHistory for all managed nodes', async () => {
+  const adminEmail = `admin-mon-${runId}@example.test`;
+  const reg = await api('POST', '/auth/register', {
+    body: {
+      email: adminEmail,
+      password: 'AdminMonitor1!',
+      fullName: 'Monitoring Admin',
+    },
+  });
+  assert.equal(reg.status, 201);
+  const userId = (reg.json.user as { id: number }).id;
+  createdUserIds.push(userId);
+  db.prepare("INSERT OR IGNORE INTO user_roles (user_id, role_id) VALUES (?, (SELECT id FROM roles WHERE name = 'admin'))").run(userId);
+
+  const login = await api('POST', '/auth/login', {
+    body: { email: adminEmail, password: 'AdminMonitor1!' },
+  });
+  assert.equal(login.status, 200);
+  const adminToken = String(login.json.token);
+
+  const firstPoll = await api('GET', '/admin/nodes', { token: adminToken });
+  assert.equal(firstPoll.status, 200);
+  const firstNodes = firstPoll.json.nodes as Array<{
+    node_code: string;
+    cpu_usage_pct: number;
+    used_ram_mb: number;
+    total_ram_mb: number;
+    uptime_seconds: number;
+    metricsHistory: Array<{ cpu_pct: number; ram_pct: number; disk_pct: number; recorded_at: string }>;
+  }>;
+  assert.ok(firstNodes.length >= 1);
+  assert.ok(firstNodes.some((n) => n.node_code === 'node-01'));
+
+  for (const node of firstNodes) {
+    assert.equal(typeof node.cpu_usage_pct, 'number');
+    assert.equal(typeof node.used_ram_mb, 'number');
+    assert.equal(typeof node.total_ram_mb, 'number');
+    assert.equal(typeof node.uptime_seconds, 'number');
+    assert.ok(Array.isArray(node.metricsHistory) && node.metricsHistory.length >= 1);
+  }
+
+  const localBefore = firstNodes.find((n) => n.node_code === 'node-01')!.metricsHistory.length;
+  const secondPoll = await api('GET', '/admin/nodes', { token: adminToken });
+  assert.equal(secondPoll.status, 200);
+  const secondNodes = secondPoll.json.nodes as typeof firstNodes;
+  const localAfter = secondNodes.find((n) => n.node_code === 'node-01')!.metricsHistory;
+  assert.ok(localAfter.length >= Math.min(20, localBefore + 1));
+  for (let i = 1; i < localAfter.length; i++) {
+    assert.ok(localAfter[i - 1].recorded_at <= localAfter[i].recorded_at);
+  }
+});
+
+test('Unified cluster storage pool, vRAM allocation, and package-free hosting provisioning', async () => {
+  const poolRes = await api('GET', '/public/storage-pool');
+  assert.equal(poolRes.status, 200);
+  const pool = poolRes.json.storagePool as {
+    totalClusterDiskMb: number;
+    usedClusterDiskMb: number;
+    availableClusterDiskMb: number;
+    totalClusterRamMb: number;
+    totalClusterVramMb: number;
+    onlineNodesCount: number;
+    nodes: Array<{ id: number; node_code: string; free_disk_mb: number; vram_mb: number }>;
+  };
+  assert.equal(pool.onlineNodesCount, 1);
+  assert.equal(pool.totalClusterDiskMb, 652 * 1024);
+  assert.equal(pool.totalClusterVramMb, 64 * 1024);
+  assert.ok(pool.totalClusterRamMb >= 2048);
+  assert.ok(pool.availableClusterDiskMb > 600_000);
+  assert.ok(Array.isArray(pool.nodes) && pool.nodes.length === 1);
+  assert.equal(pool.nodes[0].node_code, 'node-01');
+  assert.equal(pool.nodes[0].vram_mb, 64 * 1024);
+
+  const email = `unified-${runId}@example.test`;
+  const reg = await api('POST', '/auth/register', {
+    body: { email, password: 'UnifiedPass1!', fullName: 'Unified Pool User' },
+  });
+  assert.equal(reg.status, 201);
+  const token = String(reg.json.token);
+  createdUserIds.push((reg.json.user as { id: number }).id);
+
+  // Provision hosting without planId (package-free mode)
+  const prov = await api('POST', '/portal/hosting', {
+    token,
+    body: {
+      primaryDomain: `pool-${runId}.novahost.cloud`,
+      preferredRegion: 'ap-southeast-1',
+    },
+  });
+  assert.equal(prov.status, 201);
+  const account = prov.json.account as { id: number; account_code: string };
+  createdAccountCodes.push(account.account_code);
+
+  const overview = await api('GET', '/portal/overview', { token });
+  assert.equal(overview.status, 200);
+  const overviewPool = overview.json.storagePool as { availableClusterDiskMb: number };
+  assert.ok(overviewPool.availableClusterDiskMb > 100_000);
+
+  const accounts = overview.json.accounts as Array<{
+    id: number;
+    quota_disk_mb: number;
+    max_websites: number;
+    max_databases: number;
+    max_domains: number;
+  }>;
+  const created = accounts.find((a) => a.id === account.id);
+  assert.ok(created);
+  assert.ok(created.quota_disk_mb >= overviewPool.availableClusterDiskMb);
+  assert.ok(created.max_websites >= 200);
+  assert.ok(created.max_databases >= 200);
+  assert.ok(created.max_domains >= 200);
+
+  const del = await api('POST', `/portal/hosting/${account.id}/status`, {
+    token,
+    body: { action: 'delete' },
+  });
+  assert.equal(del.status, 200);
+
+  // Verify Admin vRAM allocation update reflects live in storagePool
+  const uid = (reg.json.user as { id: number }).id;
+  db.prepare("INSERT OR IGNORE INTO user_roles (user_id, role_id) VALUES (?, (SELECT id FROM roles WHERE name = 'admin'))").run(uid);
+  const patchVram = await api('PATCH', `/admin/nodes/${pool.nodes[0].id}`, {
+    token,
+    body: { vramMb: 128 * 1024 },
+  });
+  assert.equal(patchVram.status, 200);
+  assert.equal(patchVram.json.vram_mb, 128 * 1024);
+
+  const poolAfter = await api('GET', '/public/storage-pool');
+  assert.equal(poolAfter.status, 200);
+  assert.equal((poolAfter.json.storagePool as { totalClusterVramMb: number }).totalClusterVramMb, 128 * 1024);
+
+  // Restore default 64 GB vRAM
+  await api('PATCH', `/admin/nodes/${pool.nodes[0].id}`, {
+    token,
+    body: { vramMb: 64 * 1024 },
+  });
+});
+
+

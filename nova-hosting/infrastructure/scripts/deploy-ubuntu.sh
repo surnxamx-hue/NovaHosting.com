@@ -39,8 +39,10 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get update -y
 apt-get install -y nginx mariadb-server chrony php8.2-fpm php8.2-mysql php8.2-curl php8.2-zip php8.2-mbstring php8.2-xml certbot python3-certbot-nginx ufw
 
+# Synchronize system clock via chrony (required for Node Agent +-300s HMAC timestamp window)
 systemctl enable --now chrony
 
+# Configure restrictive UFW policy (SSH strictly limited to ADMIN_IP; never expose 3306)
 ufw default deny incoming
 ufw default allow outgoing
 ufw allow from "$ADMIN_IP" to any port 22 proto tcp
@@ -56,6 +58,7 @@ ufw --force enable
 ufw status verbose
 
 if [ "$ROLE" = "control-plane" ]; then
+  # Enforce MySQL/MariaDB loopback-only bind (127.0.0.1)
   for cnf in /etc/mysql/mariadb.conf.d/50-server.cnf /etc/mysql/mysql.conf.d/mysqld.cnf; do
     if [ -f "$cnf" ]; then
       if grep -qE '^\s*bind-address\s*=' "$cnf"; then
@@ -69,11 +72,13 @@ if [ "$ROLE" = "control-plane" ]; then
   systemctl enable --now mariadb || systemctl enable --now mysql
   systemctl restart mariadb || systemctl restart mysql
 
+  # Confirm DB is not exposed on wildcard 0.0.0.0 / ::
   if ss -lnt | grep -E '(:3306\s)' | grep -qvE '127\.0\.0\.1:3306|\[::1\]:3306'; then
     echo "ERROR: MySQL/MariaDB is listening on a non-loopback address! Fix bind-address = 127.0.0.1." >&2
     exit 2
   fi
 
+  # Generate dedicated least-privilege DB user (nova_app@127.0.0.1) without printing secrets
   DB_PASS="$(openssl rand -hex 32)"
   old_umask="$(umask)"
   umask 077

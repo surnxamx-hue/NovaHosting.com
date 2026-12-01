@@ -26,6 +26,7 @@ export function resolveSafeTenantPath(baseDir: string, requestedRelPath: string)
     throw new Error('Access to protected system filename is denied.');
   }
 
+  // Symlink escape defense when tenant directory exists on disk
   if (fs.existsSync(resolvedBase)) {
     const realBase = fs.realpathSync(resolvedBase);
     const relFromBase = path.relative(resolvedBase, candidate);

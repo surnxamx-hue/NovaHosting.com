@@ -1,9 +1,21 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# NOVA Public Web Hosting — Production .env & installation.lock Bootstrapper
-# Generates a fresh 0600 .env with 4 independent 32-byte hex secrets.
-# Use --db-pass-file=<0600-file> (never pass password on CLI).
+# NOVA Public Web Hosting — Production .env & installation.lock Bootstrapper (No install/ Required)
+#
+# Generates a fresh 0600 .env file from .env.example with 4 independent 32-byte hex secrets
+# created via `openssl rand -hex 32` without ever printing secrets to stdout/stderr.
+# Reads the DB password strictly from a 0600/0400 file (--db-pass-file) or hidden prompt.
+#
+# Usage:
+#   bash nova-hosting/infrastructure/scripts/bootstrap-env.sh \
+#     --app-root=/path/to/nova-hosting \
+#     --out-env=/var/www/nova-shared/.env \
+#     --app-url=https://panel.novahost.cloud \
+#     --db-name=nova_hosting \
+#     --db-user=nova_app \
+#     --db-pass-file=/root/.nova-db-pass.secret \
+#     [--lock-file=/path/to/storage/installation.lock]
 
 APP_ROOT=""
 OUT_ENV=""
@@ -67,7 +79,7 @@ if [ -z "$OUT_ENV" ]; then
 fi
 
 if [ "$DB_USER" = "root" ]; then
-  echo "ERROR: Using DB_USER=root is prohibited. Create nova_app instead." >&2
+  echo "ERROR: Using DB_USER=root is prohibited in production bootstrap. Create a least-privilege user (e.g. nova_app)." >&2
   exit 1
 fi
 
@@ -102,6 +114,7 @@ WEBHOOK_SEC_GEN="$(openssl rand -hex 32)"
 TMP_ENV="$(mktemp "${OUT_ENV}.tmp.XXXXXX")"
 chmod 600 "$TMP_ENV"
 
+# Render cleanly from .env.example without echoing secret values
 NOVA_TPL="$TEMPLATE" \
 NOVA_OUT="$TMP_ENV" \
 B_APP_ENV="$APP_ENV" \
@@ -119,7 +132,9 @@ php <<'PHP'
 <?php
 declare(strict_types=1);
 $tpl = file_get_contents((string) getenv('NOVA_TPL'));
-if ($tpl === false) { exit(2); }
+if ($tpl === false) {
+    exit(2);
+}
 $overrides = [
     'APP_ENV' => (string) getenv('B_APP_ENV'),
     'APP_URL' => (string) getenv('B_APP_URL'),
@@ -163,7 +178,7 @@ if [ -n "$LOCK_FILE" ]; then
   mkdir -p "$(dirname "$LOCK_FILE")"
   printf '{"installed_at":"%s","bootstrap":"bootstrap-env.sh","installer_removed":true}\n' "$(date -Iseconds)" > "$LOCK_FILE"
   chmod 640 "$LOCK_FILE"
-  echo "[bootstrap-env] Created installation lock: ${LOCK_FILE}"
+  echo "[bootstrap-env] Created installation lock: ${LOCK_FILE} (mode $(stat -c '%a' "$LOCK_FILE"))"
 fi
 
-echo "[bootstrap-env] Generated hardened .env at ${OUT_ENV}"
+echo "[bootstrap-env] Generated hardened .env at ${OUT_ENV} (mode $(stat -c '%a' "$OUT_ENV"), 4 unique 32-byte hex secrets)"

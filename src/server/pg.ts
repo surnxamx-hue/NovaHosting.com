@@ -75,6 +75,7 @@ export async function initPostgresSchemaAndSeed(): Promise<void> {
     throw new Error(`Postgres schema not found at ${schemaPath}`);
   }
 
+  // Enable pgcrypto / uuid if available (Prisma Postgres usually has gen_random_uuid)
   try {
     await query(`CREATE EXTENSION IF NOT EXISTS "pgcrypto"`);
   } catch {
@@ -83,6 +84,7 @@ export async function initPostgresSchemaAndSeed(): Promise<void> {
 
   await runSqlFile(schemaPath);
 
+  // ---- Seed (idempotent) ----
   const rolesCount = await queryOne<{ c: string }>('SELECT COUNT(*)::text AS c FROM roles');
   if (Number(rolesCount?.c || 0) === 0) {
     await query(
@@ -159,6 +161,7 @@ export async function closePool(): Promise<void> {
   }
 }
 
+// ---- Crypto helpers (same as SQLite version) ----
 const SERVER_SECRET =
   process.env.NOVA_SESSION_SECRET?.trim() ||
   crypto.randomBytes(32).toString('hex');

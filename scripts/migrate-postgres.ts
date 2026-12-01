@@ -1,8 +1,11 @@
 /**
  * Apply Postgres schema + seed to DATABASE_URL.
- * Usage: DATABASE_URL="postgres://..." npx tsx scripts/migrate-postgres.ts
+ *
+ * Usage:
+ *   DATABASE_URL="postgres://..." npx tsx scripts/migrate-postgres.ts
  */
-import { initPostgresSchemaAndSeed, closeDb, isPostgres } from '../src/server/db-adapter';
+import 'dotenv/config';
+import { initPostgresSchemaAndSeed, closePool, isPostgres } from '../src/server/pg';
 
 async function main() {
   if (!isPostgres) {
@@ -11,7 +14,7 @@ async function main() {
   }
   console.log('Connecting and applying schema...');
   await initPostgresSchemaAndSeed();
-  await closeDb();
+  await closePool();
   console.log('Done.');
 }
 

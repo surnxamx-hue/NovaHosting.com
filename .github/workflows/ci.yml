@@ -54,15 +54,11 @@ jobs:
         run: |
           set -e
           count=0
-          if [ -d nova-hosting ]; then
-            while IFS= read -r f; do
-              php -l "$f"
-              count=$((count+1))
-            done < <(find nova-hosting -name '*.php' -type f)
-            echo "Checked $count PHP files"
-          else
-            echo "nova-hosting/ not present yet — skip"
-          fi
+          while IFS= read -r f; do
+            php -l "$f"
+            count=$((count+1))
+          done < <(find nova-hosting -name '*.php' -type f)
+          echo "Checked $count PHP files"
 
   security-smoke:
     name: Secret scan (basic)
@@ -71,4 +67,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Block committed secrets
         run: |
-          echo "OK — secret scan placeholder (examples only)"
+          if git grep -nE 'sk_[A-Za-z0-9]{20,}|postgres://[^:]+:[^@]+@' -- ':!.github' ':!*.md' ':!deploy/.env.prod.example' ':!.env.example' || true; then
+            # Fail only on high-confidence private key patterns in non-example files
+            if git grep -nE 'NOVA_SESSION_SECRET=.+[a-f0-9]{32}' -- ':!.env.example' ':!deploy/*' | grep -v 'change_me\|example\|placeholder'; then
+              echo "Possible committed secret found"
+              exit 1
+            fi
+          fi
+          echo "OK — no obvious secrets in tracked examples"

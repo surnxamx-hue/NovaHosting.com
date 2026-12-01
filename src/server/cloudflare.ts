@@ -60,7 +60,7 @@ async function callCloudflareApi<T>(
       };
       if (data.success) return data;
       lastErr = data.errors?.[0]?.message || `HTTP ${res.status}`;
-      if (res.status >= 400 && res.status < 500) break;
+      if (res.status >= 400 && res.status < 500) break; // do not retry client errors
     } catch (err) {
       lastErr = err instanceof Error ? err.message : 'Network error calling Cloudflare API';
     }
@@ -229,3 +229,4 @@ export async function checkDnsPropagation(domainName: string): Promise<{
     resolvable: aRecords.length > 0 || nsRecords.length > 0,
   };
 }
+

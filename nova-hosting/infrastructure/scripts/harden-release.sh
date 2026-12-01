@@ -71,6 +71,7 @@ if [ -n "$PACK_ZIP" ]; then
   trap 'rm -rf "$STAGE_DIR"' EXIT
   mkdir -p "${STAGE_DIR}/nova-hosting"
 
+  # Copy clean application tree without runtime secrets, DBs, or nested archives
   tar -C "$ABS_SRC" \
     --exclude='.env' \
     --exclude='.env.local' \

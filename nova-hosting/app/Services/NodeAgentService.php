@@ -63,6 +63,7 @@ final class NodeAgentService
                 'X-Nova-Nonce: ' . $nonce,
                 'X-Nova-Signature: ' . $signature,
             ],
+            // Strict TLS enforcement — never disable certificate or hostname verification
             CURLOPT_SSL_VERIFYPEER => true,
             CURLOPT_SSL_VERIFYHOST => 2,
             CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,

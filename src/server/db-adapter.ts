@@ -52,12 +52,15 @@ export function getPgPool() {
   return pgPool;
 }
 
+/** Active query runner: transaction client if open, else pool */
 function runner() {
   return txClient || getPgPool();
 }
 
+/** Convert SQLite ? placeholders + datetime('now') to Postgres */
 export function toPgSql(sql: string): string {
   let n = 0;
+  // Boolean columns stored as BOOLEAN in Postgres but queried as 0/1 in original SQLite SQL
   const boolCols = [
     'is_active', 'is_local_host', 'maintenance_mode', 'email_verified', 'two_factor_enabled',
     'remember_me', 'success', 'is_default', 'is_read', 'is_internal_note', 'ssl_enabled',
@@ -66,18 +69,29 @@ export function toPgSql(sql: string): string {
   let out = sql
     .replace(/datetime\s*\(\s*'now'\s*\)/gi, 'NOW()')
     .replace(/datetime\s*\(\s*"now"\s*\)/gi, 'NOW()')
-    .replace(/datetime\s*\(\s*'now'\s*,\s*'-(\d+)\s+minutes'\s*\)/gi, "NOW() - INTERVAL '$1 minutes'")
-    .replace(/datetime\s*\(\s*'now'\s*,\s*'-(\d+)\s+hours'\s*\)/gi, "NOW() - INTERVAL '$1 hours'")
-    .replace(/datetime\s*\(\s*'now'\s*,\s*'-(\d+)\s+days'\s*\)/gi, "NOW() - INTERVAL '$1 days'");
+    .replace(/datetime\s*\(\s*'now'\s*,\s*'-(\d+)\s+minutes'\s*\)/gi, "NOW() - INTERVAL '\$1 minutes'")
+    .replace(/datetime\s*\(\s*'now'\s*,\s*'-(\d+)\s+hours'\s*\)/gi, "NOW() - INTERVAL '\$1 hours'")
+    .replace(/datetime\s*\(\s*'now'\s*,\s*'-(\d+)\s+days'\s*\)/gi, "NOW() - INTERVAL '\$1 days'");
 
   for (const col of boolCols) {
+    // col = 1 / col = 0  (with optional table alias)
     out = out.replace(new RegExp(`\\b([a-zA-Z_][\\w]*\\.)?${col}\\s*=\\s*1\\b`, 'gi'), `($1${col} = true OR $1${col}::int = 1)`);
     out = out.replace(new RegExp(`\\b([a-zA-Z_][\\w]*\\.)?${col}\\s*=\\s*0\\b`, 'gi'), `($1${col} = false OR $1${col}::int = 0)`);
   }
 
+  // SQLite → Postgres dialect
   out = out.replace(/\bINSERT\s+OR\s+IGNORE\s+INTO\b/gi, 'INSERT INTO');
+  // If INSERT OR IGNORE was used, try add ON CONFLICT DO NOTHING when missing
+  // (handled per-query below for safety)
+
+  // Boolean literals in SET / VALUES contexts: column = 0/1 already handled.
+  // Explicit: ", 0)" or ", 1)" at end of VALUES for email_verified etc — convert common patterns
+  out = out.replace(/\bemail_verified\s*,\s*[^)]*?\bVALUES\s*\(([^)]*)\)/gi, (m) => m);
   out = out.replace(/\bemail_verified\)\s*VALUES\s*\(([^)]*),\s*0\s*\)/gi, 'email_verified) VALUES ($1, false)');
   out = out.replace(/\bemail_verified\)\s*VALUES\s*\(([^)]*),\s*1\s*\)/gi, 'email_verified) VALUES ($1, true)');
+
+  // SET col = 0/1 already covered by boolCols loop
+
   out = out.replace(/\?/g, () => `$${++n}`);
   return out;
 }
@@ -199,6 +213,7 @@ export async function execute(
   }
 }
 
+/** Drop-in style prepare — methods are async */
 export function prepare(sql: string) {
   const pgSqlBase = toPgSql(sql);
   return {
@@ -226,6 +241,7 @@ export function prepare(sql: string) {
             res.rows?.[0]?.id != null ? Number(res.rows[0].id) : 0,
         };
       } catch (err: any) {
+        // Tables without an `id` column (e.g. user_roles) — retry without RETURNING
         if (isInsert && /RETURNING id/i.test(pgSql) && err?.code === '42703') {
           const res = await runner().query(pgSqlBase, params);
           return { changes: res.rowCount ?? 0, lastInsertRowid: 0 };
@@ -239,7 +255,10 @@ export function prepare(sql: string) {
 export async function exec(sql: string): Promise<void> {
   const trimmed = sql.trim().toUpperCase();
   if (trimmed === 'BEGIN' || trimmed === 'BEGIN TRANSACTION') {
-    if (txClient) return;
+    if (txClient) {
+      // already in a transaction
+      return;
+    }
     txClient = await getPgPool().connect();
     await txClient.query('BEGIN');
     return;

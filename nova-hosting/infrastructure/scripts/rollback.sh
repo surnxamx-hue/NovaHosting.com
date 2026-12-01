@@ -100,7 +100,7 @@ if [ "$DRY_RUN" = "0" ]; then
     echo "[3/3] No active release symlink exists (blocked initial cutover); MariaDB restored cleanly."
   fi
 else
-  echo "[dry-run 3/3] Would verify health at ${HEALTH_URL}"
+  echo "[dry-run 3/3] Would reload php8.2-fpm + nginx and verify ${HEALTH_URL}"
 fi
 
 echo "=== Rollback complete ==="

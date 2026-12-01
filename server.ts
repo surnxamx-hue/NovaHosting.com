@@ -49,6 +49,7 @@ async function startServer() {
     next();
   });
   app.use('/api', (req, res, next) => {
+    // Allow signed machine-to-machine endpoints regardless of Origin
     if (req.path === '/agent/heartbeat' || req.path === '/billing/webhook') {
       next();
       return;
@@ -60,60 +61,51 @@ async function startServer() {
         const originHost = new URL(origin).host;
         const appUrlHost = process.env.APP_URL ? new URL(process.env.APP_URL).host : null;
         if (originHost !== host && originHost !== appUrlHost) {
-          res.status(403).json({ error: 'Cross-origin write blocked.' });
+          res.status(403).json({ error: 'Cross-origin state-changing request rejected.' });
           return;
         }
       } catch {
-        res.status(403).json({ error: 'Invalid Origin.' });
+        res.status(403).json({ error: 'Invalid request origin.' });
         return;
       }
     }
     next();
   });
-  app.use(express.json({ limit: '2mb' }));
+  app.use(express.json({ limit: '16mb' }));
+  app.use(express.urlencoded({ extended: true, limit: '16mb' }));
+
   app.use('/api', createApiRouter());
 
   const isProd = process.env.NODE_ENV === 'production';
   if (!isProd) {
     try {
-      const { createServer as createViteServer } = await import('vite');
+      const { createServer: createViteServer } = await import('vite');
       const vite = await createViteServer({
         server: { middlewareMode: true },
-        appType: 'custom',
+        appType: 'spa',
       });
       app.use(vite.middlewares);
-      app.use('*', async (req, res, next) => {
-        try {
-          const url = req.originalUrl;
-          let template = fs.readFileSync(path.resolve('index.html'), 'utf-8');
-          template = await vite.transformIndexHtml(url, template);
-          res.status(200).set({ 'Content-Type': 'text/html' }).end(template);
-        } catch (e) {
-          vite.ssrFixStacktrace(e as Error);
-          next(e);
-        }
-      });
     } catch (e) {
       console.warn('[nova] Vite unavailable, serving API only:', (e as Error).message);
+      app.get('/', (_req, res) => res.type('html').send('<h1>NOVA API</h1><p>Vite UI not bundled in this runtime. API is live under /api/*</p>'));
     }
   } else {
-    const dist = path.resolve('dist');
-    if (fs.existsSync(dist)) {
-      app.use(express.static(dist));
-      app.get('*', (_req, res) => {
-        res.sendFile(path.join(dist, 'index.html'));
-      });
-    }
+    const distDir = path.resolve(process.cwd(), 'dist');
+    app.use(express.static(distDir));
+    app.get('*', (_req, res) => {
+      const indexPath = path.join(distDir, 'index.html');
+      if (fs.existsSync(indexPath)) res.sendFile(indexPath);
+      else res.status(404).send('Build output not found.');
+    });
   }
 
   const port = Number(process.env.PORT || 3000);
-  const host = process.env.HOST || '0.0.0.0';
-  app.listen(port, host, () => {
-    console.log(`NOVA Hosting Control Plane listening on http://${host}:${port}`);
+  app.listen(port, '0.0.0.0', () => {
+    console.log(`NOVA Hosting Control Plane listening on http://0.0.0.0:${port}`);
   });
 }
 
 startServer().catch((err) => {
-  console.error(err);
+  console.error('Failed to start NOVA Hosting server:', err);
   process.exit(1);
 });

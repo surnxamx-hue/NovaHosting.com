@@ -1,39 +1,32 @@
-# Sync full source from local machine
+# Sync full source without a PC
 
-This repository was bootstrapped via API with core layout, CI, Pages, deploy configs, and partial source.
+Repo: https://github.com/surnxamx-hue/nova-hosting-platform
 
-Large files still need a normal `git push` from the project directory that contains the complete tree (~83 source files including `src/server/routes.ts` and portal components).
+## Already on GitHub
 
-## One-time full sync
+Core layout, CI/Pages workflows, deploy configs, App shell, billing/scheduler helpers, Postgres `pg.ts`, and parts of the PHP bundle.
 
-```bash
-cd /path/to/nova-hosting-platform
+## Still needed (large files)
 
-git remote set-url origin https://github.com/surnxamx-hue/nova-hosting-platform.git
+These exist in the agent workspace and still need upload:
 
-# Local commit already has the full tree
-git push -u origin main --force
-```
+- `src/server/routes.ts` (~178 KB)
+- `src/server/db.ts`, `src/server/db-adapter.ts`
+- `src/components/AdminPortal.tsx`, `CustomerPortal.tsx`, `PublicSite.tsx`, `AuthView.tsx`
+- remaining PHP services / schema / scripts
 
-Or with GitHub CLI:
+## Options without your own PC
 
-```bash
-gh auth login
-git push -u origin main --force
-```
+1. **Ask the assistant to keep uploading** file-by-file via GitHub API (works; large files take several steps).
+2. **GitHub website on phone**: open the repo → **Add file** → **Upload files** (if you obtain a zip of the project).
+3. **Borrow any browser once** (friend/library/internet cafe):
+   ```bash
+   git clone https://github.com/surnxamx-hue/nova-hosting-platform.git
+   # copy full project tree over the clone, then:
+   git add -A && git commit -m "full source" && git push
+   ```
+4. **GitHub Codespaces** (free tier) from the repo page on mobile browser, then upload/paste files there.
 
-After push, confirm these paths exist on GitHub:
+## After full sync
 
-- `src/server/routes.ts`
-- `src/server/db.ts`
-- `src/server/db-adapter.ts`
-- `src/components/AdminPortal.tsx`
-- `src/components/CustomerPortal.tsx`
-- `src/components/PublicSite.tsx`
-- `nova-hosting/public/index.php`
-
-## Enable GitHub Pages
-
-**Settings → Pages → Source: GitHub Actions**
-
-Site URL: https://surnxamx-hue.github.io/nova-hosting-platform/
+Enable **Settings → Pages → GitHub Actions** for the docs site.

@@ -1,2 +1,0 @@
-globalThis['cmsg']['assets']=globalThis['cmsg']['assets']||{};
-globalThis['cmsg']['assets']["th-TH"]=Object.assign(globalThis['cmsg']['assets']["th-TH"]||{},{"23019":{"js":["48e987b702110e76.strings.js"],"css":[]},"24447":{"js":["c76b628e5e28394b.strings.js"],"css":[]},"27560":{"js":["5f368f8424bc85b1.strings.js"],"css":[]},"50306":{"js":["73f2aee064cea871.strings.js"],"css":[]},"70386":{"js":["2e985ebb07014fb8.strings.js"],"css":[]},"72719":{"js":["e03b3299d46940ab.strings.js"],"css":[]}});

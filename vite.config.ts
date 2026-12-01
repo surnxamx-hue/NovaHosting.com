@@ -5,7 +5,7 @@ import path from 'path';
 import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
-  // GitHub Pages project site: set VITE_BASE=/nova-hosting-platform/
+  // Cloudflare Pages serves the app from the domain root.
   const base = process.env.VITE_BASE || '/';
 
   return {

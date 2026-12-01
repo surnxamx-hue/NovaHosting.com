@@ -4,29 +4,31 @@ Repo: https://github.com/surnxamx-hue/nova-hosting-platform
 
 ## Already on GitHub
 
-Core layout, CI/Pages workflows, deploy configs, App shell, billing/scheduler helpers, Postgres `pg.ts`, and parts of the PHP bundle.
+- Core layout, CI/Pages workflows, deploy (Docker/Nginx)
+- Postgres: `pg.ts`, **`db-adapter.ts`**, `cloudflare.ts`
+- Security / billing / scheduler + tests
+- PHP: Router, NodeScheduler, NodeAgent, Billing, **FileManager**
+- Scripts: path-bypass, harden-release, verify-staging, rollback, agent.php
+- Docs: OPERATIONS, CUTOVER_DAY, PRODUCTION_CHECKLIST
 
 ## Still needed (large files)
 
-These exist in the agent workspace and still need upload:
-
-- `src/server/routes.ts` (~178 KB)
-- `src/server/db.ts`, `src/server/db-adapter.ts`
-- `src/components/AdminPortal.tsx`, `CustomerPortal.tsx`, `PublicSite.tsx`, `AuthView.tsx`
-- remaining PHP services / schema / scripts
+| File | ~Size |
+|------|-------|
+| `database/schema.postgres.sql` | 16 KB |
+| `src/server/db.ts` | 41 KB |
+| `src/server/routes.ts` | 178 KB |
+| `AdminPortal` / `CustomerPortal` / `PublicSite` / `AuthView` | 35–140 KB |
+| PHP SecurityService, public/index.php, schema.sql, install/tests | medium–large |
 
 ## Options without your own PC
 
-1. **Ask the assistant to keep uploading** file-by-file via GitHub API (works; large files take several steps).
-2. **GitHub website on phone**: open the repo → **Add file** → **Upload files** (if you obtain a zip of the project).
-3. **Borrow any browser once** (friend/library/internet cafe):
-   ```bash
-   git clone https://github.com/surnxamx-hue/nova-hosting-platform.git
-   # copy full project tree over the clone, then:
-   git add -A && git commit -m "full source" && git push
-   ```
-4. **GitHub Codespaces** (free tier) from the repo page on mobile browser, then upload/paste files there.
+1. **Ask the assistant to keep uploading** via GitHub API (say **ต่อ**).
+2. **GitHub Codespaces** or **github.dev** from the repo page, then paste/upload remaining files.
+3. Borrow any browser once and `git push` the full tree.
 
-## After full sync
+## Runtime already verified in sandbox
 
-Enable **Settings → Pages → GitHub Actions** for the docs site.
+- Postgres via `DATABASE_URL`
+- Auth register/login, portal hosting provision
+- Public `/api/public/storage-pool`

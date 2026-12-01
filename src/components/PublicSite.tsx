@@ -241,9 +241,12 @@ export function PublicSite({
       <main id="top">
         {/* Hero Section */}
         <section className="max-w-7xl mx-auto px-6 pt-8 pb-10 lg:pt-12 lg:pb-14">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
+          <div className="relative isolate overflow-hidden rounded-3xl border border-slate-800 bg-gradient-to-br from-[#111a2b] via-[#0d1525] to-[#090d18] p-5 shadow-2xl shadow-black/20 sm:p-8 lg:p-10">
+            <div className="pointer-events-none absolute -right-24 -top-32 h-72 w-72 rounded-full bg-indigo-500/10 blur-3xl" />
+            <div className="relative grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
             <div className="lg:col-span-6 flex flex-col justify-center">
-              <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 dark:text-slate-400 mb-3">
+              <div className="mb-5 inline-flex w-fit flex-wrap items-center gap-2.5 rounded-full border border-indigo-400/20 bg-indigo-400/10 px-3 py-2 text-[11px] font-semibold tracking-wide text-indigo-200">
+                <span className="h-1.5 w-1.5 rounded-full bg-indigo-300" aria-hidden="true" />
                 <span>{t(lang, 'Control Plane หลายโหนด', 'Multi-Node Control Plane')}</span>
                 <span aria-hidden="true">·</span>
                 <span>Cloudflare DNS API v4</span>
@@ -252,8 +255,8 @@ export function PublicSite({
               </div>
 
               <h1
-                className="font-display font-bold tracking-tight text-slate-950 dark:text-white leading-[1.12] max-w-2xl"
-                style={{ fontSize: 'clamp(2.15rem, 3.8vw, 3.5rem)', textWrap: 'balance' }}
+                className="font-display font-bold tracking-tight text-slate-950 dark:text-white leading-[1.05] max-w-2xl"
+                style={{ fontSize: 'clamp(2.35rem, 4.7vw, 4.25rem)', textWrap: 'balance' }}
               >
                 {t(
                   lang,
@@ -262,7 +265,7 @@ export function PublicSite({
                 )}
               </h1>
 
-              <p className="mt-4 text-base text-slate-600 dark:text-slate-300 max-w-xl leading-relaxed">
+              <p className="mt-5 text-base sm:text-lg text-slate-600 dark:text-slate-300 max-w-xl leading-relaxed">
                 {t(
                   lang,
                   'เปิดใช้งานบัญชีโฮสติ้งบนโหนดหลักแยกส่วนอย่างปลอดภัยโดยไม่แบ่งแพ็กเกจ รวมพื้นที่ NVMe ขนาด 652 GB บนโหนดเดียวเต็มประสิทธิภาพ พร้อมระบบจัดสรรอัตโนมัติ File Manager ฐานข้อมูล MySQL ใบรับรอง Let’s Encrypt SSL และ Cloudflare DNS',
@@ -270,18 +273,18 @@ export function PublicSite({
                 )}
               </p>
 
-              <div className="mt-6 flex flex-wrap items-center gap-3">
+              <div className="mt-7 flex flex-wrap items-center gap-3">
                 <button
                   type="button"
                   onClick={onLaunchHosting}
-                  className="inline-flex items-center gap-2 px-5 py-3 rounded-lg bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-2 px-5 py-3.5 rounded-xl bg-blue-600 text-white text-sm font-semibold shadow-lg shadow-indigo-950/30 hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0"
                 >
                   {t(lang, 'เปิดใช้งานพื้นที่โฮสติ้ง', 'Launch Hosting Workspace')}
                   <ArrowRight className="w-4 h-4" />
                 </button>
                 <a
                   href="#domains"
-                  className="px-5 py-3 rounded-lg border border-slate-300 dark:border-slate-700 text-sm font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-900 transition-colors whitespace-nowrap shrink-0"
+                  className="px-5 py-3.5 rounded-xl border border-slate-300 dark:border-slate-700 text-sm font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-900 transition-colors whitespace-nowrap shrink-0"
                 >
                   {t(lang, 'ค้นหาโดเมน', 'Search Domains')}
                 </a>
@@ -327,7 +330,7 @@ export function PublicSite({
             </div>
 
             <div className="lg:col-span-6">
-              <div className="relative h-72 sm:h-80 lg:h-full min-h-[340px] rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-900">
+              <div className="relative h-72 sm:h-80 lg:h-full min-h-[380px] rounded-2xl overflow-hidden border border-slate-700 bg-slate-900 shadow-xl shadow-black/30">
                 <SmartImage
                   src="/src/assets/images/hero_nova_datacenter_1795977210707.jpg"
                   alt={t(
@@ -337,6 +340,25 @@ export function PublicSite({
                   )}
                   className="w-full h-full object-cover"
                 />
+                <div className="absolute left-4 top-4 z-10 inline-flex items-center gap-2 rounded-full border border-white/15 bg-slate-950/70 px-3 py-2 text-[11px] font-medium text-white backdrop-blur-md">
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      storagePool
+                        ? storagePool.onlineNodesCount > 0
+                          ? 'bg-emerald-400'
+                          : 'bg-amber-400'
+                        : 'bg-indigo-300'
+                    }`}
+                    aria-hidden="true"
+                  />
+                  {storagePool
+                    ? t(
+                        lang,
+                        `${storagePool.onlineNodesCount} โหนดออนไลน์`,
+                        `${storagePool.onlineNodesCount} ${storagePool.onlineNodesCount === 1 ? 'node' : 'nodes'} online`
+                      )
+                    : t(lang, 'ภาพรวมโครงสร้างพื้นฐาน', 'Infrastructure overview')}
+                </div>
                 <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-transparent flex items-end p-6 sm:p-7">
                   <div>
                     <p className="text-xs font-mono text-blue-300">Bangkok · ap-southeast-1 · node-01 (652 GB NVMe)</p>
@@ -354,17 +376,17 @@ export function PublicSite({
           </div>
 
           {/* 4-column Consolidated Storage, vRAM & Architecture Strip */}
-          <div id="storage-pool" className="mt-8 grid grid-cols-2 lg:grid-cols-4 gap-5 border-t border-slate-200 dark:border-slate-800/80 pt-6">
-            <div>
-              <p className="font-mono text-2xl font-semibold text-slate-950 dark:text-white tabular-nums">
+          <div id="storage-pool" className="mt-5 grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="min-w-0 rounded-xl border border-slate-200 dark:border-slate-800 border-t-2 border-t-indigo-500 bg-white dark:bg-[#111622] p-4 shadow-sm">
+              <p className="font-mono text-xl sm:text-2xl font-semibold text-slate-950 dark:text-white tabular-nums">
                 {storagePool ? `${Math.round(storagePool.availableClusterDiskMb / 1024)} / ${Math.round(storagePool.totalClusterDiskMb / 1024)} GB` : '652 / 652 GB'}
               </p>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
                 {t(lang, 'พื้นที่ NVMe ว่างพร้อมใช้บนโหนดหลัก', 'Available Primary Node NVMe Space')}
               </p>
             </div>
-            <div>
-              <p className="font-mono text-2xl font-semibold text-slate-950 dark:text-white tabular-nums">
+            <div className="min-w-0 rounded-xl border border-slate-200 dark:border-slate-800 border-t-2 border-t-indigo-500 bg-white dark:bg-[#111622] p-4 shadow-sm">
+              <p className="font-mono text-xl sm:text-2xl font-semibold text-slate-950 dark:text-white tabular-nums">
                 {storagePool
                   ? `${Math.round((storagePool.totalClusterRamMb + storagePool.totalClusterVramMb) / 1024)} GB`
                   : '76 GB'}
@@ -379,16 +401,16 @@ export function PublicSite({
                   : t(lang, 'หน่วยความจำรวม (12 GB RAM + 64 GB vRAM)', 'RAM + vRAM (12 GB + 64 GB)')}
               </p>
             </div>
-            <div>
-              <p className="font-mono text-2xl font-semibold text-slate-950 dark:text-white tabular-nums">
+            <div className="min-w-0 rounded-xl border border-slate-200 dark:border-slate-800 border-t-2 border-t-indigo-500 bg-white dark:bg-[#111622] p-4 shadow-sm">
+              <p className="font-mono text-xl sm:text-2xl font-semibold text-slate-950 dark:text-white tabular-nums">
                 {storagePool ? `${storagePool.onlineNodesCount} ${t(lang, 'โหนดหลัก', storagePool.onlineNodesCount === 1 ? 'Node' : 'Nodes')}` : '1 Node'}
               </p>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
                 {t(lang, 'รวมพื้นที่เดียว 652 GB ไม่แบ่งแพ็กเกจ', '652 GB Single-Node Unified Pool')}
               </p>
             </div>
-            <div>
-              <p className="font-mono text-2xl font-semibold text-slate-950 dark:text-white tabular-nums">PHP 8.2 / 8.3</p>
+            <div className="min-w-0 rounded-xl border border-slate-200 dark:border-slate-800 border-t-2 border-t-indigo-500 bg-white dark:bg-[#111622] p-4 shadow-sm">
+              <p className="font-mono text-xl sm:text-2xl font-semibold text-slate-950 dark:text-white tabular-nums">PHP 8.2 / 8.3</p>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
                 {t(lang, 'รองรับทั้ง XAMPP และ Ubuntu Production', 'XAMPP & Ubuntu Production Bundle')}
               </p>
@@ -448,6 +470,7 @@ export function PublicSite({
               </div>
             </div>
           )}
+          </div>
         </section>
 
         {/* Domain Search Section */}

@@ -1,0 +1,55 @@
+name: GitHub Pages (Docs)
+
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - "README.md"
+      - "docs/**"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build-deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build static docs site
+        run: |
+          mkdir -p _site
+          {
+            echo '<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"/>'
+            echo '<meta name="viewport" content="width=device-width,initial-scale=1"/>'
+            echo '<title>NOVA Hosting Platform</title>'
+            echo '<style>body{font-family:system-ui,sans-serif;max-width:880px;margin:2rem auto;padding:0 1rem;line-height:1.55}'
+            echo 'a{color:#2563eb}</style></head><body>'
+            echo '<h1>NOVA Hosting Platform</h1>'
+            echo '<p>Multi-node public web hosting control plane (Node.js + React + PHP + PostgreSQL).</p>'
+            echo '<ul>'
+            echo '<li><a href="https://github.com/surnxamx-hue/nova-hosting-platform">GitHub Repository</a></li>'
+            echo '<li>Billing · Support Tickets · Multi-node scheduler</li>'
+            echo '</ul>'
+            echo '</body></html>'
+          } > _site/index.html
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

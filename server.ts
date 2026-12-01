@@ -21,7 +21,7 @@ try {
     }
   }
 } catch { /* ignore */ }
-import { initSchemaAndSeed, refreshLocalNodeMetrics } from './src/server/db';
+import { initSchemaAndSeed, refreshLocalNodeMetrics, suspendLegacyDemoCustomer } from './src/server/db';
 import { isPostgres, initPostgresSchemaAndSeed } from './src/server/db-adapter';
 import { createApiRouter } from './src/server/routes';
 
@@ -33,6 +33,7 @@ async function startServer() {
     console.log('[nova] Using local SQLite');
     initSchemaAndSeed();
   }
+  await suspendLegacyDemoCustomer();
   try {
     await refreshLocalNodeMetrics();
   } catch (e) {

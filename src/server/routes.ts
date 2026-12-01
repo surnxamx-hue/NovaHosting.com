@@ -962,34 +962,6 @@ export function createApiRouter(): express.Router {
     res.json({ ok: true, message: 'Password updated. Please sign in with your new credentials.' });
   });
 
-  router.post('/auth/demo-customer', async (req, res) => {
-    const ip = getClientIp(req);
-    const user = await db
-      .prepare("SELECT id, email, full_name FROM users WHERE email = 'maya@aurora-studio.io' AND deleted_at IS NULL")
-      .get() as { id: number; email: string; full_name: string } | undefined;
-
-    if (!user) {
-      res.status(404).json({ error: 'Demo customer account is not available.' });
-      return;
-    }
-    const roles = await getUserRoles(user.id);
-    if (roles.includes('admin') || roles.includes('super_admin')) {
-      res.status(403).json({ error: 'Demo endpoint cannot sign into privileged roles.' });
-      return;
-    }
-    const token = await createSessionForUser(user.id, ip, req.headers['user-agent'] || 'Browser', false);
-    await logActivity(user.id, user.email, 'auth.demo_login', 'session', user.email, ip, 'Signed into non-privileged customer workspace');
-    res.json({
-      token,
-      user: {
-        id: user.id,
-        email: user.email,
-        full_name: user.full_name,
-        roles,
-      },
-    });
-  });
-
   router.post('/auth/logout', requireAuth, async (req: AuthedRequest, res) => {
     if (req.user) {
       await db.prepare('DELETE FROM sessions WHERE id = ?').run(req.user.sessionId);

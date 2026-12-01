@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { ArrowLeft, Shield, KeyRound, UserPlus, CheckCircle2, Languages } from 'lucide-react';
+import { ArrowLeft, Shield, UserPlus, CheckCircle2, Languages } from 'lucide-react';
 import { apiRequest, setAuthToken } from '../api/client';
 import type { User } from '../types';
 import { type Locale, t } from '../i18n/translations';
@@ -142,28 +142,6 @@ export function AuthView({
         'error',
         t(lang, 'ตั้งค่าผู้ดูแลไม่สำเร็จ', 'Admin bootstrap failed'),
         err instanceof Error ? err.message : t(lang, 'ถูกปฏิเสธ', 'Denied')
-      );
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function handleDemoCustomer() {
-    setLoading(true);
-    try {
-      const res = await apiRequest<{ token: string; user: User }>('/auth/demo-customer', { method: 'POST' });
-      setAuthToken(res.token);
-      onNotify(
-        'success',
-        t(lang, 'โหลดพอร์ทัลลูกค้าเดโมแล้ว', 'Demo Customer Workspace Loaded'),
-        t(lang, `เข้าสู่ระบบด้วย ${res.user.email}`, `Signed in as ${res.user.email}`)
-      );
-      onSuccess(res.user);
-    } catch (err) {
-      onNotify(
-        'error',
-        t(lang, 'ไม่สามารถเข้าบัญชีเดโมได้', 'Demo login failed'),
-        err instanceof Error ? err.message : t(lang, 'ไม่พร้อมใช้งาน', 'Unavailable')
       );
     } finally {
       setLoading(false);
@@ -728,22 +706,6 @@ export function AuthView({
               </div>
             )}
 
-            {/* Non-privileged Customer Demo Workspace Entry */}
-            <div className="mt-6 pt-5 border-t border-slate-200 dark:border-slate-800">
-              <button
-                type="button"
-                onClick={handleDemoCustomer}
-                disabled={loading}
-                className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-              >
-                <KeyRound className="w-3.5 h-3.5" />
-                {t(
-                  lang,
-                  'ทดลองเข้าพอร์ทัลลูกค้าเดโม (maya@aurora-studio.io)',
-                  'Explore Demo Customer Portal (maya@aurora-studio.io)'
-                )}
-              </button>
-            </div>
           </div>
         </div>
       </div>

@@ -68,6 +68,16 @@ export function getServerSecret(): string {
   return isPostgres ? pgGetServerSecret() : SERVER_SECRET;
 }
 
+export async function suspendLegacyDemoCustomer(): Promise<void> {
+  const user = (await db
+    .prepare('SELECT id FROM users WHERE email = ?')
+    .get('maya@aurora-studio.io')) as { id: number } | undefined;
+  if (!user) return;
+
+  await db.prepare("UPDATE users SET status = 'suspended' WHERE id = ?").run(user.id);
+  await db.prepare('DELETE FROM sessions WHERE user_id = ?').run(user.id);
+}
+
 export function hashPassword(password: string): string {
   if (isPostgres) return pgHashPassword(password);
   const salt = crypto.randomBytes(16).toString('hex');
@@ -744,148 +754,7 @@ export function initSchemaAndSeed(): void {
     insertSetting.run('payment_sandbox_mode', '1');
   }
 
-  // Seed one deterministic non-privileged Customer account & workspace so all portals are rich out of the box
-  const userCount = (db.prepare('SELECT COUNT(*) as c FROM users').get() as { c: number }).c;
-  if (userCount === 0) {
-    const demoPassHash = hashPassword('NovaCustomer#2026');
-    const res = db
-      .prepare('INSERT INTO users (email, password_hash, full_name, status, credit_balance_thb) VALUES (?, ?, ?, ?, ?)')
-      .run('maya@aurora-studio.io', demoPassHash, 'Maya Rattanakorn', 'active', 500);
-    const userId = Number(res.lastInsertRowid);
-    const customerRole = db.prepare("SELECT id FROM roles WHERE name = 'customer'").get() as { id: number };
-    db.prepare('INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)').run(userId, customerRole.id);
-    db.prepare('INSERT INTO user_profiles (user_id, company, phone, country) VALUES (?, ?, ?, ?)').run(
-      userId,
-      'Aurora Studio Co., Ltd.',
-      '+66 81 555 0192',
-      'Thailand'
-    );
 
-    const starterPlan = db.prepare("SELECT id FROM hosting_plans WHERE slug = 'starter'").get() as { id: number };
-    const expiresAt = new Date(Date.now() + 30 * 86400_000).toISOString();
-    const acctRes = db.prepare(`
-      INSERT INTO hosting_accounts (
-        account_code, user_id, plan_id, node_id, system_username, primary_domain,
-        status, disk_used_mb, bandwidth_used_mb, ftp_host, ftp_username, expires_at
-      ) VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?)
-    `).run(
-      'NV-1001',
-      userId,
-      starterPlan.id,
-      1,
-      'nv_maya_1001',
-      'aurora-studio.io',
-      142.8,
-      1840.5,
-      'sftp.sg1-core.novahost.cloud',
-      'nv_maya_1001',
-      expiresAt
-    );
-    const acctId = Number(acctRes.lastInsertRowid);
-
-    // Create real tenant directory and starter website files on disk
-    const tenantWebDir = path.join(TENANTS_ROOT, 'NV-1001', 'public_html');
-    fs.mkdirSync(path.join(tenantWebDir, 'assets'), { recursive: true });
-    fs.writeFileSync(
-      path.join(tenantWebDir, 'index.html'),
-      `<!DOCTYPE html>\n<html lang="en">\n<head>\n  <meta charset="UTF-8" />\n  <title>Aurora Studio — Hosted on NOVA</title>\n</head>\n<body>\n  <h1>Aurora Studio</h1>\n  <p>Deployed on NOVA Multi-Node Platform (Node 01).</p>\n</body>\n</html>\n`
-    );
-    fs.writeFileSync(
-      path.join(tenantWebDir, 'assets', 'app.css'),
-      `body { font-family: system-ui, sans-serif; margin: 3rem auto; max-width: 680px; line-height: 1.6; }\n`
-    );
-    fs.writeFileSync(
-      path.join(tenantWebDir, '.htaccess'),
-      `RewriteEngine On\nRewriteCond %{HTTPS} off\nRewriteRule ^(.*)$ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]\n`
-    );
-
-    db.prepare(`
-      INSERT INTO hosting_websites (account_id, user_id, domain_name, document_root, php_version, ssl_enabled, force_https)
-      VALUES (?, ?, 'aurora-studio.io', '/home/nv_maya_1001/public_html', '8.2', 1, 1)
-    `).run(acctId, userId);
-
-    const domRes = db.prepare(`
-      INSERT INTO domains (user_id, account_id, domain_name, domain_type, role, status, expires_at)
-      VALUES (?, ?, 'aurora-studio.io', 'external', 'primary', 'active', ?)
-    `).run(userId, acctId, new Date(Date.now() + 365 * 86400_000).toISOString());
-    const domId = Number(domRes.lastInsertRowid);
-
-    db.prepare(`
-      INSERT INTO domain_verifications (domain_id, method, txt_host, txt_value, verified, checked_at)
-      VALUES (?, 'TXT', '_nova-verify.aurora-studio.io', 'nova-site-verification=8f92c1d4', 1, datetime('now'))
-    `).run(domId);
-
-    const insDns = db.prepare(`
-      INSERT INTO domain_records (domain_id, record_type, name, content, ttl, priority, proxied, sync_status)
-      VALUES (?, ?, ?, ?, ?, ?, ?, 'local')
-    `);
-    insDns.run(domId, 'A', '@', '103.214.112.14', 300, null, 1);
-    insDns.run(domId, 'CNAME', 'www', 'aurora-studio.io', 300, null, 1);
-    insDns.run(domId, 'MX', '@', 'mail.aurora-studio.io', 3600, 10, 0);
-    insDns.run(domId, 'TXT', '@', 'v=spf1 include:_spf.novahost.cloud ~all', 3600, null, 0);
-
-    db.prepare(`
-      INSERT INTO ssl_certificates (domain_id, user_id, provider, challenge_type, status, force_https, expires_at)
-      VALUES (?, ?, 'LetsEncrypt', 'HTTP-01', 'active', 1, ?)
-    `).run(domId, userId, new Date(Date.now() + 88 * 86400_000).toISOString());
-
-    const dbRes = db.prepare(`
-      INSERT INTO databases (account_id, user_id, db_name, charset, size_mb)
-      VALUES (?, ?, 'nv_maya_1001_cms', 'utf8mb4', 4.8)
-    `).run(acctId, userId);
-    db.prepare(`
-      INSERT INTO database_users (database_id, user_id, db_username, privileges)
-      VALUES (?, ?, 'nv_maya_u1', 'ALL PRIVILEGES')
-    `).run(Number(dbRes.lastInsertRowid), userId);
-
-    const orderRes = db.prepare(`
-      INSERT INTO orders (order_number, user_id, plan_id, billing_cycle, subtotal_thb, discount_thb, tax_vat_thb, total_thb, status)
-      VALUES ('ORD-2026-1001', ?, ?, 'monthly', 149, 0, 10.43, 159.43, 'paid')
-    `).run(userId, starterPlan.id);
-    const orderId = Number(orderRes.lastInsertRowid);
-    db.prepare('INSERT INTO order_items (order_id, description, quantity, unit_price_thb) VALUES (?, ?, 1, 149)').run(
-      orderId,
-      'Starter Hosting Plan (Monthly)'
-    );
-    db.prepare(`
-      INSERT INTO payments (order_id, user_id, gateway, transaction_id, idempotency_key, amount_thb, status)
-      VALUES (?, ?, 'promptpay', 'TXN-PP-892410', 'idem-seed-1001', 159.43, 'paid')
-    `).run(orderId, userId);
-    db.prepare(`
-      INSERT INTO subscriptions (user_id, account_id, plan_id, billing_cycle, auto_renew, status, current_period_end)
-      VALUES (?, ?, ?, 'monthly', 1, 'active', ?)
-    `).run(userId, acctId, starterPlan.id, expiresAt);
-    db.prepare(`
-      INSERT INTO invoices (invoice_number, order_id, user_id, amount_thb, status)
-      VALUES ('INV-2026-1001', ?, ?, 159.43, 'paid')
-    `).run(orderId, userId);
-
-    // Seed 7 days of deterministic usage history
-    const insUsage = db.prepare(`
-      INSERT INTO hosting_usage (account_id, disk_mb, bandwidth_mb, requests_count, recorded_date)
-      VALUES (?, ?, ?, ?, ?)
-    `);
-    for (let i = 6; i >= 0; i--) {
-      const d = new Date(Date.now() - i * 86400_000).toISOString().slice(0, 10);
-      insUsage.run(acctId, 136 + (6 - i) * 1.1, 210 + (6 - i) * 38, 1240 + (6 - i) * 190, d);
-    }
-
-    const ticketRes = db.prepare(`
-      INSERT INTO support_tickets (ticket_number, user_id, subject, category, priority, status)
-      VALUES ('TKT-4012', ?, 'Enable HTTP/2 and Brotli on aurora-studio.io', 'Performance', 'normal', 'answered')
-    `).run(userId);
-    const ticketId = Number(ticketRes.lastInsertRowid);
-    db.prepare('INSERT INTO support_messages (ticket_id, sender_id, message) VALUES (?, ?, ?)').run(
-      ticketId,
-      userId,
-      'Could you verify that Brotli compression is enabled on Node 01 for our static CSS/JS assets?'
-    );
-
-    db.prepare(`
-      INSERT INTO activity_logs (user_id, actor_email, action, target_type, target_id, detail)
-      VALUES (?, 'maya@aurora-studio.io', 'hosting.provisioned', 'hosting_account', 'NV-1001', 'Provisioned Starter Hosting on node-01 (Bangkok Primary Node 01)')
-    `).run(userId);
-  }
 }
 
 export async function refreshLocalNodeMetrics(): Promise<void> {

@@ -19,6 +19,8 @@ const {
   db,
   DB_FILE_PATH,
   initSchemaAndSeed,
+  hashPassword,
+  suspendLegacyDemoCustomer,
   TENANTS_ROOT,
   BACKUPS_ROOT,
   CERTS_ROOT,
@@ -149,6 +151,40 @@ test('Guard: API tests use an isolated temp database and never touch storage/nov
       `${label} (${resolvedDir}) must not reside inside production storage directory (${prodStorageDir})`
     );
   }
+});
+
+test('Legacy demo customer is suspended, sessions are revoked, and demo login is unavailable', async () => {
+  const demoEmail = 'maya@aurora-studio.io';
+  assert.equal(db.prepare('SELECT id FROM users WHERE email = ?').get(demoEmail), undefined);
+
+  const userId = Number(
+    db.prepare('INSERT INTO users (email, password_hash, full_name, status) VALUES (?, ?, ?, ?)').run(
+      demoEmail,
+      hashPassword('legacy-demo-password'),
+      'Legacy Demo Customer',
+      'active'
+    ).lastInsertRowid
+  );
+  createdUserIds.push(userId);
+  db.prepare('INSERT INTO sessions (id, user_id, token_hash, expires_at) VALUES (?, ?, ?, ?)').run(
+    crypto.randomUUID(),
+    userId,
+    crypto.randomBytes(32).toString('hex'),
+    new Date(Date.now() + 60_000).toISOString()
+  );
+
+  await suspendLegacyDemoCustomer();
+
+  const user = db.prepare('SELECT status FROM users WHERE id = ?').get(userId) as { status: string };
+  assert.equal(user.status, 'suspended');
+  assert.equal(db.prepare('SELECT id FROM sessions WHERE user_id = ?').get(userId), undefined);
+
+  const demoLogin = await api('POST', '/auth/demo-customer');
+  assert.equal(demoLogin.status, 404);
+  const credentialLogin = await api('POST', '/auth/login', {
+    body: { email: demoEmail, password: 'legacy-demo-password' },
+  });
+  assert.equal(credentialLogin.status, 403);
 });
 
 test('Auth, RBAC, Public vs Admin PHP bundle export, and session revocation', async () => {

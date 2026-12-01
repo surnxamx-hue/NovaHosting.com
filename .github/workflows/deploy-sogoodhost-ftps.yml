@@ -1,0 +1,35 @@
+name: Deploy PHP to Sogoodhost (FTPS)
+
+on:
+  workflow_dispatch:
+    inputs:
+      remote_dir:
+        description: "Document root relative to the FTP account home"
+        required: true
+        default: "public_html"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sogoodhost-production-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Deploy over verified FTPS
+        run: python3 scripts/deploy_sogoodhost.py --protocol ftps --remote-dir "$DEPLOY_REMOTE_DIR"
+        env:
+          DEPLOY_HOST: ${{ secrets.SOGOODHOST_FTPS_HOST }}
+          DEPLOY_PORT: ${{ vars.SOGOODHOST_FTPS_PORT }}
+          DEPLOY_USERNAME: ${{ secrets.SOGOODHOST_FTPS_USERNAME }}
+          DEPLOY_PASSWORD: ${{ secrets.SOGOODHOST_FTPS_PASSWORD }}
+          DEPLOY_REMOTE_DIR: ${{ inputs.remote_dir }}

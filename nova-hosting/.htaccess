@@ -5,6 +5,9 @@ RewriteEngine On
 RewriteRule ^(app|config|database|storage|infrastructure|tests)/ - [F,L]
 RewriteRule ^\.env - [F,L]
 
+# Serve the PHP front controller at the domain root.
+RewriteRule ^$ public/index.php [QSA,L]
+
 # Route all requests to public front controller
 RewriteCond %{REQUEST_FILENAME} !-f
 RewriteCond %{REQUEST_FILENAME} !-d

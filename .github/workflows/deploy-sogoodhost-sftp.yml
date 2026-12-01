@@ -1,0 +1,36 @@
+name: Deploy PHP to Sogoodhost (SFTP)
+
+on:
+  workflow_dispatch:
+    inputs:
+      remote_dir:
+        description: "Document root relative to the SFTP account home"
+        required: true
+        default: "public_html"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sogoodhost-production-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Deploy over host-key-verified SFTP
+        run: python3 scripts/deploy_sogoodhost.py --protocol sftp --remote-dir "$DEPLOY_REMOTE_DIR"
+        env:
+          DEPLOY_HOST: ${{ secrets.SOGOODHOST_SFTP_HOST }}
+          DEPLOY_PORT: ${{ vars.SOGOODHOST_SFTP_PORT }}
+          DEPLOY_USERNAME: ${{ secrets.SOGOODHOST_SFTP_USERNAME }}
+          DEPLOY_SFTP_PRIVATE_KEY: ${{ secrets.SOGOODHOST_SFTP_PRIVATE_KEY }}
+          DEPLOY_SFTP_KNOWN_HOSTS: ${{ secrets.SOGOODHOST_SFTP_KNOWN_HOSTS }}
+          DEPLOY_REMOTE_DIR: ${{ inputs.remote_dir }}

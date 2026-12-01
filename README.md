@@ -12,7 +12,7 @@
   - Import `nova-hosting/database/schema.sql` ลง MariaDB Charset `utf8mb4` / `utf8mb4_unicode_ci` ผ่านครบทุกตาราง
   - ทดสอบ Web Installer (`nova-hosting/install/index.php`) End-to-End (ตรวจ Requirements 7/7, ป้องกัน CSRF, สร้างตาราง + Super Admin, Lock Installer -> 403)
   - Smoke Test API/SSR ด้วย `curl`: สลับภาษา ไทย/EN, สมัครสมาชิกชื่อภาษาไทย, Login/Logout, สร้างบัญชีโฮสติ้ง, เพิ่มโดเมน, เปิดตั๋วช่วยเหลือภาษาไทยลง MariaDB `utf8mb4`, อัปโหลดไฟล์แบบ Multipart และบล็อก `.exe`, Rate Limit Login (HTTP `429`), CSRF (HTTP `403`) และ Cross-Origin Check (`403`)
-  - ทดสอบ Migration จากสำเนา SQLite → MariaDB (`nova-hosting/database/migrate_sqlite_to_mysql.php`) ผ่านครบทุกตาราง (0 row mismatches) และยืนยันบัญชี `maya@aurora-studio.io` Login ได้จริงพร้อมอัปเกรด Hash จาก `scrypt` เป็น `Argon2id` อัตโนมัติ (โดยรักษาฐานข้อมูล SQLite ต้นฉบับ `storage/nova_control_plane.db` และบัญชีเดิมไว้ครบถ้วน)
+  - ทดสอบ Migration จากสำเนา SQLite → MariaDB (`nova-hosting/database/migrate_sqlite_to_mysql.php`) ผ่านครบทุกตาราง (0 row mismatches) และทดสอบการอัปเกรด legacy password hash จาก `scrypt` เป็น `Argon2id` โดยไม่เปิด demo account ให้เข้าสู่ระบบ
 - รายงานการตรวจสอบความปลอดภัย, บั๊กที่พบและแก้ไขระหว่างทดสอบ และ Proof-of-Concept อยู่ใน `walkthrough.md`
 
 ## โครงสร้างโปรเจกต์

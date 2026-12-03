@@ -191,25 +191,53 @@ export function validateDnsRecordInput(input: {
   return { valid: true };
 }
 
-export function signNodeAgentPayload(secret: string, timestamp: number, bodyJson: string): string {
+export function signNodeAgentPayload(
+  secret: string,
+  timestamp: number,
+  nonce: string,
+  bodyJson: string,
+): string {
   return crypto
     .createHmac('sha256', secret)
-    .update(`${timestamp}.${bodyJson}`)
+    .update(JSON.stringify([timestamp, nonce, bodyJson]))
     .digest('hex');
 }
 
 export function verifyNodeAgentSignature(
   secret: string,
   timestamp: number,
+  nonce: string,
   bodyJson: string,
   providedSignature: string,
   nowMs = Date.now(),
   maxSkewMs = 300_000
 ): boolean {
+  if (!nonce || nonce.length > 200 || !Number.isFinite(timestamp) || Math.abs(nowMs - timestamp) > maxSkewMs) {
+    return false;
+  }
+  const expected = signNodeAgentPayload(secret, timestamp, nonce, bodyJson);
+  return hasValidHmacSignature(expected, providedSignature);
+}
+
+export function verifyLegacyNodeAgentSignature(
+  secret: string,
+  timestamp: number,
+  bodyJson: string,
+  providedSignature: string,
+  nowMs = Date.now(),
+  maxSkewMs = 300_000,
+): boolean {
   if (!Number.isFinite(timestamp) || Math.abs(nowMs - timestamp) > maxSkewMs) {
     return false;
   }
-  const expected = signNodeAgentPayload(secret, timestamp, bodyJson);
+  const expected = crypto
+    .createHmac('sha256', secret)
+    .update(`${timestamp}.${bodyJson}`)
+    .digest('hex');
+  return hasValidHmacSignature(expected, providedSignature);
+}
+
+function hasValidHmacSignature(expected: string, providedSignature: string): boolean {
   const expectedBuf = Buffer.from(expected, 'utf8');
   const providedBuf = Buffer.from(providedSignature || '', 'utf8');
   if (expectedBuf.length !== providedBuf.length) return false;

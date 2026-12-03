@@ -126,6 +126,8 @@ export interface ServerNodeItem {
   uptime_seconds: number;
   weight: number;
   is_local_host: number;
+  agent_credential_configured?: boolean;
+  agent_credential_rotation_pending?: boolean;
   last_heartbeat_at: string;
   websiteCount?: number;
   latestHeartbeat?: {

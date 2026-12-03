@@ -114,10 +114,12 @@ CREATE TABLE IF NOT EXISTS server_nodes (
   agent_endpoint VARCHAR(255) NOT NULL DEFAULT '',
   node_agent_url VARCHAR(255),
   agent_token_hash CHAR(64),
+  pending_agent_token_hash CHAR(64),
   last_heartbeat_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+ALTER TABLE server_nodes ADD COLUMN IF NOT EXISTS pending_agent_token_hash CHAR(64);
 
 CREATE TABLE IF NOT EXISTS node_heartbeats (
   id BIGSERIAL PRIMARY KEY,
@@ -419,10 +421,17 @@ CREATE TABLE IF NOT EXISTS two_factor_recovery_codes (
 );
 
 CREATE TABLE IF NOT EXISTS agent_nonces (
-  nonce VARCHAR(64) PRIMARY KEY,
-  node_id INT REFERENCES server_nodes(id) ON DELETE CASCADE,
-  used_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  nonce VARCHAR(200) PRIMARY KEY,
+  node_code VARCHAR(60) NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+ALTER TABLE agent_nonces ADD COLUMN IF NOT EXISTS node_code VARCHAR(60);
+ALTER TABLE agent_nonces ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ;
+ALTER TABLE agent_nonces ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+ALTER TABLE agent_nonces ALTER COLUMN nonce TYPE VARCHAR(200);
+CREATE INDEX IF NOT EXISTS idx_agent_nonces_expires ON agent_nonces(expires_at);
+CREATE INDEX IF NOT EXISTS idx_agent_nonces_node_code ON agent_nonces(node_code);
 
 CREATE TABLE IF NOT EXISTS payment_webhook_events (
   event_id VARCHAR(128) PRIMARY KEY,

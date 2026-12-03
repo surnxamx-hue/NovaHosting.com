@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -11,6 +12,7 @@ import {
   validateDnsRecordInput,
   signNodeAgentPayload,
   verifyNodeAgentSignature,
+  verifyLegacyNodeAgentSignature,
   signBillingWebhook,
   verifyBillingWebhookSignature,
   checkQuotaEligibility,
@@ -97,12 +99,16 @@ test('validateDnsRecordInput validates A octets 0-255, MX, and TTL bounds', () =
 test('Node Agent & Billing Webhook HMAC signature verification reject replay, skew, and tampering', () => {
   const secret = 'test-agent-secret';
   const now = 1_700_000_000_000;
+  const nonce = 'test-nonce-1';
   const body = JSON.stringify({ node: 'node-02', cpu: 22 });
-  const sig = signNodeAgentPayload(secret, now, body);
+  const sig = signNodeAgentPayload(secret, now, nonce, body);
 
-  assert.equal(verifyNodeAgentSignature(secret, now, body, sig, now + 1000), true);
-  assert.equal(verifyNodeAgentSignature(secret, now, body, sig, now + 400_000), false);
-  assert.equal(verifyNodeAgentSignature(secret, now, '{"cpu":99}', sig, now + 1000), false);
+  assert.equal(verifyNodeAgentSignature(secret, now, nonce, body, sig, now + 1000), true);
+  assert.equal(verifyNodeAgentSignature(secret, now, 'test-nonce-2', body, sig, now + 1000), false);
+  assert.equal(verifyNodeAgentSignature(secret, now, nonce, body, sig, now + 400_000), false);
+  assert.equal(verifyNodeAgentSignature(secret, now, nonce, '{"cpu":99}', sig, now + 1000), false);
+  const legacySig = crypto.createHmac('sha256', secret).update(`${now}.${body}`).digest('hex');
+  assert.equal(verifyLegacyNodeAgentSignature(secret, now, body, legacySig, now + 1000), true);
 
   const paySecret = 'test-pay-secret';
   const payBody = JSON.stringify({ eventId: 'evt-1', eventType: 'payment.succeeded' });

@@ -30,6 +30,7 @@ const { createApiRouter } = await import('./routes');
 
 let server: http.Server;
 let baseUrl = '';
+const originalLoadavg = os.loadavg;
 
 const runId = crypto.randomBytes(4).toString('hex');
 const createdUserIds: number[] = [];
@@ -69,6 +70,8 @@ async function api(
 
 test.before(async () => {
   initSchemaAndSeed();
+  // Keep provisioning tests deterministic; the seed metric above still uses the real host load.
+  os.loadavg = () => [0, 0, 0];
   const app = express();
   app.use(express.json({ limit: '16mb' }));
   app.use('/api', createApiRouter());
@@ -88,6 +91,7 @@ test.after(async () => {
   if (server) {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
+  os.loadavg = originalLoadavg;
 
   for (const evtId of createdWebhookEventIds) {
     db.prepare('DELETE FROM payment_webhook_events WHERE event_id = ?').run(evtId);
@@ -125,6 +129,35 @@ test.after(async () => {
   }
 });
 
+test('Seeded local node CPU utilization is normalized to a percentage', () => {
+  const node = db.prepare("SELECT id, cpu_usage_pct FROM server_nodes WHERE node_code = 'node-01'").get() as
+    | { id: number; cpu_usage_pct: number }
+    | undefined;
+  assert.ok(node);
+  assert.ok(node.cpu_usage_pct >= 0 && node.cpu_usage_pct <= 100);
+  db.prepare('UPDATE server_nodes SET cpu_usage_pct = 0 WHERE id = ?').run(node.id);
+});
+
+test('SQLite schema upgrade preserves active node credentials and adds the pending credential column', () => {
+  const node = db.prepare("SELECT id FROM server_nodes WHERE node_code = 'node-01'").get() as
+    | { id: number }
+    | undefined;
+  assert.ok(node);
+  const activeHash = 'a'.repeat(64);
+  db.prepare('UPDATE server_nodes SET agent_token_hash = ? WHERE id = ?').run(activeHash, node.id);
+  db.exec('ALTER TABLE server_nodes DROP COLUMN pending_agent_token_hash');
+
+  initSchemaAndSeed();
+
+  const columns = db.prepare('PRAGMA table_info(server_nodes)').all() as Array<{ name: string }>;
+  assert.ok(columns.some((column) => column.name === 'pending_agent_token_hash'));
+  const upgraded = db.prepare(
+    'SELECT agent_token_hash, pending_agent_token_hash FROM server_nodes WHERE id = ?',
+  ).get(node.id) as { agent_token_hash: string; pending_agent_token_hash: string | null };
+  assert.equal(upgraded.agent_token_hash, activeHash);
+  assert.equal(upgraded.pending_agent_token_hash, null);
+});
+
 test('Guard: API tests use an isolated temp database and never touch storage/nova_control_plane.db', () => {
   const prodStorageDir = path.resolve(process.cwd(), 'storage');
   const prodDbPath = path.join(prodStorageDir, 'nova_control_plane.db');
@@ -150,6 +183,112 @@ test('Guard: API tests use an isolated temp database and never touch storage/nov
       false,
       `${label} (${resolvedDir}) must not reside inside production storage directory (${prodStorageDir})`
     );
+  }
+});
+
+test('Super Admin bootstrap fails closed, cannot take over an account, and succeeds once with the configured passcode', async () => {
+  const previousPasscode = process.env.ADMIN_PASSCODE;
+  delete process.env.ADMIN_PASSCODE;
+  const existingEmail = `bootstrap-existing-${runId}@example.test`;
+  const noPasscodeEmail = `bootstrap-disabled-${runId}@example.test`;
+
+  try {
+    const regular = await api('POST', '/auth/register', {
+      body: { email: existingEmail, password: 'RegularAccount1!', fullName: 'Existing Customer' },
+    });
+    assert.equal(regular.status, 201);
+    const existingUserId = (regular.json.user as { id: number }).id;
+    createdUserIds.push(existingUserId);
+    const originalUser = db.prepare('SELECT password_hash, full_name FROM users WHERE id = ?').get(existingUserId) as {
+      password_hash: string;
+      full_name: string;
+    };
+
+    const disabled = await api('POST', '/auth/claim-admin', {
+      body: {
+        email: noPasscodeEmail,
+        fullName: 'Should Not Exist',
+        password: 'NoPasscode1!',
+        userId: existingUserId,
+      },
+    });
+    assert.equal(disabled.status, 503);
+    assert.equal(db.prepare('SELECT id FROM users WHERE email = ?').get(noPasscodeEmail), undefined);
+
+    const passcode = crypto.randomBytes(32).toString('hex');
+    process.env.ADMIN_PASSCODE = passcode;
+    const takeover = await api('POST', '/auth/claim-admin', {
+      body: {
+        email: existingEmail,
+        fullName: 'Attacker Name',
+        password: 'ReplacementPassword1!',
+        passcode,
+      },
+    });
+    assert.equal(takeover.status, 409);
+
+    const unchangedUser = db.prepare('SELECT password_hash, full_name FROM users WHERE id = ?').get(existingUserId) as typeof originalUser;
+    assert.deepEqual(unchangedUser, originalUser);
+    const unchangedRoles = db.prepare(`
+        SELECT r.name FROM roles r
+        JOIN user_roles ur ON ur.role_id = r.id
+        WHERE ur.user_id = ?
+      `).all(existingUserId) as Array<{ name: string }>;
+    assert.deepEqual(unchangedRoles.map((role) => role.name), ['customer']);
+
+    const wrongPasscode = await api('POST', '/auth/claim-admin', {
+      body: {
+        email: `bootstrap-wrong-${runId}@example.test`,
+        fullName: 'Wrong Passcode',
+        password: 'WrongPasscode1!',
+        passcode: 'wrong',
+      },
+    });
+    assert.equal(wrongPasscode.status, 403);
+
+    const claimedEmail = `bootstrap-owner-${runId}@example.test`;
+    const competingEmail = `bootstrap-competitor-${runId}@example.test`;
+    const concurrentClaims = await Promise.all([
+      api('POST', '/auth/claim-admin', {
+        body: {
+          email: claimedEmail,
+          fullName: 'Platform Owner',
+          password: 'BootstrapOwner1!',
+          passcode,
+          userId: existingUserId,
+        },
+      }),
+      api('POST', '/auth/claim-admin', {
+        body: {
+          email: competingEmail,
+          fullName: 'Competing Owner',
+          password: 'CompetingOwner1!',
+          passcode,
+        },
+      }),
+    ]);
+    assert.deepEqual(concurrentClaims.map((claim) => claim.status).sort(), [200, 409]);
+    const claimed = concurrentClaims.find((claim) => claim.status === 200);
+    assert.ok(claimed);
+    const adminId = (claimed.json.user as { id: number }).id;
+    createdUserIds.push(adminId);
+    assert.notEqual(adminId, existingUserId);
+    assert.deepEqual((claimed.json.user as { roles: string[] }).roles, ['super_admin']);
+    assert.equal((await api('GET', '/admin/overview', { token: String(claimed.json.token) })).status, 200);
+
+    const secondClaim = await api('POST', '/auth/claim-admin', {
+      body: {
+        email: `bootstrap-second-${runId}@example.test`,
+        fullName: 'Second Owner',
+        password: 'SecondOwner1!',
+        passcode,
+      },
+    });
+    assert.equal(secondClaim.status, 409);
+    assert.equal((await api('GET', '/auth/status')).json.adminClaimed, true);
+  } finally {
+    if (previousPasscode === undefined) delete process.env.ADMIN_PASSCODE;
+    else process.env.ADMIN_PASSCODE = previousPasscode;
   }
 });
 
@@ -343,7 +482,7 @@ test('End-to-end Tenant Isolation, File Manager security, Domains, Databases, SS
       primaryDomain: primarySubdomain,
     },
   });
-  assert.equal(prov.status, 201);
+  assert.equal(prov.status, 201, JSON.stringify(prov.json));
   const account = prov.json.account as { id: number; account_code: string };
   createdAccountCodes.push(account.account_code);
 
@@ -518,7 +657,7 @@ test('Billing signed HMAC webhook idempotency and Node Agent anti-replay + overl
       simulatePending: true,
     },
   });
-  assert.equal(checkout.status, 201);
+  assert.equal(checkout.status, 201, JSON.stringify(checkout.json));
   assert.equal(checkout.json.status, 'pending');
   const orderNumber = String(checkout.json.orderNumber);
   const acct = checkout.json.account as { id: number; account_code: string };
@@ -567,13 +706,15 @@ test('Billing signed HMAC webhook idempotency and Node Agent anti-replay + overl
   // Node Agent heartbeat: anti-replay nonce & CPU >= 95% overload guard on disposable test node
   const testNodeCode = `test-node-${runId}`;
   createdNodeCodes.push(testNodeCode);
+  const agentToken = crypto.randomBytes(32).toString('hex');
   db.prepare(`
-    INSERT INTO server_nodes (node_code, name, hostname, ip_address, region, status, total_disk_mb, total_ram_mb, max_accounts, node_agent_url)
-    VALUES (?, 'Disposable Test Node', 'test.novahost.invalid', '198.51.100.10', 'ap-southeast-1', 'online', 100000, 16384, 50, 'https://test.novahost.invalid/agent')
-  `).run(testNodeCode);
+    INSERT INTO server_nodes (node_code, name, hostname, ip_address, region, status, total_disk_mb, total_ram_mb, max_accounts, node_agent_url, agent_token_hash)
+    VALUES (?, 'Disposable Test Node', 'test.novahost.invalid', '198.51.100.10', 'ap-southeast-1', 'online', 100000, 16384, 50, 'https://test.novahost.invalid/agent', ?)
+  `).run(testNodeCode, crypto.createHash('sha256').update(agentToken).digest('hex'));
 
   const agentSecret = process.env.NODE_AGENT_SHARED_SECRET?.trim() || getServerSecret();
   const agentTs = Date.now();
+  const agentNonce = `nonce-${runId}-1`;
   const hbBody = {
     nodeCode: testNodeCode,
     cpuPct: 97.5,
@@ -582,11 +723,12 @@ test('Billing signed HMAC webhook idempotency and Node Agent anti-replay + overl
     bandwidthMbps: 120,
     uptimeSeconds: 3600,
   };
-  const hbSig = signNodeAgentPayload(agentSecret, agentTs, JSON.stringify(hbBody));
+  const hbSig = signNodeAgentPayload(agentSecret, agentTs, agentNonce, JSON.stringify(hbBody));
   const hbHeaders = {
     'X-Nova-Timestamp': String(agentTs),
     'X-Nova-Signature': hbSig,
-    'X-Nova-Nonce': `nonce-${runId}-1`,
+    'X-Nova-Node-Token': agentToken,
+    'X-Nova-Nonce': agentNonce,
   };
 
   const hbOk = await api('POST', '/agent/heartbeat', { body: hbBody, headers: hbHeaders });
@@ -597,6 +739,11 @@ test('Billing signed HMAC webhook idempotency and Node Agent anti-replay + overl
   // Replay exact same nonce -> rejected (401)
   const hbReplay = await api('POST', '/agent/heartbeat', { body: hbBody, headers: hbHeaders });
   assert.equal(hbReplay.status, 401);
+  const replayWithFreshNonce = await api('POST', '/agent/heartbeat', {
+    body: hbBody,
+    headers: { ...hbHeaders, 'X-Nova-Nonce': `fresh-${runId}-1` },
+  });
+  assert.equal(replayWithFreshNonce.status, 401);
 
   // Clean up disposable hosting account and disposable test node
   await api('POST', `/portal/hosting/${acct.id}/status`, {
@@ -605,6 +752,129 @@ test('Billing signed HMAC webhook idempotency and Node Agent anti-replay + overl
   });
   db.prepare('DELETE FROM agent_nonces WHERE node_code = ?').run(testNodeCode);
   db.prepare('DELETE FROM server_nodes WHERE node_code = ?').run(testNodeCode);
+});
+
+test('Per-node agent credentials isolate node identity and support staged rotation and revocation', async () => {
+  const previousSharedSecret = process.env.NODE_AGENT_SHARED_SECRET;
+  const sharedSecret = crypto.randomBytes(32).toString('hex');
+  const adminEmail = `node-credential-admin-${runId}@example.test`;
+  const adminReg = await api('POST', '/auth/register', {
+    body: { email: adminEmail, password: 'NodeCredentialAdmin1!', fullName: 'Node Credential Admin' },
+  });
+  assert.equal(adminReg.status, 201);
+  const adminId = (adminReg.json.user as { id: number }).id;
+  createdUserIds.push(adminId);
+  const superRole = db.prepare("SELECT id FROM roles WHERE name = 'super_admin'").get() as { id: number };
+  db.prepare('INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)').run(adminId, superRole.id);
+  const adminToken = String(adminReg.json.token);
+
+  const nodeACode = `credential-a-${runId}`;
+  const nodeBCode = `credential-b-${runId}`;
+  createdNodeCodes.push(nodeACode, nodeBCode);
+  const tokenA = crypto.randomBytes(32).toString('hex');
+  const tokenB = crypto.randomBytes(32).toString('hex');
+  const tokenHashA = crypto.createHash('sha256').update(tokenA).digest('hex');
+  const tokenHashB = crypto.createHash('sha256').update(tokenB).digest('hex');
+
+  for (const [nodeCode, tokenHash] of [[nodeACode, tokenHashA], [nodeBCode, tokenHashB]]) {
+    db.prepare(`
+      INSERT INTO server_nodes (
+        node_code, name, hostname, ip_address, region, status, total_disk_mb, total_ram_mb,
+        max_accounts, agent_token_hash
+      ) VALUES (?, 'Credential Test Node', ?, '198.51.100.11', 'ap-southeast-1', 'online', 100000, 16384, 50, ?)
+    `).run(nodeCode, `${nodeCode}.novahost.invalid`, tokenHash);
+  }
+  const nodeAId = (db.prepare('SELECT id FROM server_nodes WHERE node_code = ?').get(nodeACode) as { id: number }).id;
+
+  async function sendHeartbeat(
+    payloadNodeCode: string,
+    tokenHeader: string | null,
+    signingSecret: string,
+    nonce: string,
+    timestamp = Date.now(),
+    legacySignature = false,
+  ) {
+    const body = {
+      nodeCode: payloadNodeCode,
+      cpuPct: 25,
+      usedRamMb: 4096,
+      usedDiskMb: 12000,
+      bandwidthMbps: 15,
+      uptimeSeconds: 2400,
+    };
+    const headers: Record<string, string> = {
+      'X-Nova-Timestamp': String(timestamp),
+      'X-Nova-Signature': legacySignature
+        ? crypto.createHmac('sha256', signingSecret).update(`${timestamp}.${JSON.stringify(body)}`).digest('hex')
+        : signNodeAgentPayload(signingSecret, timestamp, nonce, JSON.stringify(body)),
+      'X-Nova-Nonce': nonce,
+    };
+    if (tokenHeader) headers['X-Nova-Node-Token'] = tokenHeader;
+    return api('POST', '/agent/heartbeat', { body, headers });
+  }
+
+  try {
+    process.env.NODE_AGENT_SHARED_SECRET = sharedSecret;
+    assert.equal((await sendHeartbeat(nodeACode, null, sharedSecret, `missing-${runId}`)).status, 401);
+    assert.equal((await sendHeartbeat(nodeACode, 'invalid-token', sharedSecret, `invalid-${runId}`)).status, 401);
+    assert.equal((await sendHeartbeat(nodeBCode, tokenA, tokenA, `spoof-${runId}`)).status, 401);
+
+    const legacyValid = await sendHeartbeat(nodeACode, tokenA, sharedSecret, `legacy-valid-${runId}`);
+    assert.equal(legacyValid.status, 200);
+    const replay = await sendHeartbeat(nodeACode, tokenA, sharedSecret, `legacy-valid-${runId}`);
+    assert.equal(replay.status, 401);
+    const legacyTimestamp = Date.now();
+    const legacyProtocol = await sendHeartbeat(
+      nodeACode, tokenA, sharedSecret, `legacy-protocol-${runId}`, legacyTimestamp, true,
+    );
+    assert.equal(legacyProtocol.status, 200);
+    const legacyReplay = await sendHeartbeat(
+      nodeACode, tokenA, sharedSecret, `legacy-protocol-replay-${runId}`, legacyTimestamp, true,
+    );
+    assert.equal(legacyReplay.status, 401);
+    assert.equal((await sendHeartbeat(nodeBCode, tokenB, tokenB, `valid-b-${runId}`)).status, 200);
+
+    const rotation = await api('POST', `/admin/nodes/${nodeAId}/agent-credential/rotate`, {
+      token: adminToken,
+    });
+    assert.equal(rotation.status, 200);
+    const pendingToken = String(rotation.json.oneTimeAgentToken);
+    const pendingHash = crypto.createHash('sha256').update(pendingToken).digest('hex');
+    const staged = db.prepare('SELECT agent_token_hash, pending_agent_token_hash FROM server_nodes WHERE id = ?').get(nodeAId) as {
+      agent_token_hash: string;
+      pending_agent_token_hash: string;
+    };
+    assert.equal(staged.agent_token_hash, tokenHashA);
+    assert.equal(staged.pending_agent_token_hash, pendingHash);
+
+    assert.equal((await sendHeartbeat(nodeACode, tokenA, sharedSecret, `old-during-rotation-${runId}`)).status, 200);
+    assert.equal((await sendHeartbeat(nodeACode, pendingToken, pendingToken, `new-activates-${runId}`)).status, 200);
+    const activated = db.prepare('SELECT agent_token_hash, pending_agent_token_hash FROM server_nodes WHERE id = ?').get(nodeAId) as {
+      agent_token_hash: string;
+      pending_agent_token_hash: string | null;
+    };
+    assert.equal(activated.agent_token_hash, pendingHash);
+    assert.equal(activated.pending_agent_token_hash, null);
+    assert.equal((await sendHeartbeat(nodeACode, tokenA, sharedSecret, `old-after-rotation-${runId}`)).status, 401);
+
+    const nodes = await api('GET', '/admin/nodes', { token: adminToken });
+    assert.equal(nodes.status, 200);
+    const nodeView = (nodes.json.nodes as Array<Record<string, unknown>>).find((node) => node.node_code === nodeACode);
+    assert.equal(nodeView?.agent_credential_configured, true);
+    assert.equal(nodeView?.agent_credential_rotation_pending, false);
+    assert.equal('agent_token_hash' in (nodeView || {}), false);
+
+    const revoked = await api('DELETE', `/admin/nodes/${nodeAId}/agent-credential`, { token: adminToken });
+    assert.equal(revoked.status, 200);
+    assert.equal((await sendHeartbeat(nodeACode, pendingToken, pendingToken, `revoked-${runId}`)).status, 401);
+  } finally {
+    for (const nodeCode of [nodeACode, nodeBCode]) {
+      db.prepare('DELETE FROM agent_nonces WHERE node_code = ?').run(nodeCode);
+      db.prepare('DELETE FROM server_nodes WHERE node_code = ?').run(nodeCode);
+    }
+    if (previousSharedSecret === undefined) delete process.env.NODE_AGENT_SHARED_SECRET;
+    else process.env.NODE_AGENT_SHARED_SECRET = previousSharedSecret;
+  }
 });
 
 test('GET /admin/nodes returns live CPU, memory, uptime, and chronological metricsHistory for all managed nodes', async () => {

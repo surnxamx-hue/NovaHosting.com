@@ -15,12 +15,12 @@ export function NovaLogo({
           width: size,
           height: size,
           borderRadius: size * 0.28,
-          background: 'linear-gradient(145deg, #0ea5e9 0%, #22d3ee 40%, #a78bfa 100%)',
+          background: 'linear-gradient(135deg, #45658f 0%, #5879a5 55%, #718caf 100%)',
           display: 'grid',
           placeItems: 'center',
           position: 'relative',
           boxShadow:
-            '0 4px 18px rgba(34, 211, 238, 0.28), 0 1px 0 rgba(255,255,255,0.25) inset',
+            '0 4px 12px rgba(25, 42, 65, 0.24), 0 1px 0 rgba(255,255,255,0.25) inset',
           flexShrink: 0,
         }}
       >

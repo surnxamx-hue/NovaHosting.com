@@ -137,11 +137,11 @@ export function PublicSite({
             <div className="relative z-10 h-full max-w-[1120px] mx-auto px-6 flex flex-col justify-end pb-16 sm:pb-24">
               <motion.div initial="hidden" animate="show" className="max-w-[640px]">
                 <motion.p custom={0} variants={fade} className="text-[12px] font-medium tracking-[0.22em] uppercase text-cyan-300/90 mb-6">NOVA · Multi-node platform</motion.p>
-                <motion.h1 custom={1} variants={fade} className="font-display font-semibold tracking-[-0.04em] text-white leading-[1.02]" style={{ fontSize: 'clamp(3rem, 8vw, 5.25rem)' }}>
+                <motion.h1 custom={1} variants={fade} className="font-display font-semibold tracking-[-0.04em] text-[#e8edf4] leading-[1.02]" style={{ fontSize: 'clamp(3rem, 8vw, 5.25rem)' }}>
                   {t(lang, 'โครงสร้างพื้นฐาน', 'Infrastructure')}<br />
                   <span className="text-white/90">{t(lang, 'สำหรับเว็บที่จริงจัง', 'for serious sites')}</span>
                 </motion.h1>
-                <motion.p custom={2} variants={fade} className="mt-6 text-[17px] leading-relaxed text-white/50 max-w-md">
+                <motion.p custom={2} variants={fade} className="mt-6 text-[17px] leading-relaxed text-[#b6c0cf] max-w-md">
                   {t(lang, 'NVMe · SSL · จัดสรรโหนดอัตโนมัติ', 'NVMe storage. Free SSL. Automatic nodes.')}
                 </motion.p>
                 <motion.div custom={3} variants={fade} className="mt-10 flex flex-wrap items-center gap-3">

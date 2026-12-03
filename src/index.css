@@ -11,21 +11,21 @@
     --font-display: "Plus Jakarta Sans", "IBM Plex Sans Thai", system-ui, sans-serif;
     --font-sans: "DM Sans", "IBM Plex Sans Thai", system-ui, sans-serif;
     --font-mono: "JetBrains Mono", ui-monospace, monospace;
-    --nova-bg: #05080f;
-    --nova-bg-elevated: #0a101c;
-    --nova-surface: #0f1624;
-    --nova-surface-2: #141d2e;
-    --nova-surface-3: #1a2438;
-    --nova-border: #1e2a3d;
-    --nova-border-hover: #2a3a52;
-    --nova-text: #e8eef7;
-    --nova-text-muted: #8b9bb3;
-    --nova-text-dim: #5c6d85;
-    --nova-accent: #22d3ee;
-    --nova-accent-hover: #67e8f9;
-    --nova-accent-2: #a78bfa;
-    --nova-accent-soft: rgba(34, 211, 238, 0.12);
-    --nova-primary: #0ea5e9;
+    --nova-bg: #0b1018;
+    --nova-bg-elevated: #101722;
+    --nova-surface: #111925;
+    --nova-surface-2: #151f2d;
+    --nova-surface-3: #1b2635;
+    --nova-border: #263346;
+    --nova-border-hover: #34445a;
+    --nova-text: #dce3ed;
+    --nova-text-muted: #aab6c6;
+    --nova-text-dim: #8997aa;
+    --nova-accent: #456da8;
+    --nova-accent-hover: #6b819f;
+    --nova-accent-2: #718caf;
+    --nova-accent-soft: rgba(69, 109, 168, 0.15);
+    --nova-primary: #456da8;
     --nova-success: #34d399;
     --nova-warning: #fbbf24;
     --nova-danger: #f87171;
@@ -51,9 +51,7 @@
 .nova-console {
   color-scheme: dark;
   background-color: var(--nova-bg);
-  background-image:
-    radial-gradient(ellipse 80% 50% at 50% -20%, rgba(34, 211, 238, 0.07), transparent),
-    radial-gradient(ellipse 60% 40% at 100% 0%, rgba(167, 139, 250, 0.05), transparent);
+  background-image: linear-gradient(180deg, #0d131d 0%, #0b1018 100%);
   background-attachment: fixed;
   color: var(--nova-text);
   min-height: 100vh;
@@ -69,9 +67,10 @@ html:not(.dark) .nova-console {
 .nova-home > header,
 .nova-customer > div > header,
 .nova-admin > div > header {
-  background: rgba(5, 8, 15, 0.75) !important;
+  background: rgba(11, 16, 24, 0.94) !important;
   border-color: var(--nova-border) !important;
-  backdrop-filter: blur(20px) saturate(1.4);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.16);
 }
 
 html:not(.dark) .nova-home > header,
@@ -85,17 +84,17 @@ html:not(.dark) .nova-admin > div > header {
 .nova-console [class~="bg-blue-700"],
 .nova-console [class~="bg-cyan-500"],
 .nova-console [class~="bg-indigo-600"] {
-  background: linear-gradient(135deg, #22d3ee 0%, #06b6d4 100%) !important;
-  color: #042f2e !important;
+  background: #456da8 !important;
+  color: #fff !important;
   font-weight: 600;
-  box-shadow: 0 4px 16px rgba(34, 211, 238, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  box-shadow: 0 3px 10px rgba(24, 43, 70, 0.24);
   border: none;
 }
 
 .nova-console .btn-primary:hover,
 .nova-console [class~="bg-blue-600"]:hover,
 .nova-console [class~="bg-cyan-500"]:hover {
-  background: linear-gradient(135deg, #67e8f9 0%, #22d3ee 100%) !important;
+  background: #5879a5 !important;
 }
 
 .nova-console input:not([type="checkbox"]):not([type="radio"]),
@@ -122,13 +121,11 @@ html:not(.dark) .nova-admin > div > header {
 }
 
 .nova-auth {
-  background-image:
-    radial-gradient(ellipse 70% 50% at 50% -10%, rgba(34, 211, 238, 0.1), transparent),
-    linear-gradient(180deg, #05080f 0%, #0a101c 100%);
+  background-image: linear-gradient(145deg, #111a27, #0b1018);
 }
 
 .nova-gradient-text {
-  background: linear-gradient(135deg, #22d3ee 0%, #a78bfa 100%);
+  background: linear-gradient(135deg, #456da8 0%, #718caf 100%);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
   background-clip: text;
@@ -136,10 +133,10 @@ html:not(.dark) .nova-admin > div > header {
 
 .nova-mesh {
   background-image:
-    linear-gradient(rgba(34, 211, 238, 0.03) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(34, 211, 238, 0.03) 1px, transparent 1px);
+    linear-gradient(rgba(129, 146, 170, 0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(129, 146, 170, 0.03) 1px, transparent 1px);
   background-size: 48px 48px;
 }
 
 html { scroll-behavior: smooth; }
-::selection { background: rgba(34, 211, 238, 0.25); color: #fff; }
+::selection { background: rgba(69, 109, 168, 0.25); color: #fff; }

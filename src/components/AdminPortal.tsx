@@ -1267,6 +1267,15 @@ export function AdminPortal({
                       <p className="font-mono text-xs text-slate-500 tabular-nums">
                         CPU {n.cpu_usage_pct}% · RAM {n.used_ram_mb}/{n.total_ram_mb} MB · vRAM {n.used_vram_mb ?? 0}/{n.vram_mb ?? 0} MB · Disk {Math.round(n.used_disk_mb / 1024)}/{Math.round(n.total_disk_mb / 1024)} GB · {tr(lang, 'บัญชี', 'Accounts')} {n.active_accounts}/{n.max_accounts}
                       </p>
+                      <p className="text-xs text-slate-500">
+                        {tr(lang, 'ข้อมูลรับรอง Agent:', 'Agent credential:')}{' '}
+                        {n.agent_credential_configured
+                          ? tr(lang, 'กำหนดแล้ว', 'configured')
+                          : tr(lang, 'ยังไม่กำหนด', 'not configured')}
+                        {n.agent_credential_rotation_pending
+                          ? ` · ${tr(lang, 'รอเปิดใช้งานหลัง heartbeat แรก', 'rotation pending activation')}`
+                          : ''}
+                      </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2 text-xs">
                       <div className="inline-flex items-center gap-1 border border-slate-300 dark:border-slate-700 rounded-lg p-1 bg-slate-50 dark:bg-[#090B10]">
@@ -1295,6 +1304,56 @@ export function AdminPortal({
                           );
                         })}
                       </div>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            const result = await apiRequest<{ oneTimeAgentToken: string }>(
+                              `/admin/nodes/${n.id}/agent-credential/rotate`,
+                              { method: 'POST' },
+                            );
+                            setIssuedAgentToken(result.oneTimeAgentToken);
+                            onNotify(
+                              'success',
+                              tr(lang, 'สร้าง Credential ใหม่แล้ว', 'New credential staged'),
+                              tr(
+                                lang,
+                                'ติดตั้งรหัสใหม่บน Agent; Credential เดิมยังใช้ได้จนกว่า heartbeat ใหม่จะเปิดใช้งานรหัสนี้',
+                                'Install the new token on the agent. The existing token stays active until the new credential sends its first heartbeat.',
+                              ),
+                            );
+                            loadTab('nodes');
+                          } catch (err) {
+                            onNotify('error', tr(lang, 'หมุนเวียน Credential ไม่สำเร็จ', 'Credential rotation failed'), err instanceof Error ? err.message : 'Error');
+                          }
+                        }}
+                        className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700"
+                      >
+                        {tr(lang, 'หมุนเวียน Agent Key', 'Rotate Agent Key')}
+                      </button>
+                      {(n.agent_credential_configured || n.agent_credential_rotation_pending) && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setConfirmDialog({
+                              title: tr(lang, 'เพิกถอน Credential ของ Agent', 'Revoke Agent Credential'),
+                              message: tr(
+                                lang,
+                                `โหนด ${n.node_code} จะส่ง heartbeat ไม่ได้จนกว่าจะลงทะเบียน Credential ใหม่`,
+                                `${n.node_code} will stop authenticating until a new credential is installed.`,
+                              ),
+                              onConfirm: async () => {
+                                await apiRequest(`/admin/nodes/${n.id}/agent-credential`, { method: 'DELETE' });
+                                onNotify('success', tr(lang, 'เพิกถอน Credential แล้ว', 'Credential revoked'));
+                                loadTab('nodes');
+                              },
+                            })
+                          }
+                          className="px-3 py-1.5 rounded-lg border border-red-300 text-red-600 dark:border-red-900"
+                        >
+                          {tr(lang, 'เพิกถอน Key', 'Revoke Key')}
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={async () => {

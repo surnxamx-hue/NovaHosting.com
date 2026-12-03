@@ -234,13 +234,15 @@ export function AuthView({
               {mode === 'login' && t(lang, 'เข้าสู่ระบบ NOVA Portal', 'Sign in to NOVA Portal')}
               {mode === 'register' && t(lang, 'สร้างบัญชีโฮสติ้งใหม่', 'Create Hosting Account')}
               {mode === 'admin' &&
-                (adminClaimed && !envPasscodeConfigured
+                (adminClaimed
                   ? t(lang, 'เข้าสู่ระบบผู้ดูแล (Admin)', 'Admin Sign In')
-                  : t(lang, 'ตั้งค่า Super Admin ครั้งแรก', 'First-Run Super Admin Setup'))}
+                  : envPasscodeConfigured
+                    ? t(lang, 'ตั้งค่า Super Admin ครั้งแรก', 'First-Run Super Admin Setup')
+                    : t(lang, 'ปิดการตั้งค่า Super Admin', 'Super Admin Setup Disabled'))}
               {mode === 'forgot' && t(lang, 'รีเซ็ตรหัสผ่าน', 'Reset Password')}
             </h1>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              {mode === 'admin' && !adminClaimed
+              {mode === 'admin' && !adminClaimed && envPasscodeConfigured
                 ? t(
                     lang,
                     'ยืนยันสิทธิ์บัญชี Super Admin เริ่มต้นสำหรับระบบ Control Plane นี้',
@@ -429,7 +431,7 @@ export function AuthView({
 
             {mode === 'admin' && (
               <>
-                {adminClaimed && !envPasscodeConfigured ? (
+                {adminClaimed ? (
                   <form onSubmit={handleLogin} className="mt-5 space-y-4">
                     <div className="p-3 rounded-lg bg-slate-100 dark:bg-[#090B10] border border-slate-200 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-400">
                       {t(
@@ -470,22 +472,16 @@ export function AuthView({
                       {t(lang, 'เข้าสู่ระบบคอนโซลผู้ดูแล', 'Sign In to Admin Console')}
                     </button>
                   </form>
-                ) : (
+                ) : envPasscodeConfigured ? (
                   <form onSubmit={handleAdminClaim} className="mt-5 space-y-4">
                     <div className="p-3 rounded-lg bg-blue-500/10 border border-blue-500/30 text-xs text-blue-700 dark:text-blue-300 flex items-start gap-2">
                       <Shield className="w-4 h-4 shrink-0 mt-0.5" />
                       <span>
-                        {envPasscodeConfigured
-                          ? t(
-                              lang,
-                              'กรอกรหัส ADMIN_PASSCODE ที่ตั้งค่าไว้เพื่อเปิดใช้งานหรือเข้าสู่ระบบ Super Admin',
-                              'Enter your configured ADMIN_PASSCODE to provision or access Super Admin.'
-                            )
-                          : t(
-                              lang,
-                              'การตั้งค่าครั้งแรก: กำหนดข้อมูล Super Admin ด้านล่าง ระบบจะล็อกการตั้งค่าอัตโนมัติเมื่อเสร็จสิ้น',
-                              'First-run bootstrap: choose your Super Admin credentials below. This claim locks automatically once completed.'
-                            )}
+                        {t(
+                          lang,
+                          'กรอกรหัส ADMIN_PASSCODE ที่ตั้งค่าไว้เพื่อเปิดใช้งาน Super Admin ครั้งแรก',
+                          'Enter the configured ADMIN_PASSCODE to bootstrap the first Super Admin.'
+                        )}
                       </span>
                     </div>
                     <div>
@@ -527,20 +523,18 @@ export function AuthView({
                         className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090B10] text-sm"
                       />
                     </div>
-                    {envPasscodeConfigured && (
-                      <div>
-                        <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
-                          {t(lang, 'รหัส ADMIN_PASSCODE บนเซิร์ฟเวอร์', 'Server ADMIN_PASSCODE')}
-                        </label>
-                        <input
-                          type="password"
-                          required
-                          value={passcode}
-                          onChange={(e) => setPasscode(e.target.value)}
-                          className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090B10] text-sm font-mono"
-                        />
-                      </div>
-                    )}
+                    <div>
+                      <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                        {t(lang, 'รหัส ADMIN_PASSCODE บนเซิร์ฟเวอร์', 'Server ADMIN_PASSCODE')}
+                      </label>
+                      <input
+                        type="password"
+                        required
+                        value={passcode}
+                        onChange={(e) => setPasscode(e.target.value)}
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090B10] text-sm font-mono"
+                      />
+                    </div>
                     <button
                       type="submit"
                       disabled={loading}
@@ -551,6 +545,17 @@ export function AuthView({
                         : t(lang, 'ยืนยันและเปิดคอนโซลผู้ดูแล', 'Claim & Open Admin Console')}
                     </button>
                   </form>
+                ) : (
+                  <div
+                    role="alert"
+                    className="mt-5 p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 text-xs text-amber-800 dark:text-amber-300"
+                  >
+                    {t(
+                      lang,
+                      'ปิดการตั้งค่าเริ่มต้น: ผู้ดูแลระบบต้องกำหนด ADMIN_PASSCODE ใน secret configuration ก่อน',
+                      'First-run setup is disabled. Configure ADMIN_PASSCODE in the server secret settings before continuing.'
+                    )}
+                  </div>
                 )}
               </>
             )}

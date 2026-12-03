@@ -6,6 +6,7 @@ import pg from 'pg';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { getPostgresConnectionConfig } from './postgres-tls';
 
 const { Pool } = pg;
 
@@ -24,11 +25,9 @@ export function getPool(): pg.Pool {
     throw new Error('DATABASE_URL is not configured.');
   }
   if (!pool) {
+    const postgresConfig = getPostgresConnectionConfig(connectionString);
     pool = new Pool({
-      connectionString,
-      ssl: connectionString.includes('sslmode=require') || connectionString.includes('prisma.io')
-        ? { rejectUnauthorized: false }
-        : undefined,
+      ...postgresConfig,
       max: 10,
       idleTimeoutMillis: 30_000,
       connectionTimeoutMillis: 15_000,

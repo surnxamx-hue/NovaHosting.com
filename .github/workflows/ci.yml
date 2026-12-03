@@ -28,12 +28,17 @@ jobs:
 
       - name: Typecheck
         run: npm run lint
-        continue-on-error: true
+
+      - name: Test
+        run: npm test
 
       - name: Build
         run: npm run build
         env:
           NODE_ENV: production
+
+      - name: Worker bundle dry run
+        run: npx wrangler deploy --dry-run
 
   php-syntax:
     name: PHP Syntax (nova-hosting)
@@ -59,6 +64,8 @@ jobs:
             count=$((count+1))
           done < <(find nova-hosting -name '*.php' -type f)
           echo "Checked $count PHP files"
+      - name: PHP platform tests
+        run: php -d zend.assertions=1 -d assert.exception=1 nova-hosting/tests/NovaPlatformTest.php
 
   shared-host-deploy-package:
     name: Shared Host Deploy Package
@@ -80,11 +87,14 @@ jobs:
       - uses: actions/checkout@v4
       - name: Block committed secrets
         run: |
-          if git grep -nE 'sk_[A-Za-z0-9]{20,}|postgres://[^:]+:[^@]+@' -- ':!.github' ':!*.md' ':!deploy/.env.prod.example' ':!.env.example' || true; then
-            # Fail only on high-confidence private key patterns in non-example files
-            if git grep -nE 'NOVA_SESSION_SECRET=.+[a-f0-9]{32}' -- ':!.env.example' ':!deploy/*' | grep -v 'change_me\|example\|placeholder'; then
-              echo "Possible committed secret found"
-              exit 1
+          if git grep -nE 'sk_[A-Za-z0-9]{20,}|postgres://[^:]+:[^@]+@|NOVA_SESSION_SECRET=.+[a-f0-9]{32}' \
+            -- ':!.github' ':!*.md' ':!*.example' ':!deploy/.env.prod.example' ':!deploy/*'; then
+            echo "Possible committed secret found"
+            exit 1
+          else
+            status=$?
+            if [ "$status" -ne 1 ]; then
+              exit "$status"
             fi
           fi
           echo "OK — no obvious secrets in tracked examples"

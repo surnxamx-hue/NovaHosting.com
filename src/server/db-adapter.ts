@@ -7,6 +7,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { getD1Database } from './d1-runtime';
+import { getPostgresConnectionConfig } from './postgres-tls';
 
 const connectionString =
   process.env.DATABASE_URL?.trim() ||
@@ -39,13 +40,9 @@ export function getPgPool() {
   if (!isPostgres) throw new Error('DATABASE_URL not set');
   if (!pgPool) {
     const pg = loadPg();
+    const postgresConfig = getPostgresConnectionConfig(connectionString);
     pgPool = new pg.Pool({
-      connectionString,
-      ssl:
-        connectionString.includes('sslmode=require') ||
-        connectionString.includes('prisma.io')
-          ? { rejectUnauthorized: false }
-          : undefined,
+      ...postgresConfig,
       max: 12,
       idleTimeoutMillis: 30_000,
       connectionTimeoutMillis: 15_000,

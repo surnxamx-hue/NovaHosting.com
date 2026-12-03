@@ -114,10 +114,12 @@ CREATE TABLE IF NOT EXISTS server_nodes (
   agent_endpoint VARCHAR(255) NOT NULL DEFAULT '',
   node_agent_url VARCHAR(255),
   agent_token_hash CHAR(64),
+  pending_agent_token_hash CHAR(64),
   last_heartbeat_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+ALTER TABLE server_nodes ADD COLUMN IF NOT EXISTS pending_agent_token_hash CHAR(64);
 
 CREATE TABLE IF NOT EXISTS node_heartbeats (
   id BIGSERIAL PRIMARY KEY,

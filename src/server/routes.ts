@@ -39,6 +39,7 @@ import {
   validateExternalWebhookOrNodeUrl,
   validateDomainName,
   validateDnsRecordInput,
+  verifyLegacyNodeAgentSignature,
   verifyNodeAgentSignature,
   verifyBillingWebhookSignature,
   checkQuotaEligibility,
@@ -194,6 +195,14 @@ function requireRole(...allowed: string[]) {
 
 function isAdminUser(user: AuthUser): boolean {
   return user.roles.includes('admin') || user.roles.includes('super_admin');
+}
+
+function matchesNodeCredential(token: string, storedHash: string | null): boolean {
+  const normalizedHash = storedHash?.trim() || '';
+  if (!token || !/^[a-f0-9]{64}$/i.test(normalizedHash)) return false;
+  const providedHash = crypto.createHash('sha256').update(token).digest();
+  const expectedHash = Buffer.from(normalizedHash, 'hex');
+  return providedHash.length === expectedHash.length && crypto.timingSafeEqual(providedHash, expectedHash);
 }
 
 async function getOwnedAccount(accountId: number, user: AuthUser) {
@@ -794,12 +803,15 @@ export function createApiRouter(): express.Router {
         SELECT u.id FROM users u
         JOIN user_roles ur ON ur.user_id = u.id
         JOIN roles r ON r.id = ur.role_id
-        WHERE r.name IN ('admin', 'super_admin') AND u.deleted_at IS NULL
+        WHERE r.name = 'super_admin' AND u.deleted_at IS NULL
         LIMIT 1
       `)
       .get();
+    const bootstrapClaim = await db
+      .prepare("SELECT setting_value FROM system_settings WHERE setting_key = 'super_admin_bootstrap_claimed'")
+      .get();
     res.json({
-      adminClaimed: Boolean(adminRow),
+      adminClaimed: Boolean(adminRow || bootstrapClaim),
       envPasscodeConfigured: Boolean(getRuntimeVariable('ADMIN_PASSCODE')?.trim()),
     });
   });
@@ -814,26 +826,14 @@ export function createApiRouter(): express.Router {
     const ip = getClientIp(req);
     const envPasscode = getRuntimeVariable('ADMIN_PASSCODE')?.trim();
 
-    const existingAdmin = await db
-      .prepare(`
-        SELECT u.id FROM users u
-        JOIN user_roles ur ON ur.user_id = u.id
-        JOIN roles r ON r.id = ur.role_id
-        WHERE r.name = 'super_admin' AND u.deleted_at IS NULL
-        LIMIT 1
-      `)
-      .get();
-
-    if (envPasscode) {
-      // If ADMIN_PASSCODE env is configured, verify passcode using timingSafeEqual
-      const providedBuf = Buffer.from(passcode || '', 'utf8');
-      const expectedBuf = Buffer.from(envPasscode, 'utf8');
-      if (providedBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(providedBuf, expectedBuf)) {
-        res.status(403).json({ error: 'Invalid ADMIN_PASSCODE.' });
-        return;
-      }
-    } else if (existingAdmin) {
-      res.status(403).json({ error: 'Super Admin account has already been claimed. Sign in with your credentials.' });
+    if (!envPasscode) {
+      res.status(503).json({ error: 'Super Admin bootstrap is disabled until ADMIN_PASSCODE is configured.' });
+      return;
+    }
+    const providedBuf = Buffer.from(passcode || '', 'utf8');
+    const expectedBuf = Buffer.from(envPasscode, 'utf8');
+    if (providedBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(providedBuf, expectedBuf)) {
+      res.status(403).json({ error: 'Invalid ADMIN_PASSCODE.' });
       return;
     }
 
@@ -843,27 +843,80 @@ export function createApiRouter(): express.Router {
     }
 
     const cleanEmail = email.trim().toLowerCase();
+    const cleanName = fullName.trim();
     const passwordHash = hashPassword(password);
-    let userId: number;
+    const claimId = crypto.randomUUID();
+    const bootstrapGateSql = `
+      INSERT INTO system_settings (setting_key, setting_value, updated_at)
+      SELECT ?, ?, datetime('now')
+      WHERE NOT EXISTS (
+        SELECT 1 FROM user_roles ur
+        JOIN roles r ON r.id = ur.role_id
+        JOIN users u ON u.id = ur.user_id
+        WHERE r.name = 'super_admin' AND u.deleted_at IS NULL
+      )
+      AND NOT EXISTS (SELECT 1 FROM users WHERE lower(email) = ?)
+      AND EXISTS (SELECT 1 FROM roles WHERE name = 'super_admin')
+      ON CONFLICT (setting_key) DO NOTHING
+    `;
+    let userId = 0;
 
-    const existingUser = await db.prepare('SELECT id FROM users WHERE email = ?').get(cleanEmail) as { id: number } | undefined;
-    if (existingUser) {
-      userId = existingUser.id;
-      await db.prepare('UPDATE users SET password_hash = ?, full_name = ? WHERE id = ?').run(
-        passwordHash,
-        fullName.trim(),
-        userId
-      );
+    if (isD1) {
+      const results = await db.batch([
+        {
+          sql: bootstrapGateSql,
+          params: ['super_admin_bootstrap_claimed', claimId, cleanEmail],
+        },
+        {
+          sql: `INSERT INTO users (email, password_hash, full_name, status)
+                SELECT ?, ?, ?, 'active' WHERE changes() = 1`,
+          params: [cleanEmail, passwordHash, cleanName],
+        },
+        {
+          sql: `INSERT INTO user_profiles (user_id)
+                SELECT id FROM users WHERE email = ? AND changes() = 1`,
+          params: [cleanEmail],
+        },
+        {
+          sql: `INSERT INTO user_roles (user_id, role_id)
+                SELECT u.id, r.id FROM users u
+                JOIN roles r ON r.name = 'super_admin'
+                WHERE u.email = ? AND changes() = 1`,
+          params: [cleanEmail],
+        },
+      ]);
+      if (
+        results[0]?.meta.changes === 1 &&
+        results[1]?.meta.changes === 1 &&
+        results[3]?.meta.changes === 1
+      ) {
+        const created = await db.prepare('SELECT id FROM users WHERE email = ?').get(cleanEmail) as { id: number } | undefined;
+        userId = Number(created?.id || 0);
+      }
     } else {
-      const ins = await db
-        .prepare('INSERT INTO users (email, password_hash, full_name, status) VALUES (?, ?, ?, ?)')
-        .run(cleanEmail, passwordHash, fullName.trim(), 'active');
-      userId = Number(ins.lastInsertRowid);
-      await db.prepare('INSERT INTO user_profiles (user_id) VALUES (?)').run(userId);
+      await runAtomic([], async () => {
+        const claim = await db.prepare(bootstrapGateSql).run(
+          'super_admin_bootstrap_claimed',
+          claimId,
+          cleanEmail
+        );
+        if (!claim.changes) return;
+
+        const created = await db.prepare(
+          'INSERT INTO users (email, password_hash, full_name, status) VALUES (?, ?, ?, ?)'
+        ).run(cleanEmail, passwordHash, cleanName, 'active');
+        userId = Number(created.lastInsertRowid);
+        await db.prepare('INSERT INTO user_profiles (user_id) VALUES (?)').run(userId);
+
+        const superRole = await db.prepare("SELECT id FROM roles WHERE name = 'super_admin'").get() as { id: number };
+        await db.prepare('INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)').run(userId, superRole.id);
+      });
     }
 
-    const superRole = await db.prepare("SELECT id FROM roles WHERE name = 'super_admin'").get() as { id: number };
-    await db.prepare('INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)').run(userId, superRole.id);
+    if (!userId) {
+      res.status(409).json({ error: 'Super Admin bootstrap is already claimed or the account cannot be used.' });
+      return;
+    }
 
     const token = await createSessionForUser(userId, ip, req.headers['user-agent'] || 'Browser', true);
     await logActivity(userId, cleanEmail, 'auth.super_admin_claimed', 'user', String(userId), ip, 'Super Admin role provisioned');
@@ -873,7 +926,7 @@ export function createApiRouter(): express.Router {
       user: {
         id: userId,
         email: cleanEmail,
-        full_name: fullName.trim(),
+        full_name: cleanName,
         roles: await getUserRoles(userId),
       },
     });
@@ -3856,7 +3909,7 @@ export function createApiRouter(): express.Router {
     const rawBody = JSON.stringify(req.body || {});
 
     const { nodeCode, cpuPct, usedRamMb, usedDiskMb, bandwidthMbps, uptimeSeconds, services } = req.body as {
-      nodeCode: string;
+      nodeCode?: string;
       cpuPct: number;
       usedRamMb: number;
       usedDiskMb: number;
@@ -3864,45 +3917,87 @@ export function createApiRouter(): express.Router {
       uptimeSeconds?: number;
       services?: { apache?: string; nginx?: string; mysql?: string; phpFpm?: string };
     };
+    if (!nodeCode) {
+      res.status(400).json({ error: 'Node code is required.' });
+      return;
+    }
+    if (nonceHeader.length > 200) {
+      res.status(400).json({ error: 'Invalid Node Agent nonce.' });
+      return;
+    }
 
     const node = await db
-      .prepare('SELECT id, total_ram_mb, total_disk_mb, agent_token_hash, maintenance_mode FROM server_nodes WHERE node_code = ?')
+      .prepare('SELECT id, total_ram_mb, total_disk_mb, agent_token_hash, pending_agent_token_hash, maintenance_mode FROM server_nodes WHERE node_code = ?')
       .get(nodeCode) as
-      | { id: number; total_ram_mb: number; total_disk_mb: number; agent_token_hash: string | null; maintenance_mode: number }
+      | {
+          id: number;
+          total_ram_mb: number;
+          total_disk_mb: number;
+          agent_token_hash: string | null;
+          pending_agent_token_hash: string | null;
+          maintenance_mode: number;
+        }
       | undefined;
     if (!node) {
       res.status(404).json({ error: 'Unregistered node.' });
       return;
     }
 
-    // Check per-node agent token when configured on the node, or global shared HMAC secret
-    const hmacValid = verifyNodeAgentSignature(sharedSecret, timestamp, rawBody, signature);
-    let tokenValid = false;
-    if (node.agent_token_hash && nodeToken) {
-      const providedHash = crypto.createHash('sha256').update(nodeToken).digest('hex');
-      tokenValid =
-        providedHash.length === node.agent_token_hash.length &&
-        crypto.timingSafeEqual(Buffer.from(providedHash, 'utf8'), Buffer.from(node.agent_token_hash, 'utf8'));
-    }
+    const activeCredentialValid = matchesNodeCredential(nodeToken, node.agent_token_hash);
+    const pendingCredentialValid = matchesNodeCredential(nodeToken, node.pending_agent_token_hash);
+    const nodeCredentialValid = activeCredentialValid || pendingCredentialValid;
+    const nonceBoundSignatureValid = nodeCredentialValid &&
+      verifyNodeAgentSignature(nodeToken, timestamp, nonceHeader, rawBody, signature);
+    const sharedSecretSignatureValid = nodeCredentialValid &&
+      verifyNodeAgentSignature(sharedSecret, timestamp, nonceHeader, rawBody, signature);
+    const legacySignatureValid = nodeCredentialValid &&
+      (verifyLegacyNodeAgentSignature(nodeToken, timestamp, rawBody, signature) ||
+        verifyLegacyNodeAgentSignature(sharedSecret, timestamp, rawBody, signature));
 
-    if (!hmacValid && !tokenValid) {
+    if (!nodeCredentialValid ||
+        (!nonceBoundSignatureValid && !sharedSecretSignatureValid && !legacySignatureValid)) {
       res.status(401).json({ error: 'Invalid or replayed Node Agent signature/token.' });
       return;
     }
 
-    // Anti-replay nonce check (prevents replaying the exact signed heartbeat payload)
-    await db.prepare("DELETE FROM agent_nonces WHERE expires_at < datetime('now')").run();
-    const replayKey = nonceHeader || crypto.createHash('sha256').update(`${nodeCode}.${timestamp}.${signature}`).digest('hex');
-    const seen = await db.prepare('SELECT nonce FROM agent_nonces WHERE nonce = ?').get(replayKey);
-    if (seen) {
-      res.status(401).json({ error: 'Replayed Node Agent heartbeat rejected.' });
+    if (!nodeCode || !Number.isFinite(cpuPct) || cpuPct < 0 || cpuPct > 100 ||
+        !Number.isFinite(usedRamMb) || usedRamMb < 0 || usedRamMb > node.total_ram_mb ||
+        !Number.isFinite(usedDiskMb) || usedDiskMb < 0 || usedDiskMb > node.total_disk_mb ||
+        !Number.isFinite(bandwidthMbps ?? 0) || (bandwidthMbps ?? 0) < 0 ||
+        !Number.isFinite(uptimeSeconds ?? 0) || (uptimeSeconds ?? 0) < 0) {
+      res.status(400).json({ error: 'Invalid Node Agent heartbeat metrics or nonce.' });
       return;
     }
-    await db.prepare('INSERT INTO agent_nonces (nonce, node_code, expires_at) VALUES (?, ?, ?)').run(
+
+    await db.prepare("DELETE FROM agent_nonces WHERE expires_at < datetime('now')").run();
+    const replayKey = legacySignatureValid && !nonceBoundSignatureValid && !sharedSecretSignatureValid
+      ? `legacy:${crypto.createHash('sha256').update(`${nodeCode}.${timestamp}.${signature}`).digest('hex')}`
+      : nonceHeader;
+    const nonceInsert = await db.prepare(`
+      INSERT INTO agent_nonces (nonce, node_code, expires_at)
+      VALUES (?, ?, ?)
+      ON CONFLICT (nonce) DO NOTHING
+    `).run(
       replayKey,
       nodeCode,
       new Date(Date.now() + 600_000).toISOString()
     );
+    if (!nonceInsert.changes) {
+      res.status(401).json({ error: 'Replayed Node Agent heartbeat rejected.' });
+      return;
+    }
+
+    if (pendingCredentialValid) {
+      const activated = await db.prepare(`
+        UPDATE server_nodes
+        SET agent_token_hash = pending_agent_token_hash, pending_agent_token_hash = NULL
+        WHERE id = ? AND pending_agent_token_hash = ?
+      `).run(node.id, node.pending_agent_token_hash);
+      if (!activated.changes) {
+        res.status(401).json({ error: 'Node Agent credential was rotated before activation.' });
+        return;
+      }
+    }
 
     const ramPct = Number(((Number(usedRamMb) / Math.max(1, node.total_ram_mb)) * 100).toFixed(1));
     const diskPct = Number(((Number(usedDiskMb) / Math.max(1, node.total_disk_mb)) * 100).toFixed(1));
@@ -4338,6 +4433,10 @@ export function createApiRouter(): express.Router {
     await evaluateStaleNodes();
     const nodes = await db.prepare('SELECT * FROM server_nodes ORDER BY id ASC').all() as Array<Record<string, unknown>>;
     for (const n of nodes) {
+      n.agent_credential_configured = Boolean(n.agent_token_hash);
+      n.agent_credential_rotation_pending = Boolean(n.pending_agent_token_hash);
+      delete n.agent_token_hash;
+      delete n.pending_agent_token_hash;
       n.latestHeartbeat = await db
         .prepare('SELECT * FROM node_heartbeats WHERE node_id = ? ORDER BY id DESC LIMIT 1')
         .get(Number(n.id));
@@ -4494,6 +4593,50 @@ export function createApiRouter(): express.Router {
     } catch {
       res.status(409).json({ error: 'Node code already exists.' });
     }
+  });
+
+  router.post('/admin/nodes/:id/agent-credential/rotate', requireAuth, requireRole('admin', 'super_admin'), async (req: AuthedRequest, res) => {
+    const nodeId = Number(req.params.id);
+    const node = await db.prepare('SELECT node_code FROM server_nodes WHERE id = ?').get(nodeId) as { node_code: string } | undefined;
+    if (!node) {
+      res.status(404).json({ error: 'Node not found.' });
+      return;
+    }
+
+    const oneTimeAgentToken = `nv_node_${crypto.randomBytes(32).toString('hex')}`;
+    const tokenHash = crypto.createHash('sha256').update(oneTimeAgentToken).digest('hex');
+    await db.prepare('UPDATE server_nodes SET pending_agent_token_hash = ? WHERE id = ?').run(tokenHash, nodeId);
+    await logActivity(
+      req.user!.id,
+      req.user!.email,
+      'node.agent_credential_rotation_started',
+      'server_node',
+      node.node_code,
+      getClientIp(req),
+      'Staged a new per-node agent credential; activation occurs on its first valid heartbeat.'
+    );
+    res.json({ ok: true, oneTimeAgentToken });
+  });
+
+  router.delete('/admin/nodes/:id/agent-credential', requireAuth, requireRole('admin', 'super_admin'), async (req: AuthedRequest, res) => {
+    const nodeId = Number(req.params.id);
+    const node = await db.prepare('SELECT node_code FROM server_nodes WHERE id = ?').get(nodeId) as { node_code: string } | undefined;
+    if (!node) {
+      res.status(404).json({ error: 'Node not found.' });
+      return;
+    }
+
+    await db.prepare('UPDATE server_nodes SET agent_token_hash = NULL, pending_agent_token_hash = NULL WHERE id = ?').run(nodeId);
+    await logActivity(
+      req.user!.id,
+      req.user!.email,
+      'node.agent_credential_revoked',
+      'server_node',
+      node.node_code,
+      getClientIp(req),
+      'Revoked active and pending per-node agent credentials.'
+    );
+    res.json({ ok: true });
   });
 
   router.patch('/admin/nodes/:id', requireAuth, requireRole('admin', 'super_admin'), async (req: AuthedRequest, res) => {

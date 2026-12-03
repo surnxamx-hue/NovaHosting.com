@@ -243,6 +243,7 @@ export function initSchemaAndSeed(): void {
       weight INTEGER NOT NULL DEFAULT 100,
       is_local_host INTEGER NOT NULL DEFAULT 0,
       agent_token_hash TEXT,
+      pending_agent_token_hash TEXT,
       last_heartbeat_at TEXT NOT NULL DEFAULT (datetime('now')),
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
@@ -611,6 +612,7 @@ export function initSchemaAndSeed(): void {
   ensureColumn('provisioning_jobs', 'error_message', 'error_message TEXT');
   ensureColumn('provisioning_jobs', 'retry_count', 'retry_count INTEGER NOT NULL DEFAULT 0');
   ensureColumn('server_nodes', 'node_agent_url', 'node_agent_url TEXT');
+  ensureColumn('server_nodes', 'pending_agent_token_hash', 'pending_agent_token_hash TEXT');
 
   const rolesCount = (db.prepare('SELECT COUNT(*) as c FROM roles').get() as { c: number }).c;
   if (rolesCount === 0) {
@@ -663,6 +665,8 @@ export function initSchemaAndSeed(): void {
     const totalMemMb = Math.max(2048, Math.round(os.totalmem() / 1024 / 1024));
     const freeMemMb = Math.round(os.freemem() / 1024 / 1024);
     const usedMemMb = Math.max(256, totalMemMb - freeMemMb);
+    const cpuCount = Math.max(1, os.cpus().length);
+    const cpuPct = Number(Math.min(100, (os.loadavg()[0] / cpuCount) * 100).toFixed(1));
 
     const insertNode = db.prepare(`
       INSERT INTO server_nodes (
@@ -691,7 +695,7 @@ export function initSchemaAndSeed(): void {
       128,
       1000,
       1,
-      Number((os.loadavg()[0] * 10).toFixed(1)),
+      cpuPct,
       12.4,
       Math.round(os.uptime()),
       120,

@@ -83,6 +83,11 @@ export async function initPostgresSchemaAndSeed(): Promise<void> {
 
   await runSqlFile(schemaPath);
 
+  const migrationPath = path.resolve(process.cwd(), 'database/postgres/migrations/0003_postgres_agent_nonces.sql');
+  if (fs.existsSync(migrationPath)) {
+    await runSqlFile(migrationPath);
+  }
+
   // ---- Seed (idempotent) ----
   const rolesCount = await queryOne<{ c: string }>('SELECT COUNT(*)::text AS c FROM roles');
   if (Number(rolesCount?.c || 0) === 0) {

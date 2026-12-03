@@ -329,6 +329,10 @@ export async function initPostgresSchemaAndSeed(): Promise<void> {
     }
     const sql = fs.readFileSync(schemaPath, 'utf8');
     await getPgPool().query(sql);
+    const migrationPath = path.resolve(process.cwd(), 'database/postgres/migrations/0003_postgres_agent_nonces.sql');
+    if (fs.existsSync(migrationPath)) {
+      await getPgPool().query(fs.readFileSync(migrationPath, 'utf8'));
+    }
   }
 
   const rolesCount = await queryOne<{ c: string }>(

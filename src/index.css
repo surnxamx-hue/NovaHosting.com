@@ -7,50 +7,56 @@
     --font-sans: "DM Sans", "IBM Plex Sans Thai", system-ui, sans-serif;
     --font-mono: "JetBrains Mono", ui-monospace, monospace;
   }
-  body { font-family: var(--font-sans); background: #F5F7FD; }
+  body { font-family: var(--font-sans); background: #070B14; }
   h1,h2,h3,h4,.font-display { font-family: var(--font-display); letter-spacing: -.02em; }
 }
 
-/* ===== NOVA Full Redesign 2026 — Modern Premium Light ===== */
-.nova-console { color-scheme: light; background-color:#F5F7FD;
-  background-image: radial-gradient(800px 400px at 85% -10%, #DCE6FF 0%, transparent 60%), radial-gradient(700px 380px at 5% 0%, #E9E0FF 0%, transparent 55%);
+/* ===== NOVA Dark Developer Theme — Blue ===== */
+.nova-console { color-scheme: dark; background-color:#070B14;
+  background-image: radial-gradient(900px 480px at 85% -10%, rgba(37,99,235,.18) 0%, transparent 62%), radial-gradient(780px 420px at 5% 5%, rgba(30,64,175,.12) 0%, transparent 58%);
   background-attachment: fixed; color:#0E1B33; }
+body, .dark .nova-console { color:#E5EDF9; }
+
+.nova-console:not(.nova-auth) {
+  background-color:#070B14 !important;
+}
 
 /* headers: white blur */
 .nova-home > header, .nova-customer > div > header, .nova-admin > div > header {
-  background: rgba(255,255,255,.88) !important; border-color:#E5EBF5 !important;
-  backdrop-filter: blur(14px); box-shadow: 0 4px 20px rgba(15,30,80,.06); }
+  background: rgba(7,11,20,.88) !important; border-color:#172036 !important;
+  backdrop-filter: blur(16px); box-shadow: 0 8px 30px rgba(0,0,0,.28); }
 
 /* hero card light */
 .nova-home main section:first-child > div {
-  background: linear-gradient(180deg,#fff 0%,#F0F4FF 100%) !important;
-  border:1px solid #E5EBF5 !important; box-shadow:0 24px 60px rgba(59,91,255,.12) !important; }
+  background: linear-gradient(145deg,#0B1222 0%,#101B32 100%) !important;
+  border:1px solid #1C2C4D !important; box-shadow:0 24px 70px rgba(37,99,235,.16) !important; }
 
 /* cards shadow */
 .nova-console [class*="rounded-xl"][class*="border"], .nova-console [class*="rounded-2xl"][class*="border"] {
-  box-shadow: 0 10px 30px rgba(15,30,80,.08) !important; }
+  border-color:#1B2943 !important;
+  box-shadow: 0 12px 34px rgba(0,0,0,.24) !important; }
 
 /* primary buttons gradient */
-.nova-console [class~="bg-blue-600"] { background: linear-gradient(135deg,#3B5BFF,#5B7CFF) !important;
-  box-shadow:0 10px 24px rgba(59,91,255,.35) !important; }
+.nova-console [class~="bg-blue-600"] { background: linear-gradient(135deg,#1D4ED8,#2563EB) !important;
+  box-shadow:0 10px 24px rgba(37,99,235,.28) !important; }
 
 /* inputs */
 .nova-console input:not([type="checkbox"]), .nova-console textarea, .nova-console select {
-  background:#fff !important; border-color:#D9E2F2 !important; color:#0E1B33 !important; border-radius:.7rem; }
-.nova-console input::placeholder, .nova-console textarea::placeholder { color:#8A99B5 !important; }
+  background:#0D1526 !important; border-color:#223657 !important; color:#E5EDF9 !important; border-radius:.7rem; }
+.nova-console input::placeholder, .nova-console textarea::placeholder { color:#7183A3 !important; }
 
 /* customer/admin sidebar -> light premium but keep dark text readable */
 .nova-customer > aside, .nova-admin > aside {
-  background: linear-gradient(180deg,#0E1B33 0%,#16234A 100%) !important;
-  border-color:#22315A !important; }
+  background: linear-gradient(180deg,#09111F 0%,#0D1A30 100%) !important;
+  border-color:#182842 !important; }
 /* keep sidebar links */
 .nova-customer aside nav button, .nova-admin aside nav button { color:#B9C6E2; }
 .nova-customer aside nav button:hover, .nova-admin aside nav button:hover { color:#fff; }
 
 /* auth page light card */
-.nova-auth { background-image: radial-gradient(600px 300px at 20% 10%, #DCE6FF, transparent), radial-gradient(600px 300px at 90% 90%, #E9E0FF, transparent); }
-.nova-auth > div > div:last-child { background:#fff !important; border:1px solid #E5EBF5 !important;
-  box-shadow:0 24px 60px rgba(59,91,255,.14) !important; }
+.nova-auth { background-image: radial-gradient(700px 350px at 15% 10%, rgba(37,99,235,.22), transparent), radial-gradient(700px 380px at 90% 90%, rgba(29,78,216,.16), transparent); }
+.nova-auth > div > div:last-child { background:#0B1222 !important; border:1px solid #1C2C4D !important;
+  box-shadow:0 24px 70px rgba(37,99,235,.16) !important; }
 
 /* dark toggle still works */
-.dark .nova-console { color-scheme:dark; background-color:#080d18; color:#e2e8f0; }
+.dark .nova-console { color-scheme:dark; background-color:#070B14; color:#E5EDF9; }

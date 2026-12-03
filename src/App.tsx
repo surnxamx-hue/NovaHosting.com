@@ -15,7 +15,14 @@ export default function App() {
   const [authMode, setAuthMode] = useState<'login' | 'register' | 'admin'>('login');
   const [user, setUser] = useState<User | null>(null);
   const [storagePool, setStoragePool] = useState<StoragePoolSummary | null>(null);
-  const [isDark, setIsDark] = useState(false); // FULL REDESIGN: light default
+  const [isDark, setIsDark] = useState(() => {
+    try {
+      const saved = window.localStorage.getItem('nova_theme');
+      return saved ? saved === 'dark' : true;
+    } catch {
+      return true;
+    }
+  });
   const [lang, setLang] = useState<Locale>(() => {
     try {
       const saved = window.localStorage.getItem('nova_lang');
@@ -31,6 +38,11 @@ export default function App() {
     const root = document.documentElement;
     if (isDark) root.classList.add('dark');
     else root.classList.remove('dark');
+    try {
+      window.localStorage.setItem('nova_theme', isDark ? 'dark' : 'light');
+    } catch {
+      // ignore storage failure
+    }
   }, [isDark]);
 
   useEffect(() => {

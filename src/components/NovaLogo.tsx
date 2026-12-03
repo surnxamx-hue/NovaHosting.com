@@ -6,7 +6,7 @@ export function NovaLogo({ size = 38, withWordmark = true, dark = false }: { siz
       <span
         style={{
           width: size, height: size, borderRadius: size * 0.32,
-          background: 'linear-gradient(135deg,#3B5BFF 0%,#6D5CFF 55%,#9B4DFF 100%)',
+          background: 'linear-gradient(135deg,#1D4ED8 0%,#2563EB 55%,#38BDF8 100%)',
           display: 'grid', placeItems: 'center', position: 'relative',
           boxShadow: '0 8px 20px rgba(59,91,255,.35), inset 0 1px 0 rgba(255,255,255,.35)',
           flexShrink: 0,

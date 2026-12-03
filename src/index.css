@@ -63,3 +63,37 @@ body, .dark .nova-console { color:#dce3ed; }
   box-shadow:0 16px 40px rgba(0,0,0,.2) !important; }
 
 .dark .nova-console { color-scheme:dark; background-color:#0b1018; color:#dce3ed; }
+
+/* Preserve readable contrast across the dark hero surface. */
+.nova-console.nova-home main section:first-child > div h1 {
+  color:#e8edf4 !important;
+}
+
+.nova-console.nova-home main section:first-child > div p {
+  color:#b6c0cf !important;
+}
+
+.nova-console.nova-home main section:first-child > div div[class*="bg-indigo-50"] {
+  background:rgba(93,117,151,.15) !important;
+  border-color:rgba(129,146,170,.35) !important;
+  color:#c4cfdd !important;
+}
+
+.nova-console.nova-home main section:first-child > div div[class*="bg-indigo-50"] * {
+  color:#c4cfdd !important;
+}
+
+.nova-console.nova-home main section:first-child > div div[class*="bg-indigo-50"] > span:first-child {
+  background:#8192aa !important;
+}
+
+.nova-console.nova-home main section:first-child > div a[href="#domains"] {
+  color:#eef2f7 !important;
+  border-color:#34445a !important;
+  background:rgba(69,109,168,.18) !important;
+  font-weight:600 !important;
+}
+
+.nova-console.nova-home main section:first-child > div a[href="#domains"]:hover {
+  background:rgba(69,109,168,.28) !important;
+}

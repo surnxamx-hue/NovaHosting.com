@@ -413,16 +413,16 @@ export function CustomerPortal({
           setTab(item.id);
           setMobileNavOpen(false);
         }}
-        className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg border-l-[3px] text-xs font-medium transition-colors ${
+        className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg border-l-[3px] text-xs font-medium transition-all ${
           active
-            ? 'border-indigo-400 bg-[#253458] text-white'
-            : 'border-transparent text-slate-400 hover:bg-[#17243a] hover:text-white'
+            ? 'border-cyan-400 bg-cyan-500/10 text-[var(--nova-text)]'
+            : 'border-transparent text-[var(--nova-text-muted)] hover:bg-[var(--nova-accent-soft)] hover:text-[var(--nova-text)]'
         }`}
       >
-        <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-indigo-300' : 'text-slate-500'}`} />
+        <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-cyan-400' : 'text-[var(--nova-text-dim)]'}`} />
         <span className="flex-1 text-left">{lang === 'th' ? item.labelTh : item.labelEn}</span>
         {item.id === 'websites' && websites.length > 0 && (
-          <span className="rounded-md bg-[#34466d] px-1.5 py-0.5 text-[10px] text-indigo-100">
+          <span className="rounded-md bg-cyan-500/15 px-1.5 py-0.5 text-[10px] text-cyan-300 font-semibold tabular-nums">
             {String(websites.length).padStart(2, '0')}
           </span>
         )}
@@ -431,51 +431,51 @@ export function CustomerPortal({
   };
 
   return (
-    <div className="nova-console nova-customer nova-dashboard min-h-screen bg-[#080d18] text-slate-100 flex">
+    <div className="nova-console nova-customer nova-dashboard min-h-screen text-[var(--nova-text)] flex">
       {/* Sidebar */}
       <aside
-        className={`fixed inset-y-0 left-0 z-40 w-[250px] border-r border-[#26344e] bg-[#0d1526] flex flex-col transition-transform duration-150 lg:static lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-40 w-[250px] border-r border-[var(--nova-border)] bg-[var(--nova-bg-elevated)] flex flex-col transition-transform duration-200 ease-out lg:static lg:translate-x-0 ${
           mobileNavOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
-        <div className="h-[76px] px-7 border-b border-[#26344e] flex items-center justify-between">
+        <div className="h-[72px] px-5 border-b border-[var(--nova-border)] flex items-center justify-between">
           <button type="button" onClick={onOpenPublic} className="flex items-center gap-2.5 text-left">
-            <NovaLogo dark />
+            <NovaLogo dark={true} size={34} />
           </button>
           <button
             type="button"
             onClick={() => setMobileNavOpen(false)}
             aria-label="Close navigation menu"
-            className="lg:hidden p-1 text-slate-400"
+            className="lg:hidden p-1.5 rounded-lg text-[var(--nova-text-muted)] hover:bg-[var(--nova-accent-soft)] hover:text-[var(--nova-text)] transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <nav className="flex-1 overflow-y-auto px-4 py-8" aria-label={tr(lang, 'เมนูพอร์ทัลลูกค้า', 'Customer portal navigation')}>
-          <p className="px-3 pb-3 text-[9px] font-semibold uppercase tracking-[0.22em] text-slate-500">
+        <nav className="flex-1 overflow-y-auto px-3 py-6 nova-scrollbar" aria-label={tr(lang, 'เมนูพอร์ทัลลูกค้า', 'Customer portal navigation')}>
+          <p className="px-3 pb-2.5 text-[10px] font-semibold uppercase tracking-[0.18em] text-[var(--nova-text-dim)]">
             {tr(lang, 'พื้นที่ทำงาน', 'Workspace')}
           </p>
-          <div className="space-y-1">
+          <div className="space-y-0.5">
             {NAV_ITEMS.filter((item) => DASHBOARD_NAV_IDS.slice(0, 4).includes(item.id)).map(renderNavItem)}
           </div>
-          <p className="px-3 pb-3 pt-7 text-[9px] font-semibold uppercase tracking-[0.22em] text-slate-500">
+          <p className="px-3 pb-2.5 pt-6 text-[10px] font-semibold uppercase tracking-[0.18em] text-[var(--nova-text-dim)]">
             {tr(lang, 'บัญชี', 'Account')}
           </p>
-          <div className="space-y-1">
+          <div className="space-y-0.5">
             {NAV_ITEMS.filter((item) => item.id === 'billing').map(renderNavItem)}
             <button
               type="button"
               onClick={() => setMoreNavOpen((open) => !open)}
               aria-expanded={moreNavOpen}
-              className="w-full flex items-center gap-3 rounded-lg px-3 py-2.5 text-xs font-medium text-slate-400 transition-colors hover:bg-[#17243a] hover:text-white"
+              className="w-full flex items-center gap-3 rounded-lg px-3 py-2.5 text-xs font-medium text-[var(--nova-text-muted)] transition-colors hover:bg-[var(--nova-accent-soft)] hover:text-[var(--nova-text)]"
             >
-              <Layers className="h-4 w-4 text-slate-500" />
+              <Layers className="h-4 w-4 text-[var(--nova-text-dim)]" />
               <span className="flex-1 text-left">{tr(lang, 'บริการเพิ่มเติม', 'More services')}</span>
-              <ChevronRight className={`h-3.5 w-3.5 transition-transform ${moreNavOpen ? 'rotate-90' : ''}`} />
+              <ChevronRight className={`h-3.5 w-3.5 transition-transform duration-200 ${moreNavOpen ? 'rotate-90' : ''}`} />
             </button>
             {moreNavOpen && (
-              <div className="ml-2 space-y-1 border-l border-[#26344e] pl-2">
+              <div className="ml-2 space-y-0.5 border-l border-[var(--nova-border)] pl-2">
                 {NAV_ITEMS.filter((item) => !DASHBOARD_NAV_IDS.includes(item.id)).map(renderNavItem)}
               </div>
             )}

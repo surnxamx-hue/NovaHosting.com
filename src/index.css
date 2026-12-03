@@ -8,50 +8,155 @@
 
 @layer base {
   :root {
+    /* Typography */
     --font-display: "Plus Jakarta Sans", "IBM Plex Sans Thai", system-ui, sans-serif;
     --font-sans: "DM Sans", "IBM Plex Sans Thai", system-ui, sans-serif;
     --font-mono: "JetBrains Mono", ui-monospace, monospace;
-    --nova-bg: #0b1018;
-    --nova-bg-elevated: #101722;
-    --nova-surface: #111925;
-    --nova-surface-2: #151f2d;
-    --nova-surface-3: #1b2635;
-    --nova-border: #263346;
-    --nova-border-hover: #34445a;
-    --nova-text: #dce3ed;
-    --nova-text-muted: #aab6c6;
-    --nova-text-dim: #8997aa;
-    --nova-accent: #456da8;
-    --nova-accent-hover: #6b819f;
-    --nova-accent-2: #718caf;
-    --nova-accent-soft: rgba(69, 109, 168, 0.15);
-    --nova-primary: #456da8;
+
+    /* Spacing scale (reference) */
+    --space-1: 0.25rem;
+    --space-2: 0.5rem;
+    --space-3: 0.75rem;
+    --space-4: 1rem;
+    --space-5: 1.25rem;
+    --space-6: 1.5rem;
+    --space-8: 2rem;
+    --space-10: 2.5rem;
+    --space-12: 3rem;
+
+    /* Radius */
+    --radius-sm: 0.5rem;
+    --radius-md: 0.75rem;
+    --radius-lg: 1rem;
+    --radius-xl: 1.25rem;
+    --radius-2xl: 1.5rem;
+    --radius-full: 9999px;
+
+    /* Dark mode (default) — Deep Midnight */
+    --nova-bg: #05080f;
+    --nova-bg-elevated: #0a101c;
+    --nova-surface: #0f1624;
+    --nova-surface-2: #141d2e;
+    --nova-surface-3: #1a2438;
+    --nova-border: #1e2a3d;
+    --nova-border-hover: #2a3a52;
+    --nova-border-subtle: rgba(30, 42, 61, 0.6);
+
+    --nova-text: #e8eef7;
+    --nova-text-muted: #8b9bb3;
+    --nova-text-dim: #5c6d85;
+    --nova-text-inverse: #0a101c;
+
+    /* Brand */
+    --nova-accent: #22d3ee;          /* Electric Cyan */
+    --nova-accent-hover: #67e8f9;
+    --nova-accent-2: #a78bfa;        /* Soft Violet */
+    --nova-accent-soft: rgba(34, 211, 238, 0.12);
+    --nova-accent-2-soft: rgba(167, 139, 250, 0.12);
+    --nova-primary: #0ea5e9;         /* Electric Blue */
+    --nova-primary-soft: rgba(14, 165, 233, 0.12);
+
+    /* Semantic */
     --nova-success: #34d399;
+    --nova-success-soft: rgba(52, 211, 153, 0.12);
     --nova-warning: #fbbf24;
+    --nova-warning-soft: rgba(251, 191, 36, 0.12);
     --nova-danger: #f87171;
+    --nova-danger-soft: rgba(248, 113, 113, 0.12);
+    --nova-info: #38bdf8;
+    --nova-info-soft: rgba(56, 189, 248, 0.12);
+
+    /* Shadows */
+    --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.2);
+    --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.2);
+    --shadow-md: 0 4px 16px rgba(0, 0, 0, 0.25);
+    --shadow-lg: 0 8px 32px rgba(0, 0, 0, 0.3);
+    --shadow-xl: 0 16px 48px rgba(0, 0, 0, 0.35);
+    --shadow-glow: 0 0 24px rgba(34, 211, 238, 0.2);
+    --shadow-card: 0 4px 24px rgba(0, 0, 0, 0.22);
+    --shadow-header: 0 1px 0 rgba(255, 255, 255, 0.03), 0 8px 32px rgba(0, 0, 0, 0.25);
+
+    /* Focus ring */
+    --ring-accent: 0 0 0 3px var(--nova-accent-soft);
   }
+
+  /* Light mode */
   html:not(.dark) {
     --nova-bg: #f4f7fc;
     --nova-bg-elevated: #ffffff;
     --nova-surface: #ffffff;
     --nova-surface-2: #f0f4fa;
+    --nova-surface-3: #e8eef7;
     --nova-border: #e2e8f2;
     --nova-border-hover: #cbd5e6;
+    --nova-border-subtle: rgba(226, 232, 242, 0.8);
+
     --nova-text: #0f172a;
     --nova-text-muted: #475569;
     --nova-text-dim: #64748b;
+    --nova-text-inverse: #f8fafc;
+
     --nova-accent: #0891b2;
+    --nova-accent-hover: #0e7490;
     --nova-accent-2: #7c3aed;
     --nova-accent-soft: rgba(8, 145, 178, 0.1);
+    --nova-accent-2-soft: rgba(124, 58, 237, 0.1);
+    --nova-primary: #0284c7;
+    --nova-primary-soft: rgba(2, 132, 199, 0.1);
+
+    --nova-success: #059669;
+    --nova-success-soft: rgba(5, 150, 105, 0.1);
+    --nova-warning: #d97706;
+    --nova-warning-soft: rgba(217, 119, 6, 0.1);
+    --nova-danger: #dc2626;
+    --nova-danger-soft: rgba(220, 38, 38, 0.1);
+    --nova-info: #0284c7;
+    --nova-info-soft: rgba(2, 132, 199, 0.1);
+
+    --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
+    --shadow-sm: 0 2px 8px rgba(15, 23, 42, 0.06);
+    --shadow-md: 0 4px 16px rgba(15, 23, 42, 0.08);
+    --shadow-lg: 0 8px 32px rgba(15, 23, 42, 0.1);
+    --shadow-xl: 0 16px 48px rgba(15, 23, 42, 0.12);
+    --shadow-glow: 0 0 24px rgba(8, 145, 178, 0.15);
+    --shadow-card: 0 4px 24px rgba(15, 23, 42, 0.06);
+    --shadow-header: 0 1px 0 rgba(0, 0, 0, 0.04), 0 8px 24px rgba(0, 0, 0, 0.06);
   }
-  body { font-family: var(--font-sans); background: var(--nova-bg); color: var(--nova-text); }
-  h1,h2,h3,h4,.font-display { font-family: var(--font-display); letter-spacing: -0.025em; }
+
+  body {
+    font-family: var(--font-sans);
+    background: var(--nova-bg);
+    color: var(--nova-text);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+    letter-spacing: -0.025em;
+  }
+
+  /* Selection */
+  ::selection {
+    background: rgba(34, 211, 238, 0.25);
+    color: #fff;
+  }
+
+  html:not(.dark) ::selection {
+    background: rgba(8, 145, 178, 0.2);
+    color: #0f172a;
+  }
 }
 
+/* ============================================================
+   Console Shell
+   ============================================================ */
 .nova-console {
   color-scheme: dark;
   background-color: var(--nova-bg);
-  background-image: linear-gradient(180deg, #0d131d 0%, #0b1018 100%);
+  background-image:
+    radial-gradient(ellipse 80% 50% at 50% -20%, rgba(34, 211, 238, 0.07), transparent),
+    radial-gradient(ellipse 60% 40% at 100% 0%, rgba(167, 139, 250, 0.05), transparent);
   background-attachment: fixed;
   color: var(--nova-text);
   min-height: 100vh;
@@ -60,72 +165,228 @@
 html:not(.dark) .nova-console {
   color-scheme: light;
   background-image:
-    radial-gradient(ellipse 80% 50% at 50% -20%, rgba(8, 145, 178, 0.06), transparent),
-    radial-gradient(ellipse 60% 40% at 100% 0%, rgba(124, 58, 237, 0.04), transparent);
+    radial-gradient(ellipse 80% 50% at 50% -20%, rgba(8, 145, 178, 0.05), transparent),
+    radial-gradient(ellipse 60% 40% at 100% 0%, rgba(124, 58, 237, 0.03), transparent);
 }
 
+/* Sticky glass header */
 .nova-home > header,
 .nova-customer > div > header,
 .nova-admin > div > header {
-  background: rgba(11, 16, 24, 0.94) !important;
+  background: rgba(5, 8, 15, 0.78) !important;
   border-color: var(--nova-border) !important;
-  backdrop-filter: blur(14px);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.16);
+  backdrop-filter: blur(20px) saturate(1.4);
+  -webkit-backdrop-filter: blur(20px) saturate(1.4);
+  box-shadow: var(--shadow-header);
 }
 
 html:not(.dark) .nova-home > header,
 html:not(.dark) .nova-customer > div > header,
 html:not(.dark) .nova-admin > div > header {
-  background: rgba(255, 255, 255, 0.82) !important;
+  background: rgba(255, 255, 255, 0.85) !important;
+  box-shadow: var(--shadow-header);
 }
 
+/* ============================================================
+   Cards & Surfaces
+   ============================================================ */
+.nova-console [class*="rounded-xl"][class*="border"],
+.nova-console [class*="rounded-2xl"][class*="border"],
+.nova-console [class*="rounded-3xl"][class*="border"] {
+  border-color: var(--nova-border) !important;
+  background: var(--nova-surface);
+  box-shadow: var(--shadow-card);
+}
+
+.nova-card {
+  background: var(--nova-surface);
+  border: 1px solid var(--nova-border);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-card);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
+}
+
+.nova-card:hover {
+  border-color: var(--nova-border-hover);
+}
+
+.nova-card-interactive:hover {
+  border-color: color-mix(in srgb, var(--nova-accent) 35%, var(--nova-border));
+  box-shadow: var(--shadow-md), 0 0 0 1px color-mix(in srgb, var(--nova-accent) 15%, transparent);
+}
+
+/* ============================================================
+   Buttons
+   ============================================================ */
 .nova-console .btn-primary,
 .nova-console [class~="bg-blue-600"],
-.nova-console [class~="bg-blue-700"],
-.nova-console [class~="bg-cyan-500"],
-.nova-console [class~="bg-indigo-600"] {
-  background: #456da8 !important;
-  color: #fff !important;
+.nova-console [class~="bg-cyan-500"] {
+  background: linear-gradient(135deg, #22d3ee 0%, #06b6d4 100%) !important;
+  color: #042f2e !important;
   font-weight: 600;
-  box-shadow: 0 3px 10px rgba(24, 43, 70, 0.24);
+  box-shadow: 0 4px 16px rgba(34, 211, 238, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.2);
   border: none;
+  transition: transform 0.15s ease, box-shadow 0.2s ease, background 0.2s ease;
 }
 
 .nova-console .btn-primary:hover,
 .nova-console [class~="bg-blue-600"]:hover,
 .nova-console [class~="bg-cyan-500"]:hover {
-  background: #5879a5 !important;
+  background: linear-gradient(135deg, #67e8f9 0%, #22d3ee 100%) !important;
+  box-shadow: 0 6px 24px rgba(34, 211, 238, 0.35);
 }
 
+.nova-console .btn-primary:active,
+.nova-console [class~="bg-cyan-500"]:active {
+  transform: translateY(1px);
+}
+
+html:not(.dark) .nova-console .btn-primary,
+html:not(.dark) .nova-console [class~="bg-cyan-500"] {
+  background: linear-gradient(135deg, #0891b2 0%, #0e7490 100%) !important;
+  color: #fff !important;
+  box-shadow: 0 4px 14px rgba(8, 145, 178, 0.25);
+}
+
+html:not(.dark) .nova-console .btn-primary:hover,
+html:not(.dark) .nova-console [class~="bg-cyan-500"]:hover {
+  background: linear-gradient(135deg, #0e7490 0%, #155e75 100%) !important;
+}
+
+/* Secondary / Ghost buttons */
+.btn-secondary {
+  background: var(--nova-surface-2);
+  border: 1px solid var(--nova-border);
+  color: var(--nova-text);
+  font-weight: 500;
+  border-radius: var(--radius-md);
+  transition: all 0.15s ease;
+}
+
+.btn-secondary:hover {
+  background: var(--nova-surface-3);
+  border-color: var(--nova-border-hover);
+}
+
+.btn-ghost {
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--nova-text-muted);
+  transition: all 0.15s ease;
+}
+
+.btn-ghost:hover {
+  color: var(--nova-text);
+  background: var(--nova-accent-soft);
+}
+
+/* ============================================================
+   Form Controls
+   ============================================================ */
 .nova-console input:not([type="checkbox"]):not([type="radio"]),
 .nova-console textarea,
 .nova-console select {
   background: var(--nova-surface-2) !important;
   border-color: var(--nova-border) !important;
   color: var(--nova-text) !important;
-  border-radius: 0.75rem;
+  border-radius: var(--radius-md);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .nova-console input:focus,
 .nova-console textarea:focus,
 .nova-console select:focus {
   border-color: var(--nova-accent) !important;
-  box-shadow: 0 0 0 3px var(--nova-accent-soft) !important;
+  box-shadow: var(--ring-accent) !important;
   outline: none;
 }
 
+.nova-console input::placeholder,
+.nova-console textarea::placeholder {
+  color: var(--nova-text-dim) !important;
+}
+
+.nova-console input:disabled,
+.nova-console textarea:disabled,
+.nova-console select:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* ============================================================
+   Sidebars (Customer + Admin)
+   ============================================================ */
 .nova-customer > aside,
 .nova-admin > aside {
   background: var(--nova-bg-elevated) !important;
   border-color: var(--nova-border) !important;
 }
 
+.nova-customer aside nav button,
+.nova-admin aside nav button {
+  color: var(--nova-text-muted);
+  border-radius: var(--radius-md);
+  transition: color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+
+.nova-customer aside nav button:hover,
+.nova-admin aside nav button:hover {
+  color: var(--nova-text);
+  background: var(--nova-accent-soft);
+}
+
+/* Active nav indicator — applied via data attribute or class in components */
+.nova-nav-active {
+  color: var(--nova-accent) !important;
+  background: var(--nova-accent-soft) !important;
+  box-shadow: inset 3px 0 0 var(--nova-accent);
+}
+
+/* ============================================================
+   Auth
+   ============================================================ */
 .nova-auth {
-  background-image: linear-gradient(145deg, #111a27, #0b1018);
+  background-image:
+    radial-gradient(ellipse 70% 50% at 50% -10%, rgba(34, 211, 238, 0.1), transparent),
+    linear-gradient(180deg, #05080f 0%, #0a101c 100%);
+}
+
+html:not(.dark) .nova-auth {
+  background-image:
+    radial-gradient(ellipse 70% 50% at 50% -10%, rgba(8, 145, 178, 0.08), transparent),
+    linear-gradient(180deg, #f4f7fc 0%, #e8eef7 100%);
+}
+
+.nova-auth > div > div:last-child {
+  background: var(--nova-surface) !important;
+  border: 1px solid var(--nova-border) !important;
+  box-shadow: var(--shadow-xl) !important;
+  border-radius: var(--radius-2xl);
+}
+
+/* ============================================================
+   Utility Classes
+   ============================================================ */
+.nova-glass {
+  background: rgba(15, 22, 36, 0.6);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid var(--nova-border);
+}
+
+html:not(.dark) .nova-glass {
+  background: rgba(255, 255, 255, 0.7);
 }
 
 .nova-gradient-text {
-  background: linear-gradient(135deg, #456da8 0%, #718caf 100%);
+  background: linear-gradient(135deg, #22d3ee 0%, #a78bfa 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+html:not(.dark) .nova-gradient-text {
+  background: linear-gradient(135deg, #0891b2 0%, #7c3aed 100%);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
   background-clip: text;
@@ -133,10 +394,246 @@ html:not(.dark) .nova-admin > div > header {
 
 .nova-mesh {
   background-image:
-    linear-gradient(rgba(129, 146, 170, 0.03) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(129, 146, 170, 0.03) 1px, transparent 1px);
+    linear-gradient(rgba(34, 211, 238, 0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(34, 211, 238, 0.03) 1px, transparent 1px);
   background-size: 48px 48px;
 }
 
-html { scroll-behavior: smooth; }
-::selection { background: rgba(69, 109, 168, 0.25); color: #fff; }
+html:not(.dark) .nova-mesh {
+  background-image:
+    linear-gradient(rgba(8, 145, 178, 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(8, 145, 178, 0.04) 1px, transparent 1px);
+}
+
+/* Status badges */
+.nova-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.2rem 0.6rem;
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  border-radius: var(--radius-full);
+  border: 1px solid transparent;
+}
+
+.nova-badge-success {
+  background: var(--nova-success-soft);
+  color: var(--nova-success);
+  border-color: color-mix(in srgb, var(--nova-success) 25%, transparent);
+}
+
+.nova-badge-warning {
+  background: var(--nova-warning-soft);
+  color: var(--nova-warning);
+  border-color: color-mix(in srgb, var(--nova-warning) 25%, transparent);
+}
+
+.nova-badge-danger {
+  background: var(--nova-danger-soft);
+  color: var(--nova-danger);
+  border-color: color-mix(in srgb, var(--nova-danger) 25%, transparent);
+}
+
+.nova-badge-info {
+  background: var(--nova-info-soft);
+  color: var(--nova-info);
+  border-color: color-mix(in srgb, var(--nova-info) 25%, transparent);
+}
+
+.nova-badge-neutral {
+  background: var(--nova-surface-2);
+  color: var(--nova-text-muted);
+  border-color: var(--nova-border);
+}
+
+/* Stat cards */
+.nova-stat {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--radius-xl);
+  border: 1px solid var(--nova-border);
+  background: var(--nova-surface);
+  padding: 1.25rem;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.nova-stat:hover {
+  border-color: color-mix(in srgb, var(--nova-accent) 30%, var(--nova-border));
+}
+
+.nova-stat::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(135deg, var(--nova-accent-soft), transparent 60%);
+  opacity: 0;
+  transition: opacity 0.25s ease;
+  pointer-events: none;
+}
+
+.nova-stat:hover::before {
+  opacity: 1;
+}
+
+/* Tables */
+.nova-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+}
+
+.nova-table th {
+  text-align: left;
+  padding: 0.75rem 1rem;
+  font-weight: 600;
+  font-size: 0.7rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--nova-text-dim);
+  border-bottom: 1px solid var(--nova-border);
+  background: var(--nova-surface-2);
+}
+
+.nova-table td {
+  padding: 0.85rem 1rem;
+  border-bottom: 1px solid var(--nova-border-subtle);
+  color: var(--nova-text);
+}
+
+.nova-table tr:hover td {
+  background: var(--nova-accent-soft);
+}
+
+/* Skeleton loading */
+.nova-skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--nova-surface-2) 25%,
+    var(--nova-surface-3) 50%,
+    var(--nova-surface-2) 75%
+  );
+  background-size: 200% 100%;
+  animation: nova-shimmer 1.4s ease-in-out infinite;
+  border-radius: var(--radius-sm);
+}
+
+@keyframes nova-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+/* Empty state */
+.nova-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 3rem 1.5rem;
+  text-align: center;
+  color: var(--nova-text-muted);
+}
+
+.nova-empty svg {
+  width: 2.5rem;
+  height: 2.5rem;
+  margin-bottom: 1rem;
+  opacity: 0.4;
+}
+
+/* Progress bar */
+.nova-progress {
+  height: 0.375rem;
+  border-radius: var(--radius-full);
+  background: var(--nova-surface-2);
+  overflow: hidden;
+}
+
+.nova-progress > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--nova-accent), var(--nova-accent-2));
+  transition: width 0.4s ease;
+}
+
+/* Toast polish (works with ToastStack) */
+.nova-toast-success {
+  border-left: 3px solid var(--nova-success);
+}
+
+.nova-toast-error {
+  border-left: 3px solid var(--nova-danger);
+}
+
+.nova-toast-info {
+  border-left: 3px solid var(--nova-info);
+}
+
+/* ============================================================
+   Motion & Accessibility
+   ============================================================ */
+html {
+  scroll-behavior: smooth;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Focus visible for keyboard users */
+:focus-visible {
+  outline: 2px solid var(--nova-accent);
+  outline-offset: 2px;
+}
+
+button:focus:not(:focus-visible),
+a:focus:not(:focus-visible) {
+  outline: none;
+}
+
+/* ============================================================
+   Responsive helpers
+   ============================================================ */
+@media (max-width: 1023px) {
+  .nova-customer > aside,
+  .nova-admin > aside {
+    /* Mobile drawer handled in components */
+  }
+}
+
+/* Hide scrollbar utility */
+.nova-scrollbar-hide {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.nova-scrollbar-hide::-webkit-scrollbar {
+  display: none;
+}
+
+/* Custom thin scrollbar */
+.nova-scrollbar::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.nova-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+.nova-scrollbar::-webkit-scrollbar-thumb {
+  background: var(--nova-border-hover);
+  border-radius: 3px;
+}
+.nova-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: var(--nova-text-dim);
+}

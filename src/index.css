@@ -1,99 +1,145 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* ============================================================
+   NOVA HOSTING — Premium Design System
+   Deep Navy / Electric Blue / Violet-Cyan
+   ============================================================ */
+
 @layer base {
   :root {
     --font-display: "Plus Jakarta Sans", "IBM Plex Sans Thai", system-ui, sans-serif;
     --font-sans: "DM Sans", "IBM Plex Sans Thai", system-ui, sans-serif;
     --font-mono: "JetBrains Mono", ui-monospace, monospace;
-    --nova-brand-text: #e6ebf2;
-    --nova-brand-muted: #9aa8bb;
+    --nova-bg: #05080f;
+    --nova-bg-elevated: #0a101c;
+    --nova-surface: #0f1624;
+    --nova-surface-2: #141d2e;
+    --nova-surface-3: #1a2438;
+    --nova-border: #1e2a3d;
+    --nova-border-hover: #2a3a52;
+    --nova-text: #e8eef7;
+    --nova-text-muted: #8b9bb3;
+    --nova-text-dim: #5c6d85;
+    --nova-accent: #22d3ee;
+    --nova-accent-hover: #67e8f9;
+    --nova-accent-2: #a78bfa;
+    --nova-accent-soft: rgba(34, 211, 238, 0.12);
+    --nova-primary: #0ea5e9;
+    --nova-success: #34d399;
+    --nova-warning: #fbbf24;
+    --nova-danger: #f87171;
   }
   html:not(.dark) {
-    --nova-brand-text: #182334;
-    --nova-brand-muted: #66758a;
+    --nova-bg: #f4f7fc;
+    --nova-bg-elevated: #ffffff;
+    --nova-surface: #ffffff;
+    --nova-surface-2: #f0f4fa;
+    --nova-border: #e2e8f2;
+    --nova-border-hover: #cbd5e6;
+    --nova-text: #0f172a;
+    --nova-text-muted: #475569;
+    --nova-text-dim: #64748b;
+    --nova-accent: #0891b2;
+    --nova-accent-2: #7c3aed;
+    --nova-accent-soft: rgba(8, 145, 178, 0.1);
   }
-  body { font-family: var(--font-sans); background: #0b1018; }
-  h1,h2,h3,h4,.font-display { font-family: var(--font-display); letter-spacing: -.02em; }
+  body { font-family: var(--font-sans); background: var(--nova-bg); color: var(--nova-text); }
+  h1,h2,h3,h4,.font-display { font-family: var(--font-display); letter-spacing: -0.025em; }
 }
 
-/* ===== NOVA Calm Blue Theme ===== */
-.nova-console { color-scheme: dark; background-color:#0b1018;
-  background-image: linear-gradient(180deg,#0d131d 0%,#0b1018 100%);
-  background-attachment: fixed; color:#dce3ed; }
-body, .dark .nova-console { color:#dce3ed; }
-
-.nova-console:not(.nova-auth) {
-  background-color:#0b1018 !important;
+.nova-console {
+  color-scheme: dark;
+  background-color: var(--nova-bg);
+  background-image:
+    radial-gradient(ellipse 80% 50% at 50% -20%, rgba(34, 211, 238, 0.07), transparent),
+    radial-gradient(ellipse 60% 40% at 100% 0%, rgba(167, 139, 250, 0.05), transparent);
+  background-attachment: fixed;
+  color: var(--nova-text);
+  min-height: 100vh;
 }
 
-/* Quiet, translucent headers */
-.nova-home > header, .nova-customer > div > header, .nova-admin > div > header {
-  background: rgba(11,16,24,.94) !important; border-color:#202b3a !important;
-  backdrop-filter: blur(14px); box-shadow: 0 4px 16px rgba(0,0,0,.16); }
-
-/* Calm surface contrast */
-.nova-home main section:first-child > div {
-  background: linear-gradient(145deg,#121a27 0%,#151f2d 100%) !important;
-  border:1px solid #2a3749 !important; box-shadow:0 16px 40px rgba(0,0,0,.2) !important; }
-
-/* Cards */
-.nova-console [class*="rounded-xl"][class*="border"], .nova-console [class*="rounded-2xl"][class*="border"] {
-  border-color:#263346 !important;
-  box-shadow: 0 6px 20px rgba(0,0,0,.16) !important; }
-
-/* Muted blue actions */
-.nova-console [class~="bg-blue-600"] { background:#456da8 !important;
-  box-shadow:0 3px 10px rgba(24,43,70,.24) !important; }
-
-/* inputs */
-.nova-console input:not([type="checkbox"]), .nova-console textarea, .nova-console select {
-  background:#111925 !important; border-color:#2b394c !important; color:#dce3ed !important; border-radius:.7rem; }
-.nova-console input::placeholder, .nova-console textarea::placeholder { color:#8997aa !important; }
-
-/* Sidebars */
-.nova-customer > aside, .nova-admin > aside {
-  background:#101722 !important;
-  border-color:#222e40 !important; }
-.nova-customer aside nav button, .nova-admin aside nav button { color:#aab6c6; }
-.nova-customer aside nav button:hover, .nova-admin aside nav button:hover { color:#fff; }
-
-.nova-auth { background-image:linear-gradient(145deg,#111a27,#0b1018); }
-.nova-auth > div > div:last-child { background:#111925 !important; border:1px solid #29374a !important;
-  box-shadow:0 16px 40px rgba(0,0,0,.2) !important; }
-
-.dark .nova-console { color-scheme:dark; background-color:#0b1018; color:#dce3ed; }
-
-/* Preserve readable contrast across the dark hero surface. */
-.nova-console.nova-home main section:first-child > div h1 {
-  color:#e8edf4 !important;
+html:not(.dark) .nova-console {
+  color-scheme: light;
+  background-image:
+    radial-gradient(ellipse 80% 50% at 50% -20%, rgba(8, 145, 178, 0.06), transparent),
+    radial-gradient(ellipse 60% 40% at 100% 0%, rgba(124, 58, 237, 0.04), transparent);
 }
 
-.nova-console.nova-home main section:first-child > div p {
-  color:#b6c0cf !important;
+.nova-home > header,
+.nova-customer > div > header,
+.nova-admin > div > header {
+  background: rgba(5, 8, 15, 0.75) !important;
+  border-color: var(--nova-border) !important;
+  backdrop-filter: blur(20px) saturate(1.4);
 }
 
-.nova-console.nova-home main section:first-child > div div[class*="bg-indigo-50"] {
-  background:rgba(93,117,151,.15) !important;
-  border-color:rgba(129,146,170,.35) !important;
-  color:#c4cfdd !important;
+html:not(.dark) .nova-home > header,
+html:not(.dark) .nova-customer > div > header,
+html:not(.dark) .nova-admin > div > header {
+  background: rgba(255, 255, 255, 0.82) !important;
 }
 
-.nova-console.nova-home main section:first-child > div div[class*="bg-indigo-50"] * {
-  color:#c4cfdd !important;
+.nova-console .btn-primary,
+.nova-console [class~="bg-blue-600"],
+.nova-console [class~="bg-blue-700"],
+.nova-console [class~="bg-cyan-500"],
+.nova-console [class~="bg-indigo-600"] {
+  background: linear-gradient(135deg, #22d3ee 0%, #06b6d4 100%) !important;
+  color: #042f2e !important;
+  font-weight: 600;
+  box-shadow: 0 4px 16px rgba(34, 211, 238, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  border: none;
 }
 
-.nova-console.nova-home main section:first-child > div div[class*="bg-indigo-50"] > span:first-child {
-  background:#8192aa !important;
+.nova-console .btn-primary:hover,
+.nova-console [class~="bg-blue-600"]:hover,
+.nova-console [class~="bg-cyan-500"]:hover {
+  background: linear-gradient(135deg, #67e8f9 0%, #22d3ee 100%) !important;
 }
 
-.nova-console.nova-home main section:first-child > div a[href="#domains"] {
-  color:#eef2f7 !important;
-  border-color:#34445a !important;
-  background:rgba(69,109,168,.18) !important;
-  font-weight:600 !important;
+.nova-console input:not([type="checkbox"]):not([type="radio"]),
+.nova-console textarea,
+.nova-console select {
+  background: var(--nova-surface-2) !important;
+  border-color: var(--nova-border) !important;
+  color: var(--nova-text) !important;
+  border-radius: 0.75rem;
 }
 
-.nova-console.nova-home main section:first-child > div a[href="#domains"]:hover {
-  background:rgba(69,109,168,.28) !important;
+.nova-console input:focus,
+.nova-console textarea:focus,
+.nova-console select:focus {
+  border-color: var(--nova-accent) !important;
+  box-shadow: 0 0 0 3px var(--nova-accent-soft) !important;
+  outline: none;
 }
+
+.nova-customer > aside,
+.nova-admin > aside {
+  background: var(--nova-bg-elevated) !important;
+  border-color: var(--nova-border) !important;
+}
+
+.nova-auth {
+  background-image:
+    radial-gradient(ellipse 70% 50% at 50% -10%, rgba(34, 211, 238, 0.1), transparent),
+    linear-gradient(180deg, #05080f 0%, #0a101c 100%);
+}
+
+.nova-gradient-text {
+  background: linear-gradient(135deg, #22d3ee 0%, #a78bfa 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+.nova-mesh {
+  background-image:
+    linear-gradient(rgba(34, 211, 238, 0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(34, 211, 238, 0.03) 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+
+html { scroll-behavior: smooth; }
+::selection { background: rgba(34, 211, 238, 0.25); color: #fff; }

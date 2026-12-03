@@ -2,6 +2,7 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "nova-hosting",
   "account_id": "6b5d91fcfb15fb9f5559048e0f0e685a",
+  "workers_dev": true,
   "main": "src/worker.ts",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],

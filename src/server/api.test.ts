@@ -30,6 +30,7 @@ const { createApiRouter } = await import('./routes');
 
 let server: http.Server;
 let baseUrl = '';
+const originalLoadavg = os.loadavg;
 
 const runId = crypto.randomBytes(4).toString('hex');
 const createdUserIds: number[] = [];
@@ -69,6 +70,8 @@ async function api(
 
 test.before(async () => {
   initSchemaAndSeed();
+  // Keep provisioning tests deterministic; the seed metric above still uses the real host load.
+  os.loadavg = () => [0, 0, 0];
   const app = express();
   app.use(express.json({ limit: '16mb' }));
   app.use('/api', createApiRouter());
@@ -88,6 +91,7 @@ test.after(async () => {
   if (server) {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
+  os.loadavg = originalLoadavg;
 
   for (const evtId of createdWebhookEventIds) {
     db.prepare('DELETE FROM payment_webhook_events WHERE event_id = ?').run(evtId);
@@ -132,6 +136,26 @@ test('Seeded local node CPU utilization is normalized to a percentage', () => {
   assert.ok(node);
   assert.ok(node.cpu_usage_pct >= 0 && node.cpu_usage_pct <= 100);
   db.prepare('UPDATE server_nodes SET cpu_usage_pct = 0 WHERE id = ?').run(node.id);
+});
+
+test('SQLite schema upgrade preserves active node credentials and adds the pending credential column', () => {
+  const node = db.prepare("SELECT id FROM server_nodes WHERE node_code = 'node-01'").get() as
+    | { id: number }
+    | undefined;
+  assert.ok(node);
+  const activeHash = 'a'.repeat(64);
+  db.prepare('UPDATE server_nodes SET agent_token_hash = ? WHERE id = ?').run(activeHash, node.id);
+  db.exec('ALTER TABLE server_nodes DROP COLUMN pending_agent_token_hash');
+
+  initSchemaAndSeed();
+
+  const columns = db.prepare('PRAGMA table_info(server_nodes)').all() as Array<{ name: string }>;
+  assert.ok(columns.some((column) => column.name === 'pending_agent_token_hash'));
+  const upgraded = db.prepare(
+    'SELECT agent_token_hash, pending_agent_token_hash FROM server_nodes WHERE id = ?',
+  ).get(node.id) as { agent_token_hash: string; pending_agent_token_hash: string | null };
+  assert.equal(upgraded.agent_token_hash, activeHash);
+  assert.equal(upgraded.pending_agent_token_hash, null);
 });
 
 test('Guard: API tests use an isolated temp database and never touch storage/nova_control_plane.db', () => {
@@ -223,16 +247,29 @@ test('Super Admin bootstrap fails closed, cannot take over an account, and succe
     assert.equal(wrongPasscode.status, 403);
 
     const claimedEmail = `bootstrap-owner-${runId}@example.test`;
-    const claimed = await api('POST', '/auth/claim-admin', {
-      body: {
-        email: claimedEmail,
-        fullName: 'Platform Owner',
-        password: 'BootstrapOwner1!',
-        passcode,
-        userId: existingUserId,
-      },
-    });
-    assert.equal(claimed.status, 200);
+    const competingEmail = `bootstrap-competitor-${runId}@example.test`;
+    const concurrentClaims = await Promise.all([
+      api('POST', '/auth/claim-admin', {
+        body: {
+          email: claimedEmail,
+          fullName: 'Platform Owner',
+          password: 'BootstrapOwner1!',
+          passcode,
+          userId: existingUserId,
+        },
+      }),
+      api('POST', '/auth/claim-admin', {
+        body: {
+          email: competingEmail,
+          fullName: 'Competing Owner',
+          password: 'CompetingOwner1!',
+          passcode,
+        },
+      }),
+    ]);
+    assert.deepEqual(concurrentClaims.map((claim) => claim.status).sort(), [200, 409]);
+    const claimed = concurrentClaims.find((claim) => claim.status === 200);
+    assert.ok(claimed);
     const adminId = (claimed.json.user as { id: number }).id;
     createdUserIds.push(adminId);
     assert.notEqual(adminId, existingUserId);

@@ -9,8 +9,12 @@ export function getPostgresConnectionConfig(
   environment: NodeJS.ProcessEnv = process.env,
 ): { connectionString: string; ssl: ConnectionOptions | undefined } {
   const parsed = new URL(connectionString);
-  const hostname = parsed.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  const hostParams = parsed.searchParams.getAll('host');
+  const hostname = (hostParams[hostParams.length - 1] || parsed.hostname || environment.PGHOST || 'localhost')
+    .replace(/^\[|\]$/g, '')
+    .toLowerCase();
   const isLocal = LOCAL_HOSTS.has(hostname);
+  const allowLocalPlaintext = isLocal && environment.NODE_ENV !== 'production';
   const sslModes = parsed.searchParams.getAll('sslmode').map((value) => value.trim().toLowerCase());
   const sslValues = parsed.searchParams.getAll('ssl').map((value) => value.trim().toLowerCase());
   const caPath =
@@ -25,13 +29,13 @@ export function getPostgresConnectionConfig(
   const tlsDisabled =
     sslModes.includes('disable') ||
     sslValues.some((value) => ['false', '0', 'off', 'no'].includes(value));
-  if (tlsDisabled && !isLocal) {
-    throw new Error('TLS cannot be disabled for remote PostgreSQL connections.');
+  if (tlsDisabled && !allowLocalPlaintext) {
+    throw new Error('TLS cannot be disabled for remote or production PostgreSQL connections.');
   }
 
-  const ssl = isLocal && tlsDisabled
+  const ssl = allowLocalPlaintext && tlsDisabled
     ? undefined
-    : isLocal && sslModes.length === 0 && sslValues.length === 0 && !caPath
+    : allowLocalPlaintext && sslModes.length === 0 && sslValues.length === 0 && !caPath
       ? undefined
       : {
           rejectUnauthorized: true,

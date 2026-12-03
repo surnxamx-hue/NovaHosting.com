@@ -1,4 +1,4 @@
-// NOVA new logo — Modern Premium Light compatible
+// NOVA logo for dark and light surfaces.
 // Usage: <NovaLogo size={36} withWordmark />
 export function NovaLogo({ size = 38, withWordmark = true, dark = false }: { size?: number; withWordmark?: boolean; dark?: boolean }) {
   return (
@@ -6,9 +6,9 @@ export function NovaLogo({ size = 38, withWordmark = true, dark = false }: { siz
       <span
         style={{
           width: size, height: size, borderRadius: size * 0.32,
-          background: 'linear-gradient(135deg,#1D4ED8 0%,#2563EB 55%,#38BDF8 100%)',
+          background: 'linear-gradient(135deg,#45658f 0%,#5879a5 55%,#718caf 100%)',
           display: 'grid', placeItems: 'center', position: 'relative',
-          boxShadow: '0 8px 20px rgba(59,91,255,.35), inset 0 1px 0 rgba(255,255,255,.35)',
+          boxShadow: '0 4px 12px rgba(25,42,65,.24), inset 0 1px 0 rgba(255,255,255,.25)',
           flexShrink: 0,
         }}
       >
@@ -21,8 +21,8 @@ export function NovaLogo({ size = 38, withWordmark = true, dark = false }: { siz
       </span>
       {withWordmark && (
         <span style={{ lineHeight: 1 }}>
-          <span style={{ display: 'block', fontWeight: 800, fontSize: 17, letterSpacing: '.06em', color: dark ? '#fff' : '#0E1B33' }}>NOVA</span>
-          <span style={{ display: 'block', fontSize: 8.5, letterSpacing: '.24em', color: dark ? '#8EA0C5' : '#7A8AA5', fontWeight: 700, marginTop: 2 }}>HOSTING PLATFORM</span>
+          <span style={{ display: 'block', fontWeight: 800, fontSize: 17, letterSpacing: '.06em', color: dark ? '#f3f5f8' : 'var(--nova-brand-text)' }}>NOVA</span>
+          <span style={{ display: 'block', fontSize: 8.5, letterSpacing: '.24em', color: dark ? '#aab6c6' : 'var(--nova-brand-muted)', fontWeight: 700, marginTop: 2 }}>HOSTING PLATFORM</span>
         </span>
       )}
     </span>

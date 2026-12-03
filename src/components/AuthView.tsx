@@ -189,9 +189,8 @@ export function AuthView({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 rounded-[24px] overflow-hidden border border-[#E5EBF5] bg-white shadow-[0_24px_60px_rgba(59,91,255,0.14)]">
-          {/* Premium Visual Panel — FULL REDESIGN */}
-          <div className="hidden lg:flex lg:col-span-5 relative flex-col justify-between overflow-hidden" style={{ background: 'linear-gradient(160deg,#1E3A8A 0%,#2563EB 55%,#38BDF8 100%)' }}>
+        <div className="grid grid-cols-1 lg:grid-cols-12 rounded-[24px] overflow-hidden border border-[#29374A] bg-[#111925] shadow-[0_16px_40px_rgba(0,0,0,0.2)]">
+          <div className="hidden lg:flex lg:col-span-5 relative flex-col justify-between overflow-hidden" style={{ background: 'linear-gradient(160deg,#263b58 0%,#405f87 55%,#6b819f 100%)' }}>
             <SmartImage
               src="/src/assets/images/auth_node_architecture_1795977212631.jpg"
               alt={t(

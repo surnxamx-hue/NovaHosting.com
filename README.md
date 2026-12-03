@@ -1,22 +1,22 @@
 # NOVA Public Web Hosting Platform
 
-แพลตฟอร์มเว็บโฮสติ้งหลายโหนดพร้อม React control panel และชุด runtime หลายแบบ: Cloudflare Workers + D1/R2, Express สำหรับ local/standalone และ PHP 8.2+ / MySQL เป็นชุดแยก
+แพลตฟอร์มเว็บโฮสติ้งหลายโหนดพร้อม React control panel และชุด runtime หลายแบบ: Cloudflare Workers + D1 + Supabase Storage (S3-compatible), Express สำหรับ local/standalone และ PHP 8.2+ / MySQL เป็นชุดแยก
 
 ## Architecture และสถานะการตรวจสอบ
 
-- **Deployment target ที่ตั้งค่าใน repository:** `src/worker.ts` ใช้ Express-compatible API บน Cloudflare Workers, D1 เป็น control-plane database และ R2 เป็น object storage; asset binding ให้บริการ SPA
+- **Deployment target ที่ตั้งค่าใน repository:** `src/worker.ts` ใช้ Express-compatible API บน Cloudflare Workers, D1 เป็น control-plane database และ Supabase Storage ผ่าน S3-compatible API เป็น object storage; asset binding ให้บริการ SPA
 - **Local/standalone runtime:** `server.ts` เปิด Express API และเลือก SQLite โดยปริยายหรือ PostgreSQL เมื่อกำหนด `DATABASE_URL`; tenant files/backups ใช้ filesystem ใน runtime นี้
 - **Frontend:** `src/` เป็น React + TypeScript SPA; API handlers อยู่ใน `src/server/routes.ts`, logic ที่ใช้ร่วมกันอยู่ใน `src/lib/`
 - **PHP runtime แยก:** `nova-hosting/` เป็น PHP 8.2+ / MySQL application และมี schema, installer, services และ node agent ของตัวเอง ไม่ได้เป็น backend ที่ Worker เรียกใช้
-- **การตรวจสอบใน working tree รอบนี้:** TypeScript check ผ่าน, test ผ่าน 22/22, PHP syntax ผ่าน 18/18 ไฟล์และ PHP platform tests ผ่าน, production frontend build ผ่าน และ `wrangler deploy --dry-run` สร้าง Worker bundle ได้
-- Build แจ้งเตือน bundle JavaScript ใหญ่กว่า 500 kB และ Vite config ใช้ `__dirname`; การตรวจรอบนี้ไม่ได้เชื่อมต่อ D1/R2 จริง, Cloudflare DNS, payment gateway, production node หรือ MySQL server
+- **การตรวจสอบใน working tree รอบนี้:** TypeScript check ผ่าน, test ผ่าน 33/33, production frontend build ผ่าน และ `wrangler deploy --dry-run` สร้าง Worker bundle ได้; PHP syntax/platform tests ไม่ได้รันในรอบนี้
+- Build แจ้งเตือน bundle JavaScript ใหญ่กว่า 500 kB และ Vite config ใช้ `__dirname`; การตรวจนี้ไม่ได้เชื่อมต่อ D1/Supabase Storage จริง, Cloudflare DNS, payment gateway, production node หรือ MySQL server
 
 ## โครงสร้างโปรเจกต์
 
 - `src/worker.ts` — Cloudflare Worker entry point; `src/server/routes.ts` — API routes
 - `src/` — Frontend React + TypeScript + Tailwind CSS, shared logic และ tests
 - `server.ts` — Express local/standalone runtime; SQLite schema อยู่ใน `src/server/db.ts`, PostgreSQL schema อยู่ใน `database/schema.postgres.sql`
-- `database/migrations/` — D1 migrations; `src/server/object-storage.ts` — R2/object-storage operations
+- `database/migrations/` — D1 migrations; `src/server/object-storage.ts` — storage operations interface; `src/server/s3-object-storage.ts` — Supabase S3 adapter
 - `nova-hosting/` — ชุดติดตั้ง PHP 8.2+ / MySQL สำหรับ XAMPP (Windows) และ Ubuntu 22.04/24.04 LTS
   - `nova-hosting/lang/{th,en}.php` — ไฟล์แปลภาษาไทย/อังกฤษ (UTF-8)
   - `nova-hosting/database/schema.sql` — MySQL 8.0 / MariaDB 10.6+ Schema (`utf8mb4_unicode_ci`)
@@ -51,45 +51,30 @@ php nova-hosting/database/migrate_sqlite_to_mysql.php --sqlite=/tmp/nova_control
 
 หากมี release bundle ของ PHP ให้แตกไฟล์ไปยัง `C:\xampp\htdocs\nova-hosting` (XAMPP) หรือ `/var/www/nova-hosting` (Ubuntu LTS) ตั้งค่า `.env` จาก `.env.example` แล้วเปิด `/install/index.php` ดูคู่มือ Production ที่ `nova-hosting/OPERATIONS.md`
 
-## Deploy Control Plane บน Cloudflare Workers + D1 + R2
+## Deploy Control Plane บน Cloudflare Workers + D1 + Supabase Storage
 
-Worker ใช้ D1 สำหรับ control-plane database และ R2 สำหรับ tenant files, SQL dumps, SSL metadata และ backup archives:
+Worker ใช้ D1 สำหรับ control-plane database และ Supabase Storage ผ่าน S3-compatible API สำหรับ tenant files, SQL dumps, SSL metadata และ backup archives:
 
-1. `wrangler.jsonc` มี D1 database ID และ R2 bucket name ที่ตั้งค่าไว้แล้ว ให้ยืนยันก่อนว่าเป็น resource ของ Cloudflare account/environment ที่ตั้งใจใช้งาน ห้ามสร้าง resource ใหม่หรือรันคำสั่ง remote หากยังไม่ได้รับการยืนยันจากเจ้าของระบบ
-
-   หากกำลังตั้ง environment ใหม่ที่แยกต่างหาก จึงค่อยสร้าง D1 และ R2:
+1. ใน Supabase ให้เปิด S3 protocol, สร้าง bucket สำหรับ NOVA และสร้าง server-side S3 access key จากหน้า Storage S3 configuration ของ project จด endpoint และ region ที่หน้าเดียวกันแสดงไว้ จากนั้นตั้ง `SUPABASE_S3_ENDPOINT`, `SUPABASE_S3_REGION` และ `SUPABASE_S3_BUCKET` ใน `wrangler.jsonc` (`vars`).
+2. เก็บเฉพาะ S3 credentials ต่อไปนี้เป็น Cloudflare Worker secrets (Wrangler จะถามค่าทีละรายการ; อย่า commit ค่าเหล่านี้ลง repository):
 
    ```bash
-   npx wrangler d1 create nova-hosting
-   npx wrangler r2 bucket create nova-hosting-storage
+   npx wrangler secret put SUPABASE_S3_ACCESS_KEY_ID
+   npx wrangler secret put SUPABASE_S3_SECRET_ACCESS_KEY
    ```
 
-2. สำหรับ environment ใหม่ ให้นำ `database_id` ที่ได้และชื่อ bucket มาใส่ใน `wrangler.jsonc` ของ environment นั้น
-3. สร้าง schema บน D1 และ build/deploy Worker:
+   S3 access key ของ Supabase มีสิทธิ์กว้างใน project และ bypasses Storage RLS; ใช้เฉพาะฝั่ง Worker และแยก Supabase project สำหรับ production
+3. ตรวจว่า D1 database ID ใน `wrangler.jsonc` เป็นของ environment ที่ต้องการ จากนั้น apply migration เมื่อมี migration ใหม่ และ deploy:
 
    ```bash
    npx wrangler d1 migrations apply nova-hosting --remote
    npm run deploy:worker
    ```
 
-4. กำหนด secrets ที่ใช้จริงก่อน deploy:
+4. ตั้ง secrets อื่นที่ระบบต้องใช้ก่อนเปิด production เช่น `NOVA_SESSION_SECRET`, `ADMIN_PASSCODE`, `NODE_AGENT_SHARED_SECRET`, `PAYMENT_WEBHOOK_SECRET` และ `CLOUDFLARE_API_TOKEN`; ตั้ง `APP_URL` ใน Worker variables
+5. Supabase Free ปัจจุบันมี file storage 1 GB และ free projects อาจ pause หลังไม่มีการใช้งานหนึ่งสัปดาห์ โปรดตรวจ quota และ project activity ก่อนเลือกเป็น production storage
 
-   ```bash
-   npx wrangler secret put NOVA_SESSION_SECRET
-   npx wrangler secret put ADMIN_PASSCODE
-   npx wrangler secret put NODE_AGENT_SHARED_SECRET
-   npx wrangler secret put PAYMENT_WEBHOOK_SECRET
-   npx wrangler secret put CLOUDFLARE_API_TOKEN
-   ```
-
-   ตั้งค่า `APP_URL` เป็น URL ของ Control Plane ใน `wrangler.jsonc` (`vars`) หรือใน Cloudflare Worker settings
-5. (ทางเลือก) หากมี PHP release bundle และต้องใช้ endpoint ดาวน์โหลด ให้อัปโหลด ZIP ที่ไม่มี `.env` หรือข้อมูล runtime ไปยัง R2:
-
-   ```bash
-   npx wrangler r2 object put nova-hosting-storage/system/php-bundle.zip --file ./nova-hosting-php82-multinode.zip
-   ```
-
-ห้าม deploy โดยใช้ `database_id` placeholder หรือ secrets ว่างใน production. คำสั่งด้านบนยังไม่ได้สร้าง Cloudflare resources ให้โดยอัตโนมัติจาก repository.
+ควรตั้งค่า Supabase S3 ทั้งสามค่าใน `vars` และ credentials ทั้งสองค่าใน Worker secrets ก่อน production deploy. อนุญาตให้ bootstrap Worker โดยยังไม่มี credentials ได้ แต่ object-storage features จะยังใช้ไม่ได้และ Worker จะเขียน error log จนกว่าจะเพิ่ม keys ครบ. คู่มือ Supabase: [S3 authentication](https://supabase.com/docs/guides/storage/s3/authentication), [S3 compatibility](https://supabase.com/docs/guides/storage/s3/compatibility), [pricing](https://supabase.com/pricing).
 
 ## ตัวแปรสภาพแวดล้อม (Environment Variables)
 

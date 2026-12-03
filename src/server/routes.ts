@@ -239,7 +239,7 @@ function walkDirSizeBytes(dirPath: string): number {
 
 function getRequiredObjectBucket() {
   const bucket = getObjectBucket();
-  if (!bucket) throw new Error('Cloudflare R2 storage binding is not configured.');
+  if (!bucket) throw new Error('Object storage provider is not configured.');
   return bucket;
 }
 
@@ -332,7 +332,7 @@ async function checkTenantDiskQuota(acct: Record<string, unknown>, extraBytes: n
   let currentBytes: number;
   if (isD1) {
     const bucket = getObjectBucket();
-    if (!bucket) throw new Error('Cloudflare R2 storage binding is not configured.');
+    if (!bucket) throw new Error('Object storage provider is not configured.');
     const { objects } = await listAllObjects(bucket, tenantObjectKey(String(acct.account_code)));
     currentBytes = objects.reduce((total, object) => total + object.size, 0);
   } else {
@@ -425,7 +425,7 @@ async function provisionHostingAccount(params: {
   try {
     if (isD1) {
       const objectBucket = getObjectBucket();
-      if (!objectBucket) throw new Error('Cloudflare R2 storage binding is not configured.');
+      if (!objectBucket) throw new Error('Object storage provider is not configured.');
       const verifyToken = `nova-site-verification=${crypto.randomBytes(6).toString('hex')}`;
       const sslExpiresAt = new Date(Date.now() + 90 * 86400_000).toISOString();
       const domType = cleanDomain.endsWith('.novahost.cloud') ? 'subdomain' : 'external';
@@ -1415,7 +1415,7 @@ export function createApiRouter(): express.Router {
       let realBytes: number;
       if (isD1) {
         const bucket = getObjectBucket();
-        if (!bucket) throw new Error('Cloudflare R2 storage binding is not configured.');
+        if (!bucket) throw new Error('Object storage provider is not configured.');
         const { objects } = await listAllObjects(bucket, `tenants/${acct.account_code}/`);
         realBytes = objects.reduce((total, object) => total + object.size, 0);
       } else {
@@ -1573,7 +1573,7 @@ export function createApiRouter(): express.Router {
       `).run(Number(acct.disk_mb), Number(acct.node_id));
       if (isD1) {
         const bucket = getObjectBucket();
-        if (!bucket) throw new Error('Cloudflare R2 storage binding is not configured.');
+        if (!bucket) throw new Error('Object storage provider is not configured.');
         await deleteObjectPrefix(bucket, `tenants/${acct.account_code}/`);
       } else {
         const dir = path.join(TENANTS_ROOT, String(acct.account_code));
@@ -1619,7 +1619,7 @@ export function createApiRouter(): express.Router {
     let realBytes: number;
     if (isD1) {
       const bucket = getObjectBucket();
-      if (!bucket) throw new Error('Cloudflare R2 storage binding is not configured.');
+      if (!bucket) throw new Error('Object storage provider is not configured.');
       const { objects } = await listAllObjects(bucket, tenantObjectKey(String(acct.account_code)));
       realBytes = objects.reduce((total, object) => total + object.size, 0);
     } else {
@@ -1738,7 +1738,7 @@ export function createApiRouter(): express.Router {
     const starterHtml = `<!DOCTYPE html><html><head><title>${cleanDomain}</title></head><body><h1>${cleanDomain}</h1></body></html>\n`;
     if (isD1) {
       const bucket = getObjectBucket();
-      if (!bucket) throw new Error('Cloudflare R2 storage binding is not configured.');
+      if (!bucket) throw new Error('Object storage provider is not configured.');
       await bucket.put(tenantObjectKey(String(acct.account_code), `${folderSlug}/index.html`), starterHtml, {
         httpMetadata: { contentType: 'text/html; charset=utf-8' },
       });
@@ -2135,7 +2135,7 @@ export function createApiRouter(): express.Router {
     try {
       if (isD1) {
         const bucket = getObjectBucket();
-        if (!bucket) throw new Error('Cloudflare R2 storage binding is not configured.');
+        if (!bucket) throw new Error('Object storage provider is not configured.');
         const key = tenantObjectKey(String(acct.account_code), relPath);
         const file = relPath ? await bucket.get(key) : null;
         if (file) {
@@ -2263,7 +2263,7 @@ export function createApiRouter(): express.Router {
     try {
       if (isD1) {
         const bucket = getObjectBucket();
-        if (!bucket) throw new Error('Cloudflare R2 storage binding is not configured.');
+        if (!bucket) throw new Error('Object storage provider is not configured.');
         const relativePath = path.posix.join(parentPath || '', folderName);
         await bucket.put(tenantFolderPrefix(String(acct.account_code), relativePath), new Uint8Array());
         res.status(201).json({ ok: true });
@@ -2299,7 +2299,7 @@ export function createApiRouter(): express.Router {
     try {
       if (isD1) {
         const bucket = getObjectBucket();
-        if (!bucket) throw new Error('Cloudflare R2 storage binding is not configured.');
+        if (!bucket) throw new Error('Object storage provider is not configured.');
         const key = tenantObjectKey(String(acct.account_code), filePath);
         const previous = await bucket.head(key);
         const quota = await checkTenantDiskQuota(acct, Math.max(0, newSize - (previous?.size || 0)));
@@ -2355,7 +2355,7 @@ export function createApiRouter(): express.Router {
     try {
       if (isD1) {
         const bucket = getObjectBucket();
-        if (!bucket) throw new Error('Cloudflare R2 storage binding is not configured.');
+        if (!bucket) throw new Error('Object storage provider is not configured.');
         const key = tenantObjectKey(String(acct.account_code), path.posix.join(parentPath || '', filename));
         const previous = await bucket.head(key);
         const quota = await checkTenantDiskQuota(acct, Math.max(0, buf.byteLength - (previous?.size || 0)));
@@ -2397,7 +2397,7 @@ export function createApiRouter(): express.Router {
     try {
       if (isD1) {
         const bucket = getObjectBucket();
-        if (!bucket) throw new Error('Cloudflare R2 storage binding is not configured.');
+        if (!bucket) throw new Error('Object storage provider is not configured.');
         const source = await bucket.get(tenantObjectKey(String(acct.account_code), fromPath));
         if (source) {
           const extCheck = validateUploadFile(path.posix.basename(toPath), source.size);
@@ -2450,7 +2450,7 @@ export function createApiRouter(): express.Router {
     try {
       if (isD1) {
         const bucket = getObjectBucket();
-        if (!bucket) throw new Error('Cloudflare R2 storage binding is not configured.');
+        if (!bucket) throw new Error('Object storage provider is not configured.');
         const accountCode = String(acct.account_code);
         const sourceKey = tenantObjectKey(accountCode, fromPath);
         const source = await bucket.get(sourceKey);
@@ -2521,7 +2521,7 @@ export function createApiRouter(): express.Router {
     try {
       if (isD1) {
         const bucket = getObjectBucket();
-        if (!bucket) throw new Error('Cloudflare R2 storage binding is not configured.');
+        if (!bucket) throw new Error('Object storage provider is not configured.');
         const accountCode = String(acct.account_code);
         const key = tenantObjectKey(accountCode, filePath);
         const object = await bucket.get(key);
@@ -2564,7 +2564,7 @@ export function createApiRouter(): express.Router {
     try {
       if (isD1) {
         const bucket = getObjectBucket();
-        if (!bucket) throw new Error('Cloudflare R2 storage binding is not configured.');
+        if (!bucket) throw new Error('Object storage provider is not configured.');
         const accountCode = String(acct.account_code);
         const sourceKey = tenantObjectKey(accountCode, targetPath || '');
         const source = targetPath ? await bucket.get(sourceKey) : null;
@@ -2581,7 +2581,7 @@ export function createApiRouter(): express.Router {
           for (const entry of listing.objects) {
             if (entry.key.endsWith('/')) continue;
             const object = await bucket.get(entry.key);
-            if (!object) throw new Error(`R2 object ${entry.key} disappeared during archive creation.`);
+            if (!object) throw new Error(`Object ${entry.key} disappeared during archive creation.`);
             zip.file(entry.key.slice(prefix.length), Buffer.from(await object.arrayBuffer()));
           }
         }
@@ -2651,7 +2651,7 @@ export function createApiRouter(): express.Router {
     }
     try {
       const bucket = isD1 ? getObjectBucket() : null;
-      if (isD1 && !bucket) throw new Error('Cloudflare R2 storage binding is not configured.');
+      if (isD1 && !bucket) throw new Error('Object storage provider is not configured.');
       const baseDir = getTenantPublicHtml(String(acct.account_code));
       const zipFile = isD1
         ? tenantObjectKey(String(acct.account_code), archivePath)
@@ -2732,7 +2732,7 @@ export function createApiRouter(): express.Router {
     try {
       if (isD1) {
         const bucket = getObjectBucket();
-        if (!bucket) throw new Error('Cloudflare R2 storage binding is not configured.');
+        if (!bucket) throw new Error('Object storage provider is not configured.');
         const key = tenantObjectKey(String(acct.account_code), String(req.query.path || ''));
         const object = await bucket.get(key);
         if (!object) {
@@ -2770,7 +2770,7 @@ export function createApiRouter(): express.Router {
     try {
       if (isD1) {
         const bucket = getObjectBucket();
-        if (!bucket) throw new Error('Cloudflare R2 storage binding is not configured.');
+        if (!bucket) throw new Error('Object storage provider is not configured.');
         const accountCode = String(acct.account_code);
         const key = tenantObjectKey(accountCode, relPath);
         if (key === tenantObjectKey(accountCode)) {
@@ -2992,7 +2992,7 @@ export function createApiRouter(): express.Router {
     const importDir = path.join(TENANTS_ROOT, 'db_dumps');
     if (isD1) {
       const bucket = getObjectBucket();
-      if (!bucket) throw new Error('Cloudflare R2 storage binding is not configured.');
+      if (!bucket) throw new Error('Object storage provider is not configured.');
       await bucket.put(systemObjectKey(`db_dumps/${dbRow.db_name}.sql`), sqlContent, {
         httpMetadata: { contentType: 'application/sql; charset=utf-8' },
       });
@@ -3221,7 +3221,7 @@ export function createApiRouter(): express.Router {
         for (const entry of objects) {
           if (entry.key.endsWith('/')) continue;
           const object = await bucket.get(entry.key);
-          if (!object) throw new Error(`R2 object ${entry.key} disappeared during backup creation.`);
+          if (!object) throw new Error(`Object ${entry.key} disappeared during backup creation.`);
           zip.file(`public_html/${entry.key.slice(prefix.length)}`, Buffer.from(await object.arrayBuffer()));
         }
       } else {
@@ -3367,12 +3367,12 @@ export function createApiRouter(): express.Router {
     let archiveBuf: Buffer;
     if (isD1) {
       if (!filePath.startsWith('r2://backups/')) {
-        res.status(404).json({ error: 'Backup archive file missing from R2 storage.' });
+        res.status(404).json({ error: 'Backup archive file is missing from object storage.' });
         return;
       }
       const object = await getRequiredObjectBucket().get(filePath.slice('r2://'.length));
       if (!object) {
-        res.status(404).json({ error: 'Backup archive file missing from R2 storage.' });
+        res.status(404).json({ error: 'Backup archive file is missing from object storage.' });
         return;
       }
       archiveBuf = Buffer.from(await object.arrayBuffer());

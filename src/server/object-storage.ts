@@ -38,7 +38,7 @@ export interface ObjectBucketBinding {
 
 let bucketBinding: ObjectBucketBinding | null = null;
 
-export function configureObjectBucket(binding: ObjectBucketBinding): void {
+export function configureObjectBucket(binding: ObjectBucketBinding | null): void {
   bucketBinding = binding;
 }
 
@@ -86,7 +86,7 @@ export async function listAllObjects(
     objects.push(...page.objects);
     for (const delimitedPrefix of page.delimitedPrefixes) delimitedPrefixes.add(delimitedPrefix);
     if (!page.truncated) break;
-    if (!page.cursor) throw new Error('R2 object listing was truncated without a continuation cursor.');
+    if (!page.cursor) throw new Error('Object listing was truncated without a continuation cursor.');
     cursor = page.cursor;
   } while (true);
 
@@ -173,7 +173,7 @@ export async function copyTenantPath(
 
   for (const source of sources) {
     const object = source.key === sourceKey && file ? file : await bucket.get(source.key);
-    if (!object) throw new Error(`R2 object ${source.key} disappeared during copy.`);
+    if (!object) throw new Error(`Object ${source.key} disappeared during copy.`);
     const targetKey = isFile
       ? destinationKey
       : `${destinationPrefix}${source.key.slice(sourcePrefix.length)}`;

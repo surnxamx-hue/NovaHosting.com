@@ -10,6 +10,11 @@ declare global {
       CLOUDFLARE_API_TOKEN?: string;
       NODE_AGENT_SHARED_SECRET?: string;
       PAYMENT_WEBHOOK_SECRET?: string;
+      SUPABASE_S3_ENDPOINT?: string;
+      SUPABASE_S3_REGION?: string;
+      SUPABASE_S3_BUCKET?: string;
+      SUPABASE_S3_ACCESS_KEY_ID?: string;
+      SUPABASE_S3_SECRET_ACCESS_KEY?: string;
     }
   }
 }

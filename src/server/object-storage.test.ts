@@ -98,7 +98,7 @@ class MemoryBucket implements ObjectBucketBinding {
   }
 }
 
-test('lists direct R2 children and reports stored file permissions', async () => {
+test('lists direct object-storage children and reports stored file permissions', async () => {
   const bucket = new MemoryBucket();
   await bucket.put(tenantObjectKey('acct-1', 'index.html'), '<h1>Hi</h1>', {
     customMetadata: { permissions: '640' },

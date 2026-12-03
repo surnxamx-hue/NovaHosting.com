@@ -5,6 +5,11 @@
   "main": "src/worker.ts",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
+  "vars": {
+    "SUPABASE_S3_ENDPOINT": "https://ekybszkrnywlzljkwzdi.storage.supabase.co/storage/v1/s3",
+    "SUPABASE_S3_REGION": "ap-northeast-1",
+    "SUPABASE_S3_BUCKET": "nova-hosting-files"
+  },
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
@@ -18,10 +23,4 @@
       "migrations_dir": "database/migrations"
     }
   ],
-  "r2_buckets": [
-    {
-      "binding": "STORAGE",
-      "bucket_name": "nova-hosting-storage"
-    }
-  ]
 }

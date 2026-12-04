@@ -1,0 +1,93 @@
+name: Deploy Staging Worker
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_staging:
+        description: "Type staging to confirm deploy target"
+        required: true
+        default: ""
+        type: string
+
+concurrency:
+  group: cloudflare-worker-staging
+  cancel-in-progress: true
+
+jobs:
+  deploy-staging:
+    name: Build & Deploy Staging Worker
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment: staging
+    permissions:
+      contents: read
+
+    steps:
+      - name: Confirm staging only
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event.inputs.confirm_staging }}" != "staging" ]; then
+            echo "Refusing deploy: confirm_staging must be exactly 'staging'"
+            exit 1
+          fi
+          if [ "${{ github.ref }}" = "refs/heads/main" ] || [ "${{ github.ref }}" = "refs/heads/master" ]; then
+            echo "Refusing deploy from main/master via staging workflow"
+            exit 1
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm install --legacy-peer-deps
+
+      - name: Typecheck
+        run: npm run lint
+
+      - name: Build production assets
+        run: npm run build
+        env:
+          NODE_ENV: production
+
+      - name: Guard against production Worker/D1
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, pathlib, sys
+          raw = pathlib.Path("wrangler.jsonc").read_text()
+          # strip simple // comments if any
+          lines = [ln for ln in raw.splitlines() if not ln.strip().startswith("//")]
+          cfg = json.loads("\n".join(lines))
+          stg = (cfg.get("env") or {}).get("staging") or {}
+          name = stg.get("name") or ""
+          d1 = (stg.get("d1_databases") or [{}])[0]
+          db_id = d1.get("database_id") or ""
+          db_name = d1.get("database_name") or ""
+          prod_id = "93135e98-d2c6-4986-9aa1-610ee06243da"
+          errors = []
+          if name != "nova-hosting-stg":
+              errors.append(f"staging worker name must be nova-hosting-stg, got {name!r}")
+          if db_name != "nova-hosting-stg":
+              errors.append(f"staging D1 name must be nova-hosting-stg, got {db_name!r}")
+          if db_id == prod_id:
+              errors.append("staging D1 id must not equal production D1 id")
+          if db_id in ("", "00000000-0000-0000-0000-000000000000"):
+              errors.append("staging D1 id is placeholder; create D1 and update wrangler env.staging first")
+          if errors:
+              print("\n".join(errors))
+              sys.exit(1)
+          print("Staging guards passed:", name, db_name, db_id)
+          PY
+
+      - name: Deploy staging Worker only
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN_STAGING }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: deploy --env staging

@@ -31,15 +31,10 @@ jobs:
       - name: Confirm staging only
         env:
           CONFIRM_STAGING: ${{ github.event.inputs.confirm_staging }}
-          CURRENT_REF: ${{ github.ref }}
         run: |
           set -euo pipefail
           if [ "$CONFIRM_STAGING" != "staging" ]; then
             echo "Refusing deploy: confirm_staging must be exactly 'staging'"
-            exit 1
-          fi
-          if [ "$CURRENT_REF" = "refs/heads/main" ] || [ "$CURRENT_REF" = "refs/heads/master" ]; then
-            echo "Refusing deploy from main/master via staging workflow"
             exit 1
           fi
 

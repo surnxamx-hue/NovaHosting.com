@@ -30,7 +30,8 @@
         "SUPABASE_S3_ENDPOINT": "https://ekybszkrnywlzljkwzdi.storage.supabase.co/storage/v1/s3",
         "SUPABASE_S3_REGION": "ap-northeast-1",
         "SUPABASE_S3_BUCKET": "nova-hosting-files-stg",
-        "APP_URL": "https://nova-hosting-stg.<account>.workers.dev",
+        // APP_URL is supplied at deploy time from the STAGING_APP_URL repository/environment variable
+        // (see .github/workflows/deploy-staging.yml). It must never be committed as a placeholder.
         "PAYMENTS_ENABLED": "false",
         "DNS_PROVISIONING_ENABLED": "false",
         "NODE_AGENT_ENABLED": "false"
@@ -44,7 +45,7 @@
         {
           "binding": "DB",
           "database_name": "nova-hosting-stg",
-          "database_id": "00000000-0000-0000-0000-000000000000",
+          "database_id": "c736292f-95c3-48c9-bcdd-afa891c416f8",
           "migrations_dir": "database/migrations"
         }
       ]

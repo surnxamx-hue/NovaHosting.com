@@ -1,0 +1,173 @@
+export const STAGING_WORKER_NAME = 'nova-hosting-stg';
+export const STAGING_DATABASE_NAME = 'nova-hosting-stg';
+export const PLACEHOLDER_DATABASE_ID = '00000000-0000-0000-0000-000000000000';
+
+const PLACEHOLDER_PATTERN = /[<>]|\{\{|\}\}/;
+
+export interface StagingValidationResult {
+  workerName: string;
+  databaseName: string;
+  databaseId: string;
+  appUrl: string;
+  appHost: string;
+}
+
+export interface StagingValidationOutcome {
+  errors: string[];
+  result?: StagingValidationResult;
+}
+
+interface D1BindingConfig {
+  binding?: unknown;
+  database_name?: unknown;
+  database_id?: unknown;
+}
+
+function asObject(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+function firstD1Binding(value: unknown): D1BindingConfig | undefined {
+  if (!Array.isArray(value) || value.length === 0) return undefined;
+  return asObject(value[0]) as D1BindingConfig | undefined;
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+export function buildStagingHostPattern(workerName: string): RegExp {
+  return new RegExp(
+    `^${escapeRegExp(workerName)}\\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\\.workers\\.dev$`,
+  );
+}
+
+export function validateAppUrl(rawAppUrl: string | undefined | null, workerName = STAGING_WORKER_NAME): string[] {
+  const errors: string[] = [];
+
+  if (rawAppUrl === undefined || rawAppUrl === null || rawAppUrl.trim() === '') {
+    errors.push('APP_URL is required: set the STAGING_APP_URL repository or environment variable before deploying.');
+    return errors;
+  }
+
+  const value = rawAppUrl.trim();
+
+  if (PLACEHOLDER_PATTERN.test(value)) {
+    errors.push(`APP_URL must not contain template placeholders (e.g. "<account>"): ${value}`);
+  }
+
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    errors.push(`APP_URL is not a valid absolute URL: ${value}`);
+    return errors;
+  }
+
+  if (url.protocol !== 'https:') {
+    errors.push(`APP_URL must use HTTPS: ${value}`);
+  }
+  if (url.username || url.password) {
+    errors.push('APP_URL must not include embedded credentials.');
+  }
+  if (url.port) {
+    errors.push('APP_URL must not include an explicit port.');
+  }
+  if (url.search || url.hash) {
+    errors.push('APP_URL must not include a query string or fragment.');
+  }
+  if (url.pathname !== '/' && url.pathname !== '') {
+    errors.push('APP_URL must not include a path.');
+  }
+
+  const host = url.hostname.toLowerCase();
+  if (!buildStagingHostPattern(workerName).test(host)) {
+    errors.push(
+      `APP_URL host "${host}" must match the staging Worker hostname "${workerName}.<account>.workers.dev".`,
+    );
+  }
+
+  return errors;
+}
+
+function collectPlaceholderErrors(value: unknown, path: string, errors: string[]): void {
+  if (typeof value === 'string') {
+    if (PLACEHOLDER_PATTERN.test(value)) {
+      errors.push(`${path} must not contain a template placeholder: ${value}`);
+    }
+    return;
+  }
+  if (Array.isArray(value)) {
+    value.forEach((entry, index) => collectPlaceholderErrors(entry, `${path}[${index}]`, errors));
+    return;
+  }
+  const record = asObject(value);
+  if (record) {
+    for (const [key, entry] of Object.entries(record)) {
+      collectPlaceholderErrors(entry, `${path}.${key}`, errors);
+    }
+  }
+}
+
+export function validateStagingConfig(
+  config: Record<string, unknown>,
+  appUrl: string | undefined | null,
+): StagingValidationOutcome {
+  const errors: string[] = [];
+
+  const productionBinding = firstD1Binding(config.d1_databases);
+  const productionId = typeof productionBinding?.database_id === 'string' ? productionBinding.database_id : '';
+
+  const environments = asObject(config.env);
+  const staging = environments ? asObject(environments.staging) : undefined;
+
+  if (!staging) {
+    errors.push('wrangler.jsonc is missing the env.staging environment.');
+    return { errors };
+  }
+
+  const workerName = typeof staging.name === 'string' ? staging.name : '';
+  if (workerName !== STAGING_WORKER_NAME) {
+    errors.push(`env.staging.name must be "${STAGING_WORKER_NAME}" (got ${JSON.stringify(workerName)}).`);
+  }
+
+  const stagingVars = asObject(staging.vars);
+  if (stagingVars) {
+    collectPlaceholderErrors(stagingVars, 'env.staging.vars', errors);
+  }
+
+  const stagingBinding = firstD1Binding(staging.d1_databases);
+  const databaseName = typeof stagingBinding?.database_name === 'string' ? stagingBinding.database_name : '';
+  const databaseId = typeof stagingBinding?.database_id === 'string' ? stagingBinding.database_id : '';
+
+  if (databaseName !== STAGING_DATABASE_NAME) {
+    errors.push(`env.staging D1 database_name must be "${STAGING_DATABASE_NAME}" (got ${JSON.stringify(databaseName)}).`);
+  }
+  if (!databaseId) {
+    errors.push('env.staging D1 database_id is missing.');
+  } else if (databaseId === PLACEHOLDER_DATABASE_ID) {
+    errors.push('env.staging D1 database_id is a placeholder; create the staging D1 database and set its real id before deploying.');
+  } else if (productionId && databaseId === productionId) {
+    errors.push('env.staging D1 database_id must not equal the production D1 database_id.');
+  }
+
+  errors.push(...validateAppUrl(appUrl, STAGING_WORKER_NAME));
+
+  if (errors.length > 0) {
+    return { errors };
+  }
+
+  const normalizedAppUrl = (appUrl as string).trim();
+  return {
+    errors,
+    result: {
+      workerName,
+      databaseName,
+      databaseId,
+      appUrl: normalizedAppUrl,
+      appHost: new URL(normalizedAppUrl).hostname.toLowerCase(),
+    },
+  };
+}

@@ -3,6 +3,7 @@ import express from 'express';
 import { configureD1Database } from './server/d1-runtime';
 import { configureObjectBucket } from './server/object-storage';
 import { createOptionalSupabaseStorageBinding } from './server/s3-object-storage';
+import { evaluateOrigin } from './lib/origin';
 
 async function createHandler(env: Cloudflare.Env): Promise<ExportedHandler<Cloudflare.Env>> {
   configureD1Database(env.DB, {
@@ -41,20 +42,19 @@ async function createHandler(env: Cloudflare.Env): Promise<ExportedHandler<Cloud
       next();
       return;
     }
-    const origin = req.headers.origin;
-    const host = req.headers.host;
-    if (origin && host && !['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
-      try {
-        const originHost = new URL(origin).host;
-        const configuredAppHost = env.APP_URL ? new URL(env.APP_URL).host : null;
-        if (originHost !== host && originHost !== configuredAppHost) {
-          res.status(403).json({ error: 'Cross-origin state-changing request rejected.' });
-          return;
-        }
-      } catch {
-        res.status(403).json({ error: 'Invalid request origin.' });
-        return;
-      }
+    const result = evaluateOrigin({
+      method: req.method,
+      origin: req.headers.origin,
+      host: req.headers.host,
+      appUrl: env.APP_URL,
+    });
+    if (!result.allowed) {
+      res.status(403).json({
+        error: result.reason === 'invalid-origin'
+          ? 'Invalid request origin.'
+          : 'Cross-origin state-changing request rejected.',
+      });
+      return;
     }
     next();
   });

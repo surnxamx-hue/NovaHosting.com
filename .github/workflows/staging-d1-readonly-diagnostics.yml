@@ -1,0 +1,135 @@
+name: Staging D1 Read-Only Diagnostics
+
+# One-time / on-demand schema inspection for Gate C evidence.
+# SELECT and PRAGMA only. Never applies migrations or deploys.
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_staging:
+        description: "Type staging to confirm read-only diagnostics target"
+        required: true
+        default: ""
+        type: string
+
+concurrency:
+  group: staging-d1-readonly-diagnostics
+  cancel-in-progress: true
+
+jobs:
+  d1-readonly:
+    name: Staging D1 Schema Inspection
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: staging
+    permissions:
+      contents: read
+
+    steps:
+      - name: Confirm staging only
+        env:
+          CONFIRM_STAGING: ${{ github.event.inputs.confirm_staging }}
+          CURRENT_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          if [ "$CONFIRM_STAGING" != "staging" ]; then
+            echo "Refusing: confirm_staging must be exactly 'staging'"
+            exit 1
+          fi
+          if [ "$CURRENT_REF" = "refs/heads/main" ] || [ "$CURRENT_REF" = "refs/heads/master" ]; then
+            echo "Refusing: diagnostics must not run from main/master"
+            exit 1
+          fi
+          if [ "$CURRENT_REF" != "refs/heads/staging" ]; then
+            echo "Refusing: ref must be refs/heads/staging (got $CURRENT_REF)"
+            exit 1
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm install --legacy-peer-deps
+
+      - name: Verify staging D1 identity from wrangler.jsonc
+        run: |
+          set -euo pipefail
+          EXPECTED_ID="c736292f-95c3-48c9-bcdd-afa891c416f8"
+          FORBIDDEN_PROD_ID="93135e98-d2c6-4986-9aa1-610ee06243da"
+          ACTUAL_ID=$(node -e "
+            const fs = require('fs');
+            const text = fs.readFileSync('wrangler.jsonc','utf8');
+            const m = text.match(/\"env\"[\\s\\S]*?\"staging\"[\\s\\S]*?\"database_id\"\\s*:\\s*\"([0-9a-f-]{36})\"/);
+            if (!m) { console.error('Could not parse staging database_id'); process.exit(2); }
+            process.stdout.write(m[1]);
+          ")
+          echo "Expected staging D1 ID: $EXPECTED_ID"
+          echo "Parsed staging D1 ID:   $ACTUAL_ID"
+          if [ "$ACTUAL_ID" != "$EXPECTED_ID" ]; then
+            echo "STOP: staging database_id mismatch"
+            exit 1
+          fi
+          if [ "$ACTUAL_ID" = "$FORBIDDEN_PROD_ID" ]; then
+            echo "STOP: production D1 id is forbidden"
+            exit 1
+          fi
+          echo "Identity check PASS"
+
+      - name: Read-only D1 inspection
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_STAGING }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CLOUDFLARE_API_TOKEN:-}" ]; then
+            echo "STOP: CLOUDFLARE_API_TOKEN_STAGING is empty or missing in environment staging"
+            exit 1
+          fi
+          if [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
+            echo "STOP: CLOUDFLARE_ACCOUNT_ID is empty or missing"
+            exit 1
+          fi
+
+          run_sql() {
+            local title="$1"
+            local sql="$2"
+            echo ""
+            echo "======== $title ========"
+            npx wrangler d1 execute DB --env staging --remote --command "$sql"
+          }
+
+          run_sql "sqlite_master tables/views" \
+            "SELECT name, type FROM sqlite_master WHERE type IN ('table','view') ORDER BY name;"
+
+          run_sql "PRAGMA table_info(hosting_plans)" \
+            "PRAGMA table_info('hosting_plans');"
+
+          run_sql "PRAGMA table_info(server_nodes)" \
+            "PRAGMA table_info('server_nodes');"
+
+          set +e
+          run_sql "COUNT hosting_plans" \
+            "SELECT COUNT(*) AS total FROM hosting_plans;"
+          HP_RC=$?
+          run_sql "COUNT server_nodes" \
+            "SELECT COUNT(*) AS total FROM server_nodes;"
+          SN_RC=$?
+
+          run_sql "d1_migrations (if present)" \
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='d1_migrations';"
+          run_sql "d1_migrations rows" \
+            "SELECT * FROM d1_migrations ORDER BY id;"
+          MIG_RC=$?
+          set -e
+
+          echo ""
+          echo "======== summary exit codes ========"
+          echo "count_hosting_plans_rc=$HP_RC"
+          echo "count_server_nodes_rc=$SN_RC"
+          echo "d1_migrations_select_rc=$MIG_RC"
+          echo "Diagnostics finished (read-only). No migration, no deploy."

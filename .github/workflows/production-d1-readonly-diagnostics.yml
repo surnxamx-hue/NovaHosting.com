@@ -111,7 +111,7 @@ jobs:
           fi
 
           run_sql "Foreign key violations (empty result means none)" "PRAGMA foreign_key_check;"
-          run_sql "SQLite integrity check (ok means healthy)" "PRAGMA integrity_check;"
+          run_sql "SQLite quick check (ok means healthy)" "PRAGMA quick_check;"
 
           echo ""
           echo "========== Row counts only (no row contents) =========="

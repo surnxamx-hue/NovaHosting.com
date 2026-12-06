@@ -1,12 +1,10 @@
 name: Staging D1 Read-Only Diagnostics
 
-# One-time / on-demand schema inspection for Gate C evidence.
-# SELECT and PRAGMA only. Never applies migrations or deploys.
 on:
   workflow_dispatch:
     inputs:
       confirm_staging:
-        description: "Type staging to confirm read-only diagnostics target"
+        description: Type staging to confirm read-only diagnostics target
         required: true
         default: ""
         type: string
@@ -32,7 +30,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$CONFIRM_STAGING" != "staging" ]; then
-            echo "Refusing: confirm_staging must be exactly 'staging'"
+            echo "Refusing: confirm_staging must be exactly staging"
             exit 1
           fi
           if [ "$CURRENT_REF" = "refs/heads/main" ] || [ "$CURRENT_REF" = "refs/heads/master" ]; then
@@ -61,13 +59,7 @@ jobs:
           set -euo pipefail
           EXPECTED_ID="c736292f-95c3-48c9-bcdd-afa891c416f8"
           FORBIDDEN_PROD_ID="93135e98-d2c6-4986-9aa1-610ee06243da"
-          ACTUAL_ID=$(node -e "
-            const fs = require('fs');
-            const text = fs.readFileSync('wrangler.jsonc','utf8');
-            const m = text.match(/\"env\"[\\s\\S]*?\"staging\"[\\s\\S]*?\"database_id\"\\s*:\\s*\"([0-9a-f-]{36})\"/);
-            if (!m) { console.error('Could not parse staging database_id'); process.exit(2); }
-            process.stdout.write(m[1]);
-          ")
+          ACTUAL_ID="$(grep -E 'database_id' wrangler.jsonc | tail -n 1 | sed -E 's/.*"([0-9a-f-]{36})".*/\1/')"
           echo "Expected staging D1 ID: $EXPECTED_ID"
           echo "Parsed staging D1 ID:   $ACTUAL_ID"
           if [ "$ACTUAL_ID" != "$EXPECTED_ID" ]; then
@@ -86,44 +78,32 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
-          if [ -z "${CLOUDFLARE_API_TOKEN:-}" ]; then
-            echo "STOP: CLOUDFLARE_API_TOKEN_STAGING is empty or missing in environment staging"
+          if [ -z "${CLOUDFLARE_API_TOKEN}" ]; then
+            echo "STOP: CLOUDFLARE_API_TOKEN_STAGING is empty or missing"
             exit 1
           fi
-          if [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
+          if [ -z "${CLOUDFLARE_ACCOUNT_ID}" ]; then
             echo "STOP: CLOUDFLARE_ACCOUNT_ID is empty or missing"
             exit 1
           fi
 
           run_sql() {
-            local title="$1"
-            local sql="$2"
             echo ""
-            echo "======== $title ========"
-            npx wrangler d1 execute DB --env staging --remote --command "$sql"
+            echo "======== $1 ========"
+            npx wrangler d1 execute DB --env staging --remote --command "$2"
           }
 
-          run_sql "sqlite_master tables/views" \
-            "SELECT name, type FROM sqlite_master WHERE type IN ('table','view') ORDER BY name;"
-
-          run_sql "PRAGMA table_info(hosting_plans)" \
-            "PRAGMA table_info('hosting_plans');"
-
-          run_sql "PRAGMA table_info(server_nodes)" \
-            "PRAGMA table_info('server_nodes');"
+          run_sql "sqlite_master tables/views" "SELECT name, type FROM sqlite_master WHERE type IN ('table','view') ORDER BY name;"
+          run_sql "PRAGMA table_info(hosting_plans)" "PRAGMA table_info('hosting_plans');"
+          run_sql "PRAGMA table_info(server_nodes)" "PRAGMA table_info('server_nodes');"
 
           set +e
-          run_sql "COUNT hosting_plans" \
-            "SELECT COUNT(*) AS total FROM hosting_plans;"
+          run_sql "COUNT hosting_plans" "SELECT COUNT(*) AS total FROM hosting_plans;"
           HP_RC=$?
-          run_sql "COUNT server_nodes" \
-            "SELECT COUNT(*) AS total FROM server_nodes;"
+          run_sql "COUNT server_nodes" "SELECT COUNT(*) AS total FROM server_nodes;"
           SN_RC=$?
-
-          run_sql "d1_migrations (if present)" \
-            "SELECT name FROM sqlite_master WHERE type='table' AND name='d1_migrations';"
-          run_sql "d1_migrations rows" \
-            "SELECT * FROM d1_migrations ORDER BY id;"
+          run_sql "d1_migrations presence" "SELECT name FROM sqlite_master WHERE type='table' AND name='d1_migrations';"
+          run_sql "d1_migrations rows" "SELECT * FROM d1_migrations ORDER BY id;"
           MIG_RC=$?
           set -e
 

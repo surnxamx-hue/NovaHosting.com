@@ -1,0 +1,161 @@
+name: Production D1 Read-Only Diagnostics
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_production:
+        description: Type PRODUCTION-READ-ONLY to confirm the target
+        required: true
+        default: ""
+        type: string
+
+concurrency:
+  group: production-d1-readonly-diagnostics
+  cancel-in-progress: false
+
+jobs:
+  production-d1-readonly:
+    name: Production D1 Read-Only Inspection
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment: production
+    permissions:
+      contents: read
+
+    steps:
+      - name: Confirm production target and protected ref
+        env:
+          CONFIRM_PRODUCTION: ${{ github.event.inputs.confirm_production }}
+          CURRENT_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          if [ "$CONFIRM_PRODUCTION" != "PRODUCTION-READ-ONLY" ]; then
+            echo "::error::Refusing: confirmation text must be exactly PRODUCTION-READ-ONLY"
+            exit 1
+          fi
+          if [ "$CURRENT_REF" != "refs/heads/main" ]; then
+            echo "::error::Refusing: this diagnostic may run only from refs/heads/main (got $CURRENT_REF)"
+            exit 1
+          fi
+          echo "Explicit confirmation and main-branch guard passed."
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Verify the configured D1 identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          EXPECTED_PRODUCTION_ID="93135e98-d2c6-4986-9aa1-610ee06243da"
+          FORBIDDEN_STAGING_ID="c736292f-95c3-48c9-bcdd-afa891c416f8"
+          CONFIGURED_ID="$(grep -m1 -E '"database_id"[[:space:]]*:' wrangler.jsonc | sed -E 's/.*"([0-9a-f-]{36})".*/\1/')"
+          if [ "$CONFIGURED_ID" != "$EXPECTED_PRODUCTION_ID" ]; then
+            echo "::error::Refusing: first D1 database_id in wrangler.jsonc is not the expected Production ID"
+            exit 1
+          fi
+          if [ "$CONFIGURED_ID" = "$FORBIDDEN_STAGING_ID" ]; then
+            echo "::error::Refusing: Staging D1 ID detected"
+            exit 1
+          fi
+          echo "Verified Production D1 ID: $CONFIGURED_ID"
+          echo "No --env staging option is used by this workflow."
+
+      - name: Require dedicated Production Cloudflare credentials
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_PRODUCTION }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CLOUDFLARE_API_TOKEN:-}" ]; then
+            echo "::error::Missing environment secret CLOUDFLARE_API_TOKEN_PRODUCTION"
+            exit 1
+          fi
+          if [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
+            echo "::error::Missing environment secret CLOUDFLARE_ACCOUNT_ID"
+            exit 1
+          fi
+          echo "Required credentials are present (values are not printed)."
+
+      - name: Read-only schema and migration inspection
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_PRODUCTION }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          WRANGLER=(npx --yes wrangler@4.170.0 d1 execute DB --remote --command)
+
+          run_sql() {
+            local label="$1"
+            local sql="$2"
+            echo ""
+            echo "========== $label =========="
+            "${WRANGLER[@]}" "$sql"
+          }
+
+          # Metadata only: no customer rows or personal fields are selected.
+          SCHEMA_OUTPUT="$(run_sql "Tables, views, and schema definitions" "SELECT name, type, sql FROM sqlite_master WHERE type IN ('table','view') AND name NOT LIKE 'sqlite_%' ORDER BY type, name;")"
+          printf '%s\n' "$SCHEMA_OUTPUT"
+
+          echo ""
+          echo "========== Applied D1 migrations =========="
+          if printf '%s' "$SCHEMA_OUTPUT" | grep -q 'd1_migrations'; then
+            run_sql "Applied migration names" "SELECT name FROM d1_migrations ORDER BY id;"
+          else
+            echo "d1_migrations table is absent; migration history cannot be confirmed."
+          fi
+
+          run_sql "Foreign key violations (empty result means none)" "PRAGMA foreign_key_check;"
+          run_sql "SQLite quick check (ok means healthy)" "PRAGMA quick_check;"
+
+          echo ""
+          echo "========== Row counts only (no row contents) =========="
+          node --input-type=commonjs <<'NODE'
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const { spawnSync } = require('node:child_process');
+
+          const dir = 'database/migrations';
+          const files = fs.readdirSync(dir).filter((name) => name.endsWith('.sql')).sort();
+          const tables = new Set();
+
+          for (const file of files) {
+            const sql = fs.readFileSync(path.join(dir, file), 'utf8');
+            const re = /CREATE\s+TABLE(?:\s+IF\s+NOT\s+EXISTS)?\s+[`"']?([A-Za-z_][A-Za-z0-9_]*)/gi;
+            for (const match of sql.matchAll(re)) tables.add(match[1]);
+          }
+
+          if (tables.size === 0) {
+            console.error('No CREATE TABLE statements found in database/migrations.');
+            process.exit(1);
+          }
+
+          for (const table of [...tables].sort()) {
+            if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(table)) {
+              console.error('Unsafe table identifier encountered; aborting.');
+              process.exit(1);
+            }
+            const query = `SELECT COUNT(*) AS row_count FROM "${table}";`;
+            console.log(`\n--- ${table} ---`);
+            const result = spawnSync('npx', [
+              '--yes', 'wrangler@4.170.0', 'd1', 'execute', 'DB',
+              '--remote', '--command', query
+            ], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+
+            if (result.stdout) process.stdout.write(result.stdout);
+            if (result.stderr) process.stderr.write(result.stderr);
+            if (result.status !== 0) {
+              console.error(`Read-only count failed for table: ${table}`);
+              process.exit(result.status || 1);
+            }
+          }
+          console.log(`\nCounted rows in ${tables.size} migration-defined tables. Only COUNT(*) results were requested.`);
+          NODE
+
+          echo ""
+          echo "Production diagnostics completed. No INSERT, UPDATE, DELETE, ALTER, DROP, migration apply, or deploy command was run."

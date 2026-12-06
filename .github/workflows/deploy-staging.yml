@@ -38,8 +38,14 @@ jobs:
             echo "Refusing deploy: confirm_staging must be exactly 'staging'"
             exit 1
           fi
+          # Explicit branch guard: staging workflow must not run from main/master
           if [ "$CURRENT_REF" = "refs/heads/main" ] || [ "$CURRENT_REF" = "refs/heads/master" ]; then
             echo "Refusing deploy from main/master via staging workflow"
+            exit 1
+          fi
+          # Staging deployment allowed only from the staging branch
+          if [ "$CURRENT_REF" != "refs/heads/staging" ]; then
+            echo "Refusing deploy: ref must be refs/heads/staging (got $CURRENT_REF)"
             exit 1
           fi
 

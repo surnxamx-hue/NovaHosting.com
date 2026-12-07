@@ -1,0 +1,3 @@
+# Workflow changes require owner review
+.github/workflows/ @surnxamx-hue
+.github/CODEOWNERS @surnxamx-hue

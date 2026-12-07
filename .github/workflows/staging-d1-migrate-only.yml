@@ -1,0 +1,104 @@
+name: Staging D1 Migrate Only
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_staging:
+        description: Type staging to confirm migration target
+        required: true
+        default: ""
+        type: string
+
+concurrency:
+  group: staging-d1-migrate-only
+  cancel-in-progress: false
+
+jobs:
+  migrate-staging-d1:
+    name: Apply Staging D1 Migrations
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: staging
+    permissions:
+      contents: read
+
+    steps:
+      - name: Confirm staging only
+        env:
+          CONFIRM_STAGING: ${{ github.event.inputs.confirm_staging }}
+          CURRENT_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          if [ "$CONFIRM_STAGING" != "staging" ]; then
+            echo "Refusing: confirm_staging must be exactly staging"
+            exit 1
+          fi
+          if [ "$CURRENT_REF" = "refs/heads/main" ] || [ "$CURRENT_REF" = "refs/heads/master" ]; then
+            echo "Refusing: must not run from main/master"
+            exit 1
+          fi
+          if [ "$CURRENT_REF" != "refs/heads/staging" ]; then
+            echo "Refusing: ref must be refs/heads/staging (got $CURRENT_REF)"
+            exit 1
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm install --legacy-peer-deps
+
+      - name: Verify staging D1 identity
+        run: |
+          set -euo pipefail
+          EXPECTED_ID="c736292f-95c3-48c9-bcdd-afa891c416f8"
+          FORBIDDEN_PROD_ID="93135e98-d2c6-4986-9aa1-610ee06243da"
+          ACTUAL_ID="$(grep -E 'database_id' wrangler.jsonc | tail -n 1 | sed -E 's/.*"([0-9a-f-]{36})".*/\1/')"
+          echo "Expected staging D1 ID: $EXPECTED_ID"
+          echo "Parsed staging D1 ID:   $ACTUAL_ID"
+          if [ "$ACTUAL_ID" != "$EXPECTED_ID" ]; then
+            echo "STOP: staging database_id mismatch"
+            exit 1
+          fi
+          if [ "$ACTUAL_ID" = "$FORBIDDEN_PROD_ID" ]; then
+            echo "STOP: production D1 id is forbidden"
+            exit 1
+          fi
+          echo "Identity check PASS"
+          ls -la database/migrations/
+
+      - name: Apply staging D1 migrations only
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_STAGING }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CLOUDFLARE_API_TOKEN}" ]; then
+            echo "STOP: CLOUDFLARE_API_TOKEN_STAGING missing"
+            exit 1
+          fi
+          if [ -z "${CLOUDFLARE_ACCOUNT_ID}" ]; then
+            echo "STOP: CLOUDFLARE_ACCOUNT_ID missing"
+            exit 1
+          fi
+          npx wrangler d1 migrations apply DB --env staging --remote
+
+      - name: Post-migration read-only verification
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_STAGING }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          echo "======== sqlite_master ========"
+          npx wrangler d1 execute DB --env staging --remote --command "SELECT name, type FROM sqlite_master WHERE type IN ('table','view') ORDER BY name;"
+          echo "======== d1_migrations ========"
+          npx wrangler d1 execute DB --env staging --remote --command "SELECT * FROM d1_migrations ORDER BY id;"
+          echo "======== foreign_key_check ========"
+          npx wrangler d1 execute DB --env staging --remote --command "PRAGMA foreign_key_check;"
+          echo "Migration verification finished (read-only). No deploy."

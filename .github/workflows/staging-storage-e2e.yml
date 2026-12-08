@@ -14,9 +14,10 @@ on:
         default: false
         type: boolean
 
+# Do not cancel in-progress runs — cancellation can leave test objects behind
 concurrency:
   group: staging-storage-e2e
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -47,7 +48,10 @@ jobs:
         with:
           node-version: "24"
 
-      - name: Guard staging URL
+      - name: Unit tests for URL guards and helpers
+        run: node --test scripts/staging-storage-e2e-guards.test.mjs
+
+      - name: Guard staging URL (exact allowlist)
         env:
           STAGING_APP_URL: ${{ vars.STAGING_APP_URL }}
         run: |
@@ -56,17 +60,10 @@ jobs:
             echo "Missing vars.STAGING_APP_URL in environment staging"
             exit 1
           fi
-          case "$STAGING_APP_URL" in
-            https://nova-hosting.somwang4874.workers.dev*|http://nova-hosting.somwang4874.workers.dev*)
-              echo "Refusing production APP_URL"
-              exit 1
-              ;;
-          esac
-          echo "$STAGING_APP_URL" | grep -Eqi 'stg|staging' || {
-            echo "STAGING_APP_URL must contain stg or staging"
-            exit 1
-          }
-          echo "URL guard OK"
+          node -e "
+            const { assertStagingAppUrl } = await import('./scripts/staging-storage-e2e.mjs');
+            console.log(assertStagingAppUrl(process.env.STAGING_APP_URL));
+          "
 
       - name: Run storage E2E
         env:
@@ -74,13 +71,25 @@ jobs:
           STAGING_E2E_USER_EMAIL: ${{ secrets.STAGING_E2E_USER_EMAIL }}
           STAGING_E2E_USER_PASSWORD: ${{ secrets.STAGING_E2E_USER_PASSWORD }}
           STAGING_E2E_ACCOUNT_ID: ${{ secrets.STAGING_E2E_ACCOUNT_ID }}
+          STAGING_E2E_USER_B_EMAIL: ${{ secrets.STAGING_E2E_USER_B_EMAIL }}
+          STAGING_E2E_USER_B_PASSWORD: ${{ secrets.STAGING_E2E_USER_B_PASSWORD }}
+          STAGING_E2E_ACCOUNT_B_ID: ${{ secrets.STAGING_E2E_ACCOUNT_B_ID }}
           STAGING_E2E_RUN_BACKUP: ${{ github.event.inputs.run_backup }}
         run: |
           set -euo pipefail
-          # Never print secret values
-          if [ -z "${STAGING_E2E_USER_EMAIL:-}" ] || [ -z "${STAGING_E2E_USER_PASSWORD:-}" ]; then
-            echo "Missing STAGING_E2E_USER_EMAIL or STAGING_E2E_USER_PASSWORD in environment staging"
-            echo "Create a dedicated non-super_admin test user on staging, then add those secrets."
+          missing=
+          for name in \
+            STAGING_E2E_USER_EMAIL STAGING_E2E_USER_PASSWORD STAGING_E2E_ACCOUNT_ID \
+            STAGING_E2E_USER_B_EMAIL STAGING_E2E_USER_B_PASSWORD STAGING_E2E_ACCOUNT_B_ID
+          do
+            eval "val=\$${name}"
+            if [ -z "${val:-}" ]; then
+              missing="${missing} ${name}"
+            fi
+          done
+          if [ -n "${missing}" ]; then
+            echo "BLOCKED: missing environment staging secrets:${missing}"
+            echo "Create two dedicated non-super_admin staging users with separate hosting accounts."
             exit 1
           fi
           node scripts/staging-storage-e2e.mjs

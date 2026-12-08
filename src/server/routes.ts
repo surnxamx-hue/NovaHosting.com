@@ -992,7 +992,7 @@ export function createApiRouter(options: { mailSender?: MailSender } = {}): expr
     const token = await createSessionForUser(userId, ip, req.headers['user-agent'] || 'Browser', false);
     await logActivity(userId, cleanEmail, 'auth.register', 'user', String(userId), ip, 'Customer registered');
     try {
-      const appUrl = (getRuntimeVariable('APP_URL') || 'http://localhost:3000').replace(/\\/$/, '');
+      const appUrl = (getRuntimeVariable('APP_URL') || 'http://localhost:3000').replace(/\/$/, '');
       const link = appUrl + '/verify-email?token=' + encodeURIComponent(verifyToken);
       await mailSender.send({ to: cleanEmail, subject: 'Verify your NOVA Hosting email address',
         text: 'Use this link to verify your email address. It expires in 24 hours: ' + link });

@@ -35,18 +35,41 @@ test('Resend adapter sends through mocked fetch and rejects non-2xx responses', 
   }
 });
 
-test('production rejects log-only and missing mail configuration', () => {
+test('production mail misconfiguration does not prevent router startup but blocks delivery', async () => {
   const oldNodeEnv = process.env.NODE_ENV;
   const oldProvider = process.env.MAIL_PROVIDER;
+  const oldKey = process.env.MAIL_API_KEY;
+  const oldFrom = process.env.MAIL_FROM;
   process.env.NODE_ENV = 'production';
   process.env.MAIL_PROVIDER = 'log';
+  delete process.env.MAIL_API_KEY;
+  delete process.env.MAIL_FROM;
   try {
-    assert.throws(() => createMailSender(), /production requires MAIL_PROVIDER=resend/);
+    // Router construction must remain safe even when mail credentials are absent.
+    const sender = createMailSender();
+    await assert.rejects(
+      () => sender.send({ to: 'person@example.test', subject: 'Test', text: 'No delivery' }),
+      /production requires MAIL_PROVIDER=resend/
+    );
+
     delete process.env.MAIL_PROVIDER;
-    assert.throws(() => createMailSender(), /MAIL_PROVIDER must be/);
+    const missingProviderSender = createMailSender();
+    await assert.rejects(
+      () => missingProviderSender.send({ to: 'person@example.test', subject: 'Test', text: 'No delivery' }),
+      /MAIL_PROVIDER must be/
+    );
+
+    process.env.MAIL_PROVIDER = 'resend';
+    const missingCredentialsSender = createMailSender();
+    await assert.rejects(
+      () => missingCredentialsSender.send({ to: 'person@example.test', subject: 'Test', text: 'No delivery' }),
+      /MAIL_API_KEY and MAIL_FROM are required/
+    );
   } finally {
     if (oldNodeEnv === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = oldNodeEnv;
     if (oldProvider === undefined) delete process.env.MAIL_PROVIDER; else process.env.MAIL_PROVIDER = oldProvider;
+    if (oldKey === undefined) delete process.env.MAIL_API_KEY; else process.env.MAIL_API_KEY = oldKey;
+    if (oldFrom === undefined) delete process.env.MAIL_FROM; else process.env.MAIL_FROM = oldFrom;
   }
 });
 

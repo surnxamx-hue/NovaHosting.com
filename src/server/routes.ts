@@ -87,6 +87,8 @@ async function logActivity(
   `).run(userId, actorEmail, action, targetType, targetId, ip, detail);
 }
 
+let atomicQueue: Promise<void> = Promise.resolve();
+
 async function runAtomic(
   d1Statements: Array<{ sql: string; params: unknown[] }>,
   operation: () => Promise<void>,
@@ -96,13 +98,23 @@ async function runAtomic(
     return;
   }
 
-  await db.exec('BEGIN');
+  // The SQLite connection and Postgres transaction client are shared; serialize
+  // transaction scopes so concurrent requests cannot interleave BEGIN/COMMIT.
+  const previous = atomicQueue;
+  let release!: () => void;
+  atomicQueue = new Promise<void>((resolve) => { release = resolve; });
+  await previous;
   try {
-    await operation();
-    await db.exec('COMMIT');
-  } catch (error) {
-    await db.exec('ROLLBACK');
-    throw error;
+    await db.exec('BEGIN');
+    try {
+      await operation();
+      await db.exec('COMMIT');
+    } catch (error) {
+      await db.exec('ROLLBACK');
+      throw error;
+    }
+  } finally {
+    release();
   }
 }
 
@@ -979,6 +991,12 @@ export function createApiRouter(options: { mailSender?: MailSender } = {}): expr
 
     const token = await createSessionForUser(userId, ip, req.headers['user-agent'] || 'Browser', false);
     await logActivity(userId, cleanEmail, 'auth.register', 'user', String(userId), ip, 'Customer registered');
+    try {
+      const appUrl = (getRuntimeVariable('APP_URL') || 'http://localhost:3000').replace(/\\/$/, '');
+      const link = appUrl + '/verify-email?token=' + encodeURIComponent(verifyToken);
+      await mailSender.send({ to: cleanEmail, subject: 'Verify your NOVA Hosting email address',
+        text: 'Use this link to verify your email address. It expires in 24 hours: ' + link });
+    } catch (error) { logMailFailure(error, cleanEmail); }
 
     res.status(201).json({
       token,

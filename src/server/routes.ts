@@ -1140,7 +1140,7 @@ export function createApiRouter(options: { mailSender?: MailSender } = {}): expr
     const rawToken = crypto.randomBytes(24).toString('hex');
     const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
     const expiresAt = new Date(Date.now() + 30 * 60_000).toISOString();
-    const backgroundTask = (async () => {
+    const backgroundTask = Promise.resolve().then(async () => {
       if (!user) return;
       try {
         await db.prepare('INSERT INTO password_resets (user_id, token_hash, expires_at) VALUES (?, ?, ?)').run(user.id, tokenHash, expiresAt);
@@ -1155,7 +1155,7 @@ export function createApiRouter(options: { mailSender?: MailSender } = {}): expr
       } catch (error) {
         logMailFailure(error, user.email);
       }
-    })();
+    });
     scheduleBackgroundTask(backgroundTask);
     res.json({ ok: true, message: 'If an account matches this email, a password reset link will be sent.' });
   });

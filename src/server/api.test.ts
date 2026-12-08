@@ -31,6 +31,16 @@ const { createApiRouter } = await import('./routes');
 let server: http.Server;
 let baseUrl = '';
 const originalLoadavg = os.loadavg;
+const deliveredMessages: Array<{ to: string; subject: string; text: string }> = [];
+let failMailDelivery = false;
+let mailSendGate: Promise<void> | null = null;
+let mailSendStarted = 0;
+const fakeMailSender = { async send(message: { to: string; subject: string; text: string }) {
+  mailSendStarted += 1;
+  deliveredMessages.push({ to: message.to, subject: message.subject, text: message.text });
+  if (failMailDelivery) throw new Error('Mock delivery failure');
+  if (mailSendGate) await mailSendGate;
+}};
 
 const runId = crypto.randomBytes(4).toString('hex');
 const createdUserIds: number[] = [];
@@ -68,13 +78,19 @@ async function api(
   return { status: res.status, json, raw };
 }
 
+async function waitForMailSendCount(expected: number): Promise<void> {
+  const deadline = Date.now() + 2_000;
+  while (mailSendStarted < expected && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.ok(mailSendStarted >= expected, 'background mail sender did not start in time');
+}
+
 test.before(async () => {
   initSchemaAndSeed();
   // Keep provisioning tests deterministic; the seed metric above still uses the real host load.
   os.loadavg = () => [0, 0, 0];
   const app = express();
   app.use(express.json({ limit: '16mb' }));
-  app.use('/api', createApiRouter());
+  app.use('/api', createApiRouter({ mailSender: fakeMailSender }));
 
   await new Promise<void>((resolve) => {
     server = app.listen(0, '127.0.0.1', () => {
@@ -373,13 +389,89 @@ test('Auth, RBAC, Public vs Admin PHP bundle export, and session revocation', as
     },
   });
   assert.equal(regB.status, 201);
-  createdUserIds.push((regB.json.user as { id: number }).id);
+  const userBId = (regB.json.user as { id: number }).id;
+  createdUserIds.push(userBId);
 
-  // Password reset flow must invalidate active sessions
+  // Email verification sends a token, consumes it once, and applies pending_email.
+  const pendingEmail = 'verified-' + runId + '@example.test';
+  const verificationRequest = await api('POST', '/auth/request-email-verification', {
+    token: String(regB.json.token), body: { newEmail: pendingEmail },
+  });
+  assert.equal(verificationRequest.status, 200);
+  const verificationMessage = deliveredMessages.at(-1);
+  assert.ok(verificationMessage?.text.includes('/verify-email?token='));
+  const verificationToken = new URL(verificationMessage!.text.split(' ').find((part) => part.includes('/verify-email?token='))!).searchParams.get('token')!;
+  const verified = await api('POST', '/auth/verify-email', { token: String(regB.json.token), body: { token: verificationToken } });
+  assert.equal(verified.status, 200);
+  assert.equal(verified.json.email, pendingEmail);
+  assert.equal((db.prepare('SELECT email FROM users WHERE id = ?').get(userBId) as { email: string }).email, pendingEmail);
+  const reusedVerification = await api('POST', '/auth/verify-email', { token: String(regB.json.token), body: { token: verificationToken } });
+  assert.equal(reusedVerification.status, 400);
+  const wrongVerification = await api('POST', '/auth/verify-email', { token: String(regB.json.token), body: { token: 'wrong-' + runId } });
+  assert.equal(wrongVerification.status, 400);
+  const expiredVerificationToken = 'expired-verification-' + runId;
+  db.prepare('INSERT INTO email_verifications (user_id, pending_email, token_hash, expires_at) VALUES (?, ?, ?, ?)').run(
+    userBId, 'expired-' + runId + '@example.test',
+    crypto.createHash('sha256').update(expiredVerificationToken).digest('hex'),
+    new Date(Date.now() - 60_000).toISOString()
+  );
+  const expiredVerification = await api('POST', '/auth/verify-email', { token: String(regB.json.token), body: { token: expiredVerificationToken } });
+  assert.equal(expiredVerification.status, 409);
+
+  // Verify uniqueness again at consumption time (simulates a concurrent claim after request).
+  const collisionEmail = 'collision-' + runId + '@example.test';
+  const collisionRequest = await api('POST', '/auth/request-email-verification', {
+    token: String(regB.json.token), body: { newEmail: collisionEmail },
+  });
+  assert.equal(collisionRequest.status, 200);
+  const collisionMessage = deliveredMessages.at(-1)!;
+  const collisionToken = new URL(collisionMessage.text.split(' ').find((part) => part.includes('/verify-email?token='))!).searchParams.get('token')!;
+  db.prepare('UPDATE users SET email = ? WHERE id = ?').run(collisionEmail, userA.id);
+  const collisionVerify = await api('POST', '/auth/verify-email', { token: String(regB.json.token), body: { token: collisionToken } });
+  assert.equal(collisionVerify.status, 409);
+  db.prepare('UPDATE users SET email = ? WHERE id = ?').run(emailA, userA.id);
+
+  // Known and unknown addresses receive the same neutral response; delivery runs in background.
+  const forgotSendCount = mailSendStarted;
   const forgot = await api('POST', '/auth/forgot-password', { body: { email: emailA } });
+  const forgotUnknown = await api('POST', '/auth/forgot-password', { body: { email: 'not-registered-' + runId + '@example.test' } });
   assert.equal(forgot.status, 200);
+  assert.deepEqual(forgot.json, forgotUnknown.json);
+  await waitForMailSendCount(forgotSendCount + 1);
+  assert.equal(deliveredMessages.at(-1)?.to, emailA);
 
-  // Issue a deterministic reset token directly into password_resets for userA to test reset-password
+  // Provider failure must not alter the neutral response.
+  const failedSendCount = mailSendStarted;
+  failMailDelivery = true;
+  const failedDeliveryResponse = await api('POST', '/auth/forgot-password', { body: { email: emailA } });
+  assert.deepEqual(failedDeliveryResponse.json, forgotUnknown.json);
+  await waitForMailSendCount(failedSendCount + 1);
+  failMailDelivery = false;
+
+  // Invalid, expired, and already-used reset tokens must be rejected.
+  const wrongReset = await api('POST', '/auth/reset-password', {
+    body: { email: emailA, token: 'wrong-' + runId, newPassword: 'UpdatedPassword9!' },
+  });
+  assert.equal(wrongReset.status, 400);
+  const expiredResetToken = 'expired-' + runId;
+  db.prepare('INSERT INTO password_resets (user_id, token_hash, expires_at) VALUES (?, ?, ?)').run(
+    userA.id, crypto.createHash('sha256').update(expiredResetToken).digest('hex'), new Date(Date.now() - 60_000).toISOString()
+  );
+  const expiredReset = await api('POST', '/auth/reset-password', {
+    body: { email: emailA, token: expiredResetToken, newPassword: 'UpdatedPassword9!' },
+  });
+  assert.equal(expiredReset.status, 400);
+  const usedResetToken = 'used-' + runId;
+  db.prepare('INSERT INTO password_resets (user_id, token_hash, expires_at, used_at) VALUES (?, ?, ?, ?)').run(
+    userA.id, crypto.createHash('sha256').update(usedResetToken).digest('hex'),
+    new Date(Date.now() + 600_000).toISOString(), new Date().toISOString()
+  );
+  const usedReset = await api('POST', '/auth/reset-password', {
+    body: { email: emailA, token: usedResetToken, newPassword: 'UpdatedPassword9!' },
+  });
+  assert.equal(usedReset.status, 400);
+
+  // Issue a deterministic reset token directly into password_resets to test atomic single-use.
   const resetToken = `rst-${runId}-${crypto.randomBytes(6).toString('hex')}`;
   const resetHash = crypto.createHash('sha256').update(resetToken).digest('hex');
   db.prepare('INSERT INTO password_resets (user_id, token_hash, expires_at) VALUES (?, ?, ?)').run(
@@ -388,14 +480,12 @@ test('Auth, RBAC, Public vs Admin PHP bundle export, and session revocation', as
     new Date(Date.now() + 600_000).toISOString()
   );
 
-  const resetRes = await api('POST', '/auth/reset-password', {
-    body: {
-      email: emailA,
-      token: resetToken,
-      newPassword: 'UpdatedPassword9!',
-    },
-  });
-  assert.equal(resetRes.status, 200);
+  const concurrentResetResults = await Promise.all([
+    api('POST', '/auth/reset-password', { body: { email: emailA, token: resetToken, newPassword: 'UpdatedPassword9!' } }),
+    api('POST', '/auth/reset-password', { body: { email: emailA, token: resetToken, newPassword: 'UpdatedPassword9!' } }),
+  ]);
+  assert.equal(concurrentResetResults.filter((result) => result.status === 200).length, 1);
+  assert.equal(concurrentResetResults.filter((result) => result.status === 400).length, 1);
 
   // Old tokenA must now be rejected (session invalidated on password reset)
   const staleMe = await api('GET', '/auth/me', { token: tokenA });
@@ -1018,3 +1108,52 @@ test('Unified cluster storage pool, vRAM allocation, and package-free hosting pr
 });
 
 
+
+test('concurrent email verification consumes a token exactly once', async () => {
+  const accountEmail = 'verify-race-' + runId + '@example.test';
+  const registration = await api('POST', '/auth/register', {
+    body: { email: accountEmail, password: 'VerifyRacePass9!', fullName: 'Verification Race' },
+  });
+  assert.equal(registration.status, 201);
+  createdUserIds.push((registration.json.user as { id: number }).id);
+
+  const pendingEmail = 'verify-race-pending-' + runId + '@example.test';
+  const request = await api('POST', '/auth/request-email-verification', {
+    token: String(registration.json.token), body: { newEmail: pendingEmail },
+  });
+  assert.equal(request.status, 200);
+  const message = deliveredMessages.at(-1)!;
+  const token = new URL(message.text.split(' ').find((part) => part.includes('/verify-email?token='))!).searchParams.get('token')!;
+
+  const results = await Promise.all([
+    api('POST', '/auth/verify-email', { body: { token } }),
+    api('POST', '/auth/verify-email', { body: { token } }),
+  ]);
+  assert.equal(results.filter((result) => result.status === 200).length, 1);
+  assert.equal(results.filter((result) => result.status !== 200).length, 1);
+});
+
+test('forgot-password response does not wait for a slow mocked mail sender', async () => {
+  const accountEmail = 'slow-forgot-' + runId + '@example.test';
+  const registration = await api('POST', '/auth/register', {
+    body: { email: accountEmail, password: 'SlowForgotPass9!', fullName: 'Slow Mail Test' },
+  });
+  assert.equal(registration.status, 201);
+  createdUserIds.push((registration.json.user as { id: number }).id);
+
+  let releaseSlowSend!: () => void;
+  mailSendGate = new Promise<void>((resolve) => { releaseSlowSend = resolve; });
+  const beforeSendCount = mailSendStarted;
+  try {
+    const response = await Promise.race([
+      api('POST', '/auth/forgot-password', { body: { email: accountEmail } }),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 750)),
+    ]);
+    assert.ok(response, 'forgot-password waited for the slow mocked sender');
+    assert.equal(response.status, 200);
+    await waitForMailSendCount(beforeSendCount + 1);
+  } finally {
+    releaseSlowSend();
+    mailSendGate = null;
+  }
+});

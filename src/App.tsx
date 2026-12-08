@@ -7,8 +7,9 @@ import { PublicSite } from './components/PublicSite';
 import { AuthView } from './components/AuthView';
 import { CustomerPortal } from './components/CustomerPortal';
 import { AdminPortal } from './components/AdminPortal';
+import { AuthTokenPage } from './components/AuthTokenPage';
 
-type AppView = 'public' | 'auth' | 'customer' | 'admin';
+type AppView = 'public' | 'auth' | 'customer' | 'admin' | 'token';
 type AuthMode = 'login' | 'register' | 'admin';
 
 function normalizePath(pathname: string): string {
@@ -30,6 +31,9 @@ function pathToState(pathname: string): { view: AppView; authMode: AuthMode } {
       return { view: 'customer', authMode: 'login' };
     case '/admin':
       return { view: 'admin', authMode: 'admin' };
+    case '/reset-password':
+    case '/verify-email':
+      return { view: 'token', authMode: 'login' };
     case '/home':
     default:
       return { view: 'public', authMode: 'login' };
@@ -46,6 +50,8 @@ function viewToPath(view: AppView, authMode: AuthMode): string {
       return '/dashboard';
     case 'admin':
       return '/admin';
+    case 'token':
+      return normalizePath(window.location.pathname);
     case 'public':
     default:
       return '/home';
@@ -217,6 +223,10 @@ export default function App() {
 
   return (
     <>
+      {view === 'token' && (
+        <AuthTokenPage mode={window.location.pathname === '/verify-email' ? 'verify' : 'reset'} lang={lang} />
+      )}
+
       {view === 'public' && (
         <PublicSite
           storagePool={storagePool}

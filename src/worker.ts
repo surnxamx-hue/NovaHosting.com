@@ -4,8 +4,10 @@ import { configureD1Database } from './server/d1-runtime';
 import { configureObjectBucket } from './server/object-storage';
 import { createOptionalSupabaseStorageBinding } from './server/s3-object-storage';
 import { evaluateOrigin } from './lib/origin';
+import { waitForBackgroundTasks } from './server/request-background';
 
 async function createHandler(env: Cloudflare.Env): Promise<ExportedHandler<Cloudflare.Env>> {
+  const mailEnv = env as Cloudflare.Env & { MAIL_PROVIDER?: string; MAIL_API_KEY?: string; MAIL_FROM?: string };
   configureD1Database(env.DB, {
     APP_URL: env.APP_URL,
     ADMIN_PASSCODE: env.ADMIN_PASSCODE,
@@ -13,6 +15,10 @@ async function createHandler(env: Cloudflare.Env): Promise<ExportedHandler<Cloud
     CLOUDFLARE_API_TOKEN: env.CLOUDFLARE_API_TOKEN,
     NODE_AGENT_SHARED_SECRET: env.NODE_AGENT_SHARED_SECRET,
     PAYMENT_WEBHOOK_SECRET: env.PAYMENT_WEBHOOK_SECRET,
+    MAIL_PROVIDER: mailEnv.MAIL_PROVIDER,
+    MAIL_API_KEY: mailEnv.MAIL_API_KEY,
+    MAIL_FROM: mailEnv.MAIL_FROM,
+    NODE_ENV: 'production',
   });
   const objectStorage = createOptionalSupabaseStorageBinding({
     endpoint: env.SUPABASE_S3_ENDPOINT,
@@ -77,6 +83,8 @@ export default {
     handlerPromise ??= createHandler(env);
     const handler = await handlerPromise;
     if (!handler.fetch) throw new Error('Cloudflare Node HTTP server handler has no fetch handler.');
-    return handler.fetch(request, env, ctx);
+    const response = await handler.fetch(request, env, ctx);
+    ctx.waitUntil(waitForBackgroundTasks());
+    return response;
   },
 };

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createMailSender } from './mail-sender';
+import { clearMailOutboxForTests, createMailSender, getMailOutboxForTests } from './mail-sender';
 
 test('Resend adapter sends through mocked fetch and rejects non-2xx responses', async () => {
   const oldProvider = process.env.MAIL_PROVIDER;
@@ -45,6 +45,37 @@ test('production rejects log-only and missing mail configuration', () => {
     delete process.env.MAIL_PROVIDER;
     assert.throws(() => createMailSender(), /MAIL_PROVIDER must be/);
   } finally {
+    if (oldNodeEnv === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = oldNodeEnv;
+    if (oldProvider === undefined) delete process.env.MAIL_PROVIDER; else process.env.MAIL_PROVIDER = oldProvider;
+  }
+});
+
+test('log provider keeps full messages only in the test outbox and prints masked metadata', async () => {
+  const oldNodeEnv = process.env.NODE_ENV;
+  const oldProvider = process.env.MAIL_PROVIDER;
+  const originalInfo = console.info;
+  const consoleCalls: unknown[][] = [];
+  process.env.NODE_ENV = 'test';
+  process.env.MAIL_PROVIDER = 'log';
+  console.info = (...args: unknown[]) => { consoleCalls.push(args); };
+  clearMailOutboxForTests();
+  const message = {
+    to: 'private.person@example.test',
+    subject: 'Reset your password',
+    text: 'https://nova.example/reset-password?token=super-secret-token',
+  };
+  try {
+    await createMailSender().send(message);
+    assert.deepEqual(getMailOutboxForTests(), [message]);
+    assert.equal(consoleCalls.length, 1);
+    const loggedMetadata = consoleCalls[0][1] as Record<string, unknown>;
+    assert.deepEqual(Object.keys(loggedMetadata).sort(), ['recipient', 'subject']);
+    assert.equal(loggedMetadata.recipient, 'p***@example.test');
+    assert.equal(loggedMetadata.subject, message.subject);
+    assert.doesNotMatch(JSON.stringify(consoleCalls), /private\\.person|super-secret-token|nova\\.example/);
+  } finally {
+    clearMailOutboxForTests();
+    console.info = originalInfo;
     if (oldNodeEnv === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = oldNodeEnv;
     if (oldProvider === undefined) delete process.env.MAIL_PROVIDER; else process.env.MAIL_PROVIDER = oldProvider;
   }

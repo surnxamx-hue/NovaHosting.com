@@ -193,17 +193,17 @@ export function PublicSite({
 
   const stats = [
     {
-      v: storagePool ? `${Math.round(storagePool.availableClusterDiskMb / 1024)} GB` : '652 GB',
+      v: storagePool ? `${Math.round(storagePool.availableClusterDiskMb / 1024)} GB` : '—',
       l: t(lang, 'พื้นที่ NVMe ว่าง', 'Free NVMe'),
       icon: HardDrive,
     },
     {
-      v: storagePool ? `${Math.round(storagePool.totalClusterRamMb / 1024)} GB` : '12 GB',
+      v: storagePool ? `${Math.round(storagePool.totalClusterRamMb / 1024)} GB` : '—',
       l: 'RAM',
       icon: Cpu,
     },
     {
-      v: storagePool ? `${storagePool.onlineNodesCount}` : '1',
+      v: storagePool ? `${storagePool.onlineNodesCount}` : '—',
       l: t(lang, 'โหนดออนไลน์', 'Nodes Online'),
       icon: Server,
     },
@@ -558,9 +558,9 @@ export function PublicSite({
                   </div>
                   <div className="space-y-3">
                     {[
-                      { label: 'NVMe Pool', value: storagePool ? `${Math.round(storagePool.availableClusterDiskMb / 1024)} GB free` : '652 GB' },
-                      { label: 'Nodes', value: storagePool ? `${storagePool.onlineNodesCount} online` : '1 online' },
-                      { label: 'Scheduler', value: 'Healthy' },
+                      { label: 'NVMe Pool', value: storagePool ? `${Math.round(storagePool.availableClusterDiskMb / 1024)} GB free` : '—' },
+                      { label: 'Nodes', value: storagePool ? `${storagePool.onlineNodesCount} online` : '—' },
+                      { label: 'Scheduler', value: '—' },
                       { label: 'PHP Runtime', value: '8.2 / 8.3' },
                     ].map((row) => (
                       <div

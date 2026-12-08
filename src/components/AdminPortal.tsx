@@ -22,6 +22,7 @@ import {
   X,
   Plus,
   CheckCircle2,
+  Package,
 } from 'lucide-react';
 import { apiRequest, downloadWithAuth } from '../api/client';
 import type { ServerNodeItem, User } from '../types';
@@ -33,6 +34,7 @@ import { type Locale, t as tr } from '../i18n/translations';
 type AdminTab =
   | 'dashboard'
   | 'users'
+  | 'plans'
   | 'hosting'
   | 'websites'
   | 'domains'
@@ -53,6 +55,7 @@ type AdminTab =
 const ADMIN_NAV: Array<{ id: AdminTab; labelTh: string; labelEn: string; icon: typeof LayoutDashboard }> = [
   { id: 'dashboard', labelTh: 'แดชบอร์ด', labelEn: 'Dashboard', icon: LayoutDashboard },
   { id: 'users', labelTh: 'ผู้ใช้งาน', labelEn: 'Users', icon: Users },
+  { id: 'plans', labelTh: 'แพ็กเกจโฮสติ้ง', labelEn: 'Hosting Plans', icon: Package },
   { id: 'hosting', labelTh: 'บัญชีโฮสติ้ง', labelEn: 'Hosting Accounts', icon: Layers },
   { id: 'websites', labelTh: 'เว็บไซต์', labelEn: 'Websites', icon: Globe },
   { id: 'domains', labelTh: 'โดเมน', labelEn: 'Domains', icon: Globe },
@@ -97,6 +100,13 @@ export function AdminPortal({
 
   const [stats, setStats] = useState<Record<string, number>>({});
   const [usersList, setUsersList] = useState<Array<Record<string, unknown>>>([]);
+  const [plansList, setPlansList] = useState<Array<Record<string, unknown>>>([]);
+  const [newPlanName, setNewPlanName] = useState('');
+  const [newPlanSlug, setNewPlanSlug] = useState('');
+  const [newPlanTier, setNewPlanTier] = useState<'free' | 'premium'>('premium');
+  const [newPlanDiskMb, setNewPlanDiskMb] = useState(1024);
+  const [newPlanBandwidthMb, setNewPlanBandwidthMb] = useState(10240);
+  const [newPlanMonthlyPrice, setNewPlanMonthlyPrice] = useState(0);
   const [hostingData, setHostingData] = useState<{
     accounts: Array<Record<string, unknown>>;
     websites: Array<Record<string, unknown>>;
@@ -198,6 +208,10 @@ export function AdminPortal({
         if (userStatusFilter) qs.set('status', userStatusFilter);
         const res = await apiRequest<{ users: Array<Record<string, unknown>> }>(`/admin/users?${qs.toString()}`);
         setUsersList(res.users);
+      }
+      if (currentTab === 'plans') {
+        const res = await apiRequest<{ plans: Array<Record<string, unknown>> }>('/admin/plans');
+        setPlansList(res.plans);
       }
       if (['hosting', 'websites', 'domains', 'ssl', 'backups'].includes(currentTab)) {
         const [res, nd, dbs] = await Promise.all([
@@ -686,6 +700,89 @@ export function AdminPortal({
                     </tbody>
                   </table>
                 </div>
+              </div>
+            </div>
+          )}
+
+          {/* HOSTING PLAN MANAGEMENT */}
+          {tab === 'plans' && (
+            <div className="space-y-5">
+              <form
+                onSubmit={async (event: FormEvent) => {
+                  event.preventDefault();
+                  try {
+                    await apiRequest('/admin/plans', {
+                      method: 'POST',
+                      body: JSON.stringify({
+                        name: newPlanName,
+                        slug: newPlanSlug,
+                        tierType: newPlanTier,
+                        diskMb: newPlanDiskMb,
+                        bandwidthMb: newPlanBandwidthMb,
+                        maxWebsites: 1,
+                        maxDatabases: 1,
+                        maxDomains: 1,
+                        maxSubdomains: 2,
+                        monthlyPriceThb: newPlanMonthlyPrice,
+                        annualPriceThb: 0,
+                      }),
+                    });
+                    setNewPlanName('');
+                    setNewPlanSlug('');
+                    setNewPlanDiskMb(1024);
+                    setNewPlanBandwidthMb(10240);
+                    setNewPlanMonthlyPrice(0);
+                    onNotify('success', tr(lang, 'สร้างแพ็กเกจแล้ว', 'Hosting plan created'));
+                    await loadTab('plans');
+                  } catch (err) {
+                    onNotify('error', tr(lang, 'สร้างแพ็กเกจไม่สำเร็จ', 'Could not create plan'), err instanceof Error ? err.message : 'Error');
+                  }
+                }}
+                className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111622] p-4"
+              >
+                <div>
+                  <label className="block text-xs text-slate-500 mb-1">{tr(lang, 'ชื่อแพ็กเกจ', 'Plan name')}</label>
+                  <input required value={newPlanName} onChange={(e) => setNewPlanName(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent px-3 py-2 text-xs" />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-500 mb-1">Slug</label>
+                  <input required pattern="[a-zA-Z0-9-]+" value={newPlanSlug} onChange={(e) => setNewPlanSlug(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent px-3 py-2 text-xs font-mono" />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-500 mb-1">{tr(lang, 'ประเภท', 'Tier')}</label>
+                  <select value={newPlanTier} onChange={(e) => setNewPlanTier(e.target.value as 'free' | 'premium')} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent px-3 py-2 text-xs">
+                    <option value="free">Free</option><option value="premium">Premium</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-500 mb-1">{tr(lang, 'พื้นที่ดิสก์ (MB)', 'Disk quota (MB)')}</label>
+                  <input type="number" min={1} required value={newPlanDiskMb} onChange={(e) => setNewPlanDiskMb(Number(e.target.value))} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent px-3 py-2 text-xs" />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-500 mb-1">{tr(lang, 'แบนด์วิดท์ (MB)', 'Bandwidth (MB)')}</label>
+                  <input type="number" min={1} required value={newPlanBandwidthMb} onChange={(e) => setNewPlanBandwidthMb(Number(e.target.value))} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent px-3 py-2 text-xs" />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-500 mb-1">{tr(lang, 'ราคาต่อเดือน (THB)', 'Monthly price (THB)')}</label>
+                  <input type="number" min={0} required value={newPlanMonthlyPrice} onChange={(e) => setNewPlanMonthlyPrice(Number(e.target.value))} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent px-3 py-2 text-xs" />
+                </div>
+                <div className="sm:col-span-2 xl:col-span-3 flex justify-end">
+                  <button type="submit" className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white"><Plus className="h-3.5 w-3.5" />{tr(lang, 'เพิ่มแพ็กเกจ', 'Add plan')}</button>
+                </div>
+              </form>
+              <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111622]">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-slate-200 dark:border-slate-800 text-slate-500"><tr>
+                    <th className="px-4 py-3">{tr(lang, 'แพ็กเกจ', 'Plan')}</th><th className="px-4 py-3">{tr(lang, 'ประเภท', 'Tier')}</th><th className="px-4 py-3">{tr(lang, 'ดิสก์', 'Disk')}</th><th className="px-4 py-3">{tr(lang, 'แบนด์วิดท์', 'Bandwidth')}</th><th className="px-4 py-3">{tr(lang, 'ราคา / เดือน', 'Monthly price')}</th><th className="px-4 py-3">{tr(lang, 'สถานะ', 'Status')}</th>
+                  </tr></thead>
+                  <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                    {plansList.map((plan) => <tr key={String(plan.id)}>
+                      <td className="px-4 py-3"><p className="font-semibold">{String(plan.name || '')}</p><p className="font-mono text-slate-500">{String(plan.slug || '')}</p></td>
+                      <td className="px-4 py-3">{String(plan.tier_type || '')}</td><td className="px-4 py-3 tabular-nums">{Number(plan.disk_mb || 0).toLocaleString()} MB</td><td className="px-4 py-3 tabular-nums">{Number(plan.bandwidth_mb || 0).toLocaleString()} MB</td><td className="px-4 py-3 tabular-nums">฿{Number(plan.monthly_price_thb || 0).toLocaleString()}</td><td className="px-4 py-3">{Number(plan.is_active) === 1 ? tr(lang, 'เปิดใช้งาน', 'Active') : tr(lang, 'ปิดใช้งาน', 'Inactive')}</td>
+                    </tr>)}
+                    {plansList.length === 0 && <tr><td colSpan={6} className="px-4 py-8 text-center text-slate-500">{tr(lang, 'ยังไม่มีแพ็กเกจ', 'No hosting plans found')}</td></tr>}
+                  </tbody>
+                </table>
               </div>
             </div>
           )}

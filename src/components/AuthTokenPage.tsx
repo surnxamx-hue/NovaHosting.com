@@ -86,7 +86,7 @@ export function AuthTokenPage({ mode, lang }: { mode: PageMode; lang: Locale }) 
             {message}
           </div>
         )}
-        {status === 'ready' && (
+        {status !== 'success' && Boolean(token) && (
           <form onSubmit={handleSubmit} className="space-y-4">
             {mode === 'reset' && (
               <>

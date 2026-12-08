@@ -1,0 +1,86 @@
+name: Staging Storage E2E
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_staging:
+        description: "Type staging to confirm live E2E target"
+        required: true
+        default: ""
+        type: string
+      run_backup:
+        description: "Also create a website backup (restore is never run)"
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: staging-storage-e2e
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  storage-e2e:
+    name: Staging storage upload/download/delete
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: staging
+
+    steps:
+      - name: Confirm staging only
+        env:
+          CONFIRM: ${{ github.event.inputs.confirm_staging }}
+        run: |
+          set -euo pipefail
+          if [ "$CONFIRM" != "staging" ]; then
+            echo "Refusing: confirm_staging must be exactly 'staging'"
+            exit 1
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Guard staging URL
+        env:
+          STAGING_APP_URL: ${{ vars.STAGING_APP_URL }}
+        run: |
+          set -euo pipefail
+          if [ -z "${STAGING_APP_URL:-}" ]; then
+            echo "Missing vars.STAGING_APP_URL in environment staging"
+            exit 1
+          fi
+          case "$STAGING_APP_URL" in
+            https://nova-hosting.somwang4874.workers.dev*|http://nova-hosting.somwang4874.workers.dev*)
+              echo "Refusing production APP_URL"
+              exit 1
+              ;;
+          esac
+          echo "$STAGING_APP_URL" | grep -Eqi 'stg|staging' || {
+            echo "STAGING_APP_URL must contain stg or staging"
+            exit 1
+          }
+          echo "URL guard OK"
+
+      - name: Run storage E2E
+        env:
+          STAGING_APP_URL: ${{ vars.STAGING_APP_URL }}
+          STAGING_E2E_USER_EMAIL: ${{ secrets.STAGING_E2E_USER_EMAIL }}
+          STAGING_E2E_USER_PASSWORD: ${{ secrets.STAGING_E2E_USER_PASSWORD }}
+          STAGING_E2E_ACCOUNT_ID: ${{ secrets.STAGING_E2E_ACCOUNT_ID }}
+          STAGING_E2E_RUN_BACKUP: ${{ github.event.inputs.run_backup }}
+        run: |
+          set -euo pipefail
+          # Never print secret values
+          if [ -z "${STAGING_E2E_USER_EMAIL:-}" ] || [ -z "${STAGING_E2E_USER_PASSWORD:-}" ]; then
+            echo "Missing STAGING_E2E_USER_EMAIL or STAGING_E2E_USER_PASSWORD in environment staging"
+            echo "Create a dedicated non-super_admin test user on staging, then add those secrets."
+            exit 1
+          fi
+          node scripts/staging-storage-e2e.mjs

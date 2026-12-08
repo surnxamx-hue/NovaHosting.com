@@ -19,6 +19,8 @@ import {
 } from './db';
 import { getRuntimeVariable } from './d1-runtime';
 import { createMailSender, logMailFailure, type MailSender } from './mail-sender';
+import { scheduleBackgroundTask } from './request-background';
+import { createTokenConsumeMarker } from './token-consumption';
 import {
   deleteObjectPrefix,
   copyTenantPath,
@@ -85,12 +87,6 @@ async function logActivity(
     INSERT INTO activity_logs (user_id, actor_email, action, target_type, target_id, ip_address, detail)
     VALUES (?, ?, ?, ?, ?, ?, ?)
   `).run(userId, actorEmail, action, targetType, targetId, ip, detail);
-}
-
-function uniqueTokenConsumedAt(): string {
-  const iso = new Date().toISOString();
-  const microseconds = String(crypto.randomBytes(4).readUInt32BE(0) % 1_000_000).padStart(6, '0');
-  return iso.replace(/\.(\d{3})Z$/, '.$1' + microseconds + 'Z');
 }
 
 let atomicQueue: Promise<void> = Promise.resolve();
@@ -1139,19 +1135,28 @@ export function createApiRouter(options: { mailSender?: MailSender } = {}): expr
     }
     const user = await db.prepare('SELECT id, email FROM users WHERE email = ? AND deleted_at IS NULL').get(cleanEmail) as
       | { id: number; email: string } | undefined;
-    if (user) {
-      const rawToken = crypto.randomBytes(24).toString('hex');
-      const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
-      const expiresAt = new Date(Date.now() + 30 * 60_000).toISOString();
-      await db.prepare('INSERT INTO password_resets (user_id, token_hash, expires_at) VALUES (?, ?, ?)').run(user.id, tokenHash, expiresAt);
-      await logActivity(user.id, user.email, 'auth.password_reset_requested', 'user', String(user.id), ip, 'Password reset requested');
+    // Generate the same token material for known and unknown addresses. Account-specific
+    // persistence, activity logging, and mail delivery are deliberately off the response path.
+    const rawToken = crypto.randomBytes(24).toString('hex');
+    const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+    const expiresAt = new Date(Date.now() + 30 * 60_000).toISOString();
+    const backgroundTask = (async () => {
+      if (!user) return;
       try {
+        await db.prepare('INSERT INTO password_resets (user_id, token_hash, expires_at) VALUES (?, ?, ?)').run(user.id, tokenHash, expiresAt);
+        await logActivity(user.id, user.email, 'auth.password_reset_requested', 'user', String(user.id), ip, 'Password reset requested');
         const appUrl = (getRuntimeVariable('APP_URL') || 'http://localhost:3000').replace(/\/$/, '');
         const link = appUrl + '/reset-password?email=' + encodeURIComponent(user.email) + '&token=' + encodeURIComponent(rawToken);
-        await mailSender.send({ to: user.email, subject: 'Reset your NOVA Hosting password',
-          text: 'Use this link to reset your password. It expires in 30 minutes: ' + link });
-      } catch (error) { logMailFailure(error, user.email); }
-    }
+        await mailSender.send({
+          to: user.email,
+          subject: 'Reset your NOVA Hosting password',
+          text: 'Use this link to reset your password. It expires in 30 minutes: ' + link,
+        });
+      } catch (error) {
+        logMailFailure(error, user.email);
+      }
+    })();
+    scheduleBackgroundTask(backgroundTask);
     res.json({ ok: true, message: 'If an account matches this email, a password reset link will be sent.' });
   });
 
@@ -1166,9 +1171,10 @@ export function createApiRouter(options: { mailSender?: MailSender } = {}): expr
     const row = await db.prepare('SELECT pr.id, pr.user_id FROM password_resets pr JOIN users u ON u.id = pr.user_id WHERE u.email = ? AND pr.token_hash = ? AND u.deleted_at IS NULL')
       .get(cleanEmail, tokenHash) as { id: number; user_id: number } | undefined;
     if (!row) { res.status(400).json({ error: 'Invalid or expired password reset token.' }); return; }
-    const consumedAt = uniqueTokenConsumedAt();
+    const expiresCheckAt = new Date().toISOString();
+    const consumedAt = createTokenConsumeMarker();
     const statements = [
-      { sql: 'UPDATE password_resets SET used_at = ? WHERE id = ? AND used_at IS NULL AND expires_at > ?', params: [consumedAt, row.id, consumedAt] },
+      { sql: 'UPDATE password_resets SET used_at = ? WHERE id = ? AND used_at IS NULL AND expires_at > ?', params: [consumedAt, row.id, expiresCheckAt] },
       { sql: "UPDATE users SET password_hash = ?, updated_at = datetime('now') WHERE id = ? AND EXISTS (SELECT 1 FROM password_resets WHERE id = ? AND used_at = ?)", params: [hashPassword(newPassword), row.user_id, row.id, consumedAt] },
       { sql: 'DELETE FROM sessions WHERE user_id = ? AND EXISTS (SELECT 1 FROM password_resets WHERE id = ? AND used_at = ?)', params: [row.user_id, row.id, consumedAt] },
     ];
@@ -1294,12 +1300,12 @@ export function createApiRouter(options: { mailSender?: MailSender } = {}): expr
     res.json({ ok: true, message: 'If the address can be verified, a verification link will be sent.' });
   });
 
-  router.post('/auth/verify-email', requireAuth, async (req: AuthedRequest, res) => {
+  router.post('/auth/verify-email', async (req, res) => {
     const { token } = req.body as { token?: string };
     if (!token?.trim()) { res.status(400).json({ error: 'Verification token is required.' }); return; }
     const tokenHash = crypto.createHash('sha256').update(token.trim()).digest('hex');
-    const row = await db.prepare('SELECT id, pending_email FROM email_verifications WHERE user_id = ? AND token_hash = ? AND verified_at IS NULL')
-      .get(req.user!.id, tokenHash) as { id: number; pending_email: string } | undefined;
+    const row = await db.prepare('SELECT ev.id, ev.user_id, ev.pending_email, u.email AS current_email FROM email_verifications ev JOIN users u ON u.id = ev.user_id WHERE ev.token_hash = ? AND ev.verified_at IS NULL')
+      .get(tokenHash) as { id: number; user_id: number; pending_email: string; current_email: string } | undefined;
     if (!row) { res.status(400).json({ error: 'Invalid or expired email verification token.' }); return; }
     const consumedAt = new Date().toISOString();
     const consumeSql = 'UPDATE email_verifications SET verified_at = ? WHERE id = ? AND user_id = ? AND verified_at IS NULL AND expires_at > ? AND NOT EXISTS (SELECT 1 FROM users WHERE email = ? AND id != ?)';
@@ -1307,17 +1313,17 @@ export function createApiRouter(options: { mailSender?: MailSender } = {}): expr
     try {
       if (isD1) {
         const results = await db.batch([
-          { sql: consumeSql, params: [consumedAt, row.id, req.user!.id, consumedAt, row.pending_email, req.user!.id] },
-          { sql: updateSql, params: [row.pending_email, req.user!.id, row.id, consumedAt] },
+          { sql: consumeSql, params: [consumedAt, row.id, row.user_id, expiresCheckAt, row.pending_email, row.user_id] },
+          { sql: updateSql, params: [row.pending_email, row.user_id, row.id, consumedAt] },
         ]);
         if ((results[0]?.meta?.changes ?? 0) !== 1 || (results[1]?.meta?.changes ?? 0) !== 1) {
           res.status(409).json({ error: 'Invalid, expired, or unavailable email verification token.' }); return;
         }
       } else {
         await runAtomic([], async () => {
-          const consumed = await db.prepare(consumeSql).run(consumedAt, row.id, req.user!.id, consumedAt, row.pending_email, req.user!.id);
+          const consumed = await db.prepare(consumeSql).run(consumedAt, row.id, row.user_id, expiresCheckAt, row.pending_email, row.user_id);
           if (consumed.changes !== 1) throw new Error('EMAIL_TOKEN_NOT_CONSUMED');
-          const changed = await db.prepare(updateSql).run(row.pending_email, req.user!.id, row.id, consumedAt);
+          const changed = await db.prepare(updateSql).run(row.pending_email, row.user_id, row.id, consumedAt);
           if (changed.changes !== 1) throw new Error('EMAIL_TARGET_NOT_UPDATED');
         });
       }
@@ -1327,7 +1333,7 @@ export function createApiRouter(options: { mailSender?: MailSender } = {}): expr
       }
       res.status(409).json({ error: 'Email verification could not be completed.' }); return;
     }
-    await logActivity(req.user!.id, req.user!.email, 'auth.email_verified', 'user', String(req.user!.id), getClientIp(req), 'Email address verified');
+    await logActivity(row.user_id, row.current_email, 'auth.email_verified', 'user', String(row.user_id), getClientIp(req), 'Email address verified');
     res.json({ ok: true, email: row.pending_email });
   });
 

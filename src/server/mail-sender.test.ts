@@ -20,7 +20,7 @@ test('Resend adapter sends through mocked fetch and rejects non-2xx responses', 
     await sender.send({ to: 'person@example.test', subject: 'Test', text: 'No real delivery' });
     assert.equal(captured?.url, 'https://api.resend.com/emails');
     assert.equal((captured?.init?.headers as Record<string, string>).Authorization, 'Bearer test-only-key');
-    assert.match(String(captured?.init?.body), /person@example\\.test/);
+    assert.match(String(captured?.init?.body), /person@example\.test/);
 
     globalThis.fetch = (async () => new Response('', { status: 503 })) as typeof fetch;
     await assert.rejects(

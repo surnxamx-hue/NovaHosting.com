@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { resolveServerSecret } from './server-secret';
 import { createD1Adapter, getD1Database, getRuntimeVariable } from './d1-runtime';
 import {
   isPostgres,
@@ -73,9 +74,11 @@ let cachedServerSecret: string | undefined;
 
 export function getServerSecret(): string {
   if (isPostgres) return pgGetServerSecret();
-  cachedServerSecret ??=
-    getRuntimeVariable('NOVA_SESSION_SECRET')?.trim() ||
-    crypto.randomBytes(32).toString('hex');
+  cachedServerSecret ??= resolveServerSecret(
+    getRuntimeVariable('NOVA_SESSION_SECRET'),
+    isD1,
+    () => crypto.randomBytes(32).toString('hex'),
+  );
   return cachedServerSecret;
 }
 

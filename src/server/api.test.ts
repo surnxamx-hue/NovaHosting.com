@@ -33,9 +33,13 @@ let baseUrl = '';
 const originalLoadavg = os.loadavg;
 const deliveredMessages: Array<{ to: string; subject: string; text: string }> = [];
 let failMailDelivery = false;
+let mailSendGate: Promise<void> | null = null;
+let mailSendStarted = 0;
 const fakeMailSender = { async send(message: { to: string; subject: string; text: string }) {
-  if (failMailDelivery) throw new Error('Mock delivery failure');
+  mailSendStarted += 1;
   deliveredMessages.push({ to: message.to, subject: message.subject, text: message.text });
+  if (failMailDelivery) throw new Error('Mock delivery failure');
+  if (mailSendGate) await mailSendGate;
 }};
 
 const runId = crypto.randomBytes(4).toString('hex');
@@ -72,6 +76,12 @@ async function api(
     json = {};
   }
   return { status: res.status, json, raw };
+}
+
+async function waitForMailSendCount(expected: number): Promise<void> {
+  const deadline = Date.now() + 2_000;
+  while (mailSendStarted < expected && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.ok(mailSendStarted >= expected, 'background mail sender did not start in time');
 }
 
 test.before(async () => {
@@ -421,18 +431,53 @@ test('Auth, RBAC, Public vs Admin PHP bundle export, and session revocation', as
   assert.equal(collisionVerify.status, 409);
   db.prepare('UPDATE users SET email = ? WHERE id = ?').run(emailA, userA.id);
 
-  // Known and unknown addresses receive exactly the same neutral response.
+  // Two simultaneous verification requests with one token must have exactly one winner.
+  const concurrentVerifyEmail = 'concurrent-verify-' + runId + '@example.test';
+  const concurrentVerifyRequest = await api('POST', '/auth/request-email-verification', {
+    token: String(regB.json.token), body: { newEmail: concurrentVerifyEmail },
+  });
+  assert.equal(concurrentVerifyRequest.status, 200);
+  const concurrentVerifyMessage = deliveredMessages.at(-1)!;
+  const concurrentVerifyToken = new URL(
+    concurrentVerifyMessage.text.split(' ').find((part) => part.includes('/verify-email?token='))!
+  ).searchParams.get('token')!;
+  const concurrentVerifyResults = await Promise.all([
+    api('POST', '/auth/verify-email', { body: { token: concurrentVerifyToken } }),
+    api('POST', '/auth/verify-email', { body: { token: concurrentVerifyToken } }),
+  ]);
+  assert.equal(concurrentVerifyResults.filter((result) => result.status === 200).length, 1);
+  assert.equal(concurrentVerifyResults.filter((result) => result.status !== 200).length, 1);
+
+  // Known and unknown addresses receive the same neutral response; delivery runs in background.
+  const forgotSendCount = mailSendStarted;
   const forgot = await api('POST', '/auth/forgot-password', { body: { email: emailA } });
   const forgotUnknown = await api('POST', '/auth/forgot-password', { body: { email: 'not-registered-' + runId + '@example.test' } });
   assert.equal(forgot.status, 200);
   assert.deepEqual(forgot.json, forgotUnknown.json);
+  await waitForMailSendCount(forgotSendCount + 1);
   assert.equal(deliveredMessages.at(-1)?.to, emailA);
 
-  // A mail-provider failure must not alter the neutral response.
+  // Provider failure must not alter the neutral response.
+  const failedSendCount = mailSendStarted;
   failMailDelivery = true;
   const failedDeliveryResponse = await api('POST', '/auth/forgot-password', { body: { email: emailA } });
-  failMailDelivery = false;
   assert.deepEqual(failedDeliveryResponse.json, forgotUnknown.json);
+  await waitForMailSendCount(failedSendCount + 1);
+  failMailDelivery = false;
+
+  // A deliberately slow sender must not hold the forgot-password HTTP response open.
+  let releaseSlowSend!: () => void;
+  mailSendGate = new Promise<void>((resolve) => { releaseSlowSend = resolve; });
+  const slowSendCount = mailSendStarted;
+  const slowResponse = await Promise.race([
+    api('POST', '/auth/forgot-password', { body: { email: emailA } }),
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), 750)),
+  ]);
+  assert.ok(slowResponse, 'forgot-password waited for the slow mail sender');
+  assert.equal(slowResponse.status, 200);
+  await waitForMailSendCount(slowSendCount + 1);
+  releaseSlowSend();
+  mailSendGate = null;
 
   // Invalid, expired, and already-used reset tokens must be rejected.
   const wrongReset = await api('POST', '/auth/reset-password', {

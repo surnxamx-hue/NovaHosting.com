@@ -32,11 +32,18 @@ function maskedRecipient(address: string): string {
   return at > 0 ? address.slice(0, 1) + '***@' + address.slice(at + 1) : '[invalid-address]';
 }
 export function createMailSender(): MailSender {
-  const provider = assertMailConfiguration();
+  let provider: MailProvider;
+  try {
+    provider = assertMailConfiguration();
+  } catch (error) {
+    console.error('[mail] startup configuration error', error instanceof Error ? error.message : 'Invalid mail configuration.');
+    throw error;
+  }
   if (provider === 'log') {
     return { async send(message) {
-      console.info('[mail:log] message accepted', {
-        provider: 'log', recipient: maskedRecipient(message.to), subject: message.subject,
+      // This provider is development/test only; production rejects it at startup.
+      console.info('[mail:log] development message', {
+        provider: 'log', recipient: message.to, subject: message.subject, text: message.text,
       });
     }};
   }

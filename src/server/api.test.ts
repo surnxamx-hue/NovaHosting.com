@@ -397,6 +397,16 @@ test('Auth, RBAC, Public vs Admin PHP bundle export, and session revocation', as
   assert.equal((db.prepare('SELECT email FROM users WHERE id = ?').get(userBId) as { email: string }).email, pendingEmail);
   const reusedVerification = await api('POST', '/auth/verify-email', { token: String(regB.json.token), body: { token: verificationToken } });
   assert.equal(reusedVerification.status, 400);
+  const wrongVerification = await api('POST', '/auth/verify-email', { token: String(regB.json.token), body: { token: 'wrong-' + runId } });
+  assert.equal(wrongVerification.status, 400);
+  const expiredVerificationToken = 'expired-verification-' + runId;
+  db.prepare('INSERT INTO email_verifications (user_id, pending_email, token_hash, expires_at) VALUES (?, ?, ?, ?)').run(
+    userBId, 'expired-' + runId + '@example.test',
+    crypto.createHash('sha256').update(expiredVerificationToken).digest('hex'),
+    new Date(Date.now() - 60_000).toISOString()
+  );
+  const expiredVerification = await api('POST', '/auth/verify-email', { token: String(regB.json.token), body: { token: expiredVerificationToken } });
+  assert.equal(expiredVerification.status, 409);
 
   // Verify uniqueness again at consumption time (simulates a concurrent claim after request).
   const collisionEmail = 'collision-' + runId + '@example.test';

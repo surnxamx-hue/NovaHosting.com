@@ -4725,6 +4725,18 @@ export function createApiRouter(): express.Router {
     res.json({ ok: true });
   });
 
+  router.get('/admin/plans', requireAuth, requireRole('admin', 'super_admin'), async (_req, res) => {
+    const plans = await db.prepare(`
+      SELECT id, slug, name, tagline, tier_type, disk_mb, bandwidth_mb,
+             max_websites, max_databases, max_domains, max_subdomains,
+             monthly_price_thb, annual_price_thb, php_version, is_active,
+             created_at, updated_at
+      FROM hosting_plans
+      ORDER BY monthly_price_thb ASC, name ASC
+    `).all();
+    res.json({ plans });
+  });
+
   router.post('/admin/plans', requireAuth, requireRole('admin', 'super_admin'), async (req: AuthedRequest, res) => {
     const { slug, name, tagline, tierType, diskMb, bandwidthMb, maxWebsites, maxDatabases, maxDomains, maxSubdomains, monthlyPriceThb, annualPriceThb, phpVersion } = req.body as {
       slug?: string;

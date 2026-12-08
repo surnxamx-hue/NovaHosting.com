@@ -390,7 +390,7 @@ test('Auth, RBAC, Public vs Admin PHP bundle export, and session revocation', as
   assert.equal(verificationRequest.status, 200);
   const verificationMessage = deliveredMessages.at(-1);
   assert.ok(verificationMessage?.text.includes('/verify-email?token='));
-  const verificationToken = new URL(verificationMessage!.text.match(/https?:\\/\\/[^\\s]+/)![0]).searchParams.get('token')!;
+  const verificationToken = new URL(verificationMessage!.text.split(' ').find((part) => part.includes('/verify-email?token='))!).searchParams.get('token')!;
   const verified = await api('POST', '/auth/verify-email', { token: String(regB.json.token), body: { token: verificationToken } });
   assert.equal(verified.status, 200);
   assert.equal(verified.json.email, pendingEmail);
@@ -405,7 +405,7 @@ test('Auth, RBAC, Public vs Admin PHP bundle export, and session revocation', as
   });
   assert.equal(collisionRequest.status, 200);
   const collisionMessage = deliveredMessages.at(-1)!;
-  const collisionToken = new URL(collisionMessage.text.match(/https?:\\/\\/[^\\s]+/)![0]).searchParams.get('token')!;
+  const collisionToken = new URL(collisionMessage.text.split(' ').find((part) => part.includes('/verify-email?token='))!).searchParams.get('token')!;
   db.prepare('UPDATE users SET email = ? WHERE id = ?').run(collisionEmail, userA.id);
   const collisionVerify = await api('POST', '/auth/verify-email', { token: String(regB.json.token), body: { token: collisionToken } });
   assert.equal(collisionVerify.status, 409);

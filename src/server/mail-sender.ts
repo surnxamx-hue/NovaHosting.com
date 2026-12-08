@@ -14,11 +14,12 @@ function env(name: string): string | undefined {
 }
 export function assertMailConfiguration(): MailProvider {
   const configured = env('MAIL_PROVIDER');
-  const provider = (configured || (process.env.NODE_ENV === 'production' ? '' : 'log')).toLowerCase();
+  const production = (env('NODE_ENV') || process.env.NODE_ENV) === 'production';
+  const provider = (configured || (production ? '' : 'log')).toLowerCase();
   if (provider !== 'resend' && provider !== 'log') {
     throw new Error('Mail configuration error: MAIL_PROVIDER must be "resend" or "log"; production requires "resend".');
   }
-  if (process.env.NODE_ENV === 'production' && provider !== 'resend') {
+  if (production && provider !== 'resend') {
     throw new Error('Mail configuration error: production requires MAIL_PROVIDER=resend; log delivery is disabled.');
   }
   if (provider === 'resend' && (!env('MAIL_API_KEY') || !env('MAIL_FROM'))) {

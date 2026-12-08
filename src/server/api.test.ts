@@ -275,6 +275,10 @@ test('Super Admin bootstrap fails closed, cannot take over an account, and succe
     assert.notEqual(adminId, existingUserId);
     assert.deepEqual((claimed.json.user as { roles: string[] }).roles, ['super_admin']);
     assert.equal((await api('GET', '/admin/overview', { token: String(claimed.json.token) })).status, 200);
+    const plans = await api('GET', '/admin/plans', { token: String(claimed.json.token) });
+    assert.equal(plans.status, 200);
+    assert.ok(Array.isArray(plans.json.plans));
+    assert.equal((await api('GET', '/admin/plans')).status, 401);
 
     const secondClaim = await api('POST', '/auth/claim-admin', {
       body: {

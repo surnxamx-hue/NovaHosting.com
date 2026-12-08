@@ -13,6 +13,10 @@ async function createHandler(env: Cloudflare.Env): Promise<ExportedHandler<Cloud
     CLOUDFLARE_API_TOKEN: env.CLOUDFLARE_API_TOKEN,
     NODE_AGENT_SHARED_SECRET: env.NODE_AGENT_SHARED_SECRET,
     PAYMENT_WEBHOOK_SECRET: env.PAYMENT_WEBHOOK_SECRET,
+    MAIL_PROVIDER: env.MAIL_PROVIDER,
+    MAIL_API_KEY: env.MAIL_API_KEY,
+    MAIL_FROM: env.MAIL_FROM,
+    NODE_ENV: 'production',
   });
   const objectStorage = createOptionalSupabaseStorageBinding({
     endpoint: env.SUPABASE_S3_ENDPOINT,

@@ -87,6 +87,12 @@ async function logActivity(
   `).run(userId, actorEmail, action, targetType, targetId, ip, detail);
 }
 
+function uniqueTokenConsumedAt(): string {
+  const iso = new Date().toISOString();
+  const microseconds = String(crypto.randomBytes(4).readUInt32BE(0) % 1_000_000).padStart(6, '0');
+  return iso.replace(/\.(\d{3})Z$/, '.$1' + microseconds + 'Z');
+}
+
 let atomicQueue: Promise<void> = Promise.resolve();
 
 async function runAtomic(
@@ -1160,7 +1166,7 @@ export function createApiRouter(options: { mailSender?: MailSender } = {}): expr
     const row = await db.prepare('SELECT pr.id, pr.user_id FROM password_resets pr JOIN users u ON u.id = pr.user_id WHERE u.email = ? AND pr.token_hash = ? AND u.deleted_at IS NULL')
       .get(cleanEmail, tokenHash) as { id: number; user_id: number } | undefined;
     if (!row) { res.status(400).json({ error: 'Invalid or expired password reset token.' }); return; }
-    const consumedAt = new Date().toISOString();
+    const consumedAt = uniqueTokenConsumedAt();
     const statements = [
       { sql: 'UPDATE password_resets SET used_at = ? WHERE id = ? AND used_at IS NULL AND expires_at > ?', params: [consumedAt, row.id, consumedAt] },
       { sql: "UPDATE users SET password_hash = ?, updated_at = datetime('now') WHERE id = ? AND EXISTS (SELECT 1 FROM password_resets WHERE id = ? AND used_at = ?)", params: [hashPassword(newPassword), row.user_id, row.id, consumedAt] },

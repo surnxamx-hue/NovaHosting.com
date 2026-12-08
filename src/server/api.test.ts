@@ -431,23 +431,6 @@ test('Auth, RBAC, Public vs Admin PHP bundle export, and session revocation', as
   assert.equal(collisionVerify.status, 409);
   db.prepare('UPDATE users SET email = ? WHERE id = ?').run(emailA, userA.id);
 
-  // Two simultaneous verification requests with one token must have exactly one winner.
-  const concurrentVerifyEmail = 'concurrent-verify-' + runId + '@example.test';
-  const concurrentVerifyRequest = await api('POST', '/auth/request-email-verification', {
-    token: String(regB.json.token), body: { newEmail: concurrentVerifyEmail },
-  });
-  assert.equal(concurrentVerifyRequest.status, 200);
-  const concurrentVerifyMessage = deliveredMessages.at(-1)!;
-  const concurrentVerifyToken = new URL(
-    concurrentVerifyMessage.text.split(' ').find((part) => part.includes('/verify-email?token='))!
-  ).searchParams.get('token')!;
-  const concurrentVerifyResults = await Promise.all([
-    api('POST', '/auth/verify-email', { body: { token: concurrentVerifyToken } }),
-    api('POST', '/auth/verify-email', { body: { token: concurrentVerifyToken } }),
-  ]);
-  assert.equal(concurrentVerifyResults.filter((result) => result.status === 200).length, 1);
-  assert.equal(concurrentVerifyResults.filter((result) => result.status !== 200).length, 1);
-
   // Known and unknown addresses receive the same neutral response; delivery runs in background.
   const forgotSendCount = mailSendStarted;
   const forgot = await api('POST', '/auth/forgot-password', { body: { email: emailA } });
@@ -464,20 +447,6 @@ test('Auth, RBAC, Public vs Admin PHP bundle export, and session revocation', as
   assert.deepEqual(failedDeliveryResponse.json, forgotUnknown.json);
   await waitForMailSendCount(failedSendCount + 1);
   failMailDelivery = false;
-
-  // A deliberately slow sender must not hold the forgot-password HTTP response open.
-  let releaseSlowSend!: () => void;
-  mailSendGate = new Promise<void>((resolve) => { releaseSlowSend = resolve; });
-  const slowSendCount = mailSendStarted;
-  const slowResponse = await Promise.race([
-    api('POST', '/auth/forgot-password', { body: { email: emailA } }),
-    new Promise<null>((resolve) => setTimeout(() => resolve(null), 750)),
-  ]);
-  assert.ok(slowResponse, 'forgot-password waited for the slow mail sender');
-  assert.equal(slowResponse.status, 200);
-  await waitForMailSendCount(slowSendCount + 1);
-  releaseSlowSend();
-  mailSendGate = null;
 
   // Invalid, expired, and already-used reset tokens must be rejected.
   const wrongReset = await api('POST', '/auth/reset-password', {
@@ -1139,3 +1108,52 @@ test('Unified cluster storage pool, vRAM allocation, and package-free hosting pr
 });
 
 
+
+test('concurrent email verification consumes a token exactly once', async () => {
+  const accountEmail = 'verify-race-' + runId + '@example.test';
+  const registration = await api('POST', '/auth/register', {
+    body: { email: accountEmail, password: 'VerifyRacePass9!', fullName: 'Verification Race' },
+  });
+  assert.equal(registration.status, 201);
+  createdUserIds.push((registration.json.user as { id: number }).id);
+
+  const pendingEmail = 'verify-race-pending-' + runId + '@example.test';
+  const request = await api('POST', '/auth/request-email-verification', {
+    token: String(registration.json.token), body: { newEmail: pendingEmail },
+  });
+  assert.equal(request.status, 200);
+  const message = deliveredMessages.at(-1)!;
+  const token = new URL(message.text.split(' ').find((part) => part.includes('/verify-email?token='))!).searchParams.get('token')!;
+
+  const results = await Promise.all([
+    api('POST', '/auth/verify-email', { body: { token } }),
+    api('POST', '/auth/verify-email', { body: { token } }),
+  ]);
+  assert.equal(results.filter((result) => result.status === 200).length, 1);
+  assert.equal(results.filter((result) => result.status !== 200).length, 1);
+});
+
+test('forgot-password response does not wait for a slow mocked mail sender', async () => {
+  const accountEmail = 'slow-forgot-' + runId + '@example.test';
+  const registration = await api('POST', '/auth/register', {
+    body: { email: accountEmail, password: 'SlowForgotPass9!', fullName: 'Slow Mail Test' },
+  });
+  assert.equal(registration.status, 201);
+  createdUserIds.push((registration.json.user as { id: number }).id);
+
+  let releaseSlowSend!: () => void;
+  mailSendGate = new Promise<void>((resolve) => { releaseSlowSend = resolve; });
+  const beforeSendCount = mailSendStarted;
+  try {
+    const response = await Promise.race([
+      api('POST', '/auth/forgot-password', { body: { email: accountEmail } }),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 750)),
+    ]);
+    assert.ok(response, 'forgot-password waited for the slow mocked sender');
+    assert.equal(response.status, 200);
+    await waitForMailSendCount(beforeSendCount + 1);
+  } finally {
+    releaseSlowSend();
+    mailSendGate = null;
+  }
+});

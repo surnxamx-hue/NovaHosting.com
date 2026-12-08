@@ -49,7 +49,6 @@ export function assertStagingAppUrl(rawUrl) {
     );
   }
   if (url.pathname && url.pathname !== '/') {
-    // Origin only — reject path that could hide another app
     throw new Error('STAGING_APP_URL must be origin only (no path)');
   }
   return url.origin;
@@ -70,7 +69,6 @@ export function parsePositiveInt(name, raw) {
 }
 
 export function buildTestFilename(runId = crypto.randomUUID()) {
-  // Filename only — no path segments (API rejects / and \\ )
   const safe = String(runId).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32) || 'run';
   return `nova-e2e-${safe}.txt`;
 }
@@ -132,7 +130,7 @@ async function login(base, email, password) {
   };
 }
 
-async function assertAccountOwnedByUser(base, token, accountId, expectedUserId) {
+async function assertAccountOwnedByUser(base, token, accountId) {
   const overview = await api(base, 'GET', '/api/portal/overview', { token });
   if (overview.status !== 200) {
     throw new Error(`overview HTTP ${overview.status}: ${overview.json?.error || 'failed'}`);
@@ -146,10 +144,6 @@ async function assertAccountOwnedByUser(base, token, accountId, expectedUserId) 
     throw new Error(
       `Account ${accountId} is not owned by the logged-in user (not listed in overview)`,
     );
-  }
-  // overview is scoped to current user; if expectedUserId set, cross-check login id
-  if (expectedUserId && Number.isFinite(expectedUserId)) {
-    // accounts rows may not include user_id; ownership is implied by overview scope
   }
   return match;
 }
@@ -189,22 +183,36 @@ async function downloadFile(base, token, accountId, filename) {
   return res.buf;
 }
 
-async function deleteFile(base, token, accountId, filename) {
-  // API uses query string path (not body)
+/** Delete test object. 404 means already gone (OK for cleanup). */
+export async function deleteTestObject(base, token, accountId, filename) {
   const path = `/api/portal/files/${accountId}?path=${encodeURIComponent(filename)}`;
   const res = await api(base, 'DELETE', path, { token });
+  if (res.status === 404) {
+    return { status: 404, alreadyGone: true };
+  }
   if (res.status < 200 || res.status >= 300) {
     throw new Error(`Delete HTTP ${res.status}: ${res.json?.error || res.buf.toString('utf8').slice(0, 160)}`);
   }
-  return res;
+  return { status: res.status, alreadyGone: false };
 }
 
-async function verifyDeleted(base, token, accountId, filename) {
+export async function verifyObjectAbsent(base, token, accountId, filename) {
   const path = `/api/portal/files/${accountId}/download?path=${encodeURIComponent(filename)}`;
   const res = await api(base, 'GET', path, { token, raw: true });
   if (res.status !== 404) {
     throw new Error(`Post-delete verify expected HTTP 404, got ${res.status}`);
   }
+}
+
+/**
+ * Best-effort cleanup for a unique per-run object.
+ * Accepts 404 on delete; requires download 404 afterward unless delete said alreadyGone
+ * and verify also 404.
+ */
+export async function cleanupTestObject(base, token, accountId, filename) {
+  const del = await deleteTestObject(base, token, accountId, filename);
+  await verifyObjectAbsent(base, token, accountId, filename);
+  return del;
 }
 
 async function main() {
@@ -227,25 +235,28 @@ async function main() {
   console.log(`Target origin: ${base}`);
   console.log('Step: login user A');
   const userA = await login(base, emailA, passwordA);
-  await assertAccountOwnedByUser(base, userA.token, accountIdA, userA.userId);
+  await assertAccountOwnedByUser(base, userA.token, accountIdA);
   console.log(`User A OK (userId=${userA.userId}, accountId=${accountIdA})`);
 
   console.log('Step: login user B');
   const userB = await login(base, emailB, passwordB);
-  await assertAccountOwnedByUser(base, userB.token, accountIdB, userB.userId);
+  await assertAccountOwnedByUser(base, userB.token, accountIdB);
   console.log(`User B OK (userId=${userB.userId}, accountId=${accountIdB})`);
 
   const filename = buildTestFilename();
   const content = `nova-storage-e2e ${filename} ${new Date().toISOString()}\n`;
   const contentBuf = Buffer.from(content, 'utf8');
   const expectedSha = sha256Hex(contentBuf);
-  console.log(`Test object: ${filename}`);
+  console.log(`Test object filename: ${filename}`);
 
-  let uploaded = false;
+  // Any upload attempt (including ambiguous client failures after server write) triggers cleanup.
+  let uploadAttempted = false;
+  let primaryError = null;
+
   try {
     console.log('Step: upload (user A)');
+    uploadAttempted = true;
     await uploadFile(base, userA.token, accountIdA, filename, contentBuf);
-    uploaded = true;
     console.log('Upload OK');
 
     console.log('Step: download + SHA-256');
@@ -296,19 +307,30 @@ async function main() {
     } else {
       console.log('Step: backup skipped; restore never runs');
     }
+  } catch (err) {
+    primaryError = err;
   } finally {
-    if (uploaded) {
-      console.log('Step: cleanup delete + verify');
+    if (uploadAttempted) {
+      console.log('Step: cleanup delete + verify (always after upload attempt)');
       try {
-        await deleteFile(base, userA.token, accountIdA, filename);
-        await verifyDeleted(base, userA.token, accountIdA, filename);
-        console.log('Cleanup OK (deleted and verified 404)');
+        await cleanupTestObject(base, userA.token, accountIdA, filename);
+        console.log(`Cleanup OK for ${filename}`);
       } catch (cleanupErr) {
-        console.error(`CLEANUP FAIL: ${cleanupErr?.message || cleanupErr}`);
-        // Re-throw so process fails — do not PASS after failed cleanup
+        const msg = cleanupErr?.message || String(cleanupErr);
+        console.error(`CLEANUP FAIL for test object: ${filename}`);
+        console.error(`CLEANUP ERROR: ${msg}`);
+        console.error('Manual check may be required on staging for that filename only.');
+        // Cleanup failure always fails the job
+        if (primaryError) {
+          console.error(`PRIMARY ERROR: ${primaryError?.message || primaryError}`);
+        }
         throw cleanupErr;
       }
     }
+  }
+
+  if (primaryError) {
+    throw primaryError;
   }
 
   console.log('PASS: staging storage E2E completed');

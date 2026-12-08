@@ -36,24 +36,20 @@ function maskedRecipient(address: string): string {
   return at > 0 ? address.slice(0, 1) + '***@' + address.slice(at + 1) : '[invalid-address]';
 }
 export function createMailSender(): MailSender {
-  let provider: MailProvider;
-  try {
-    provider = assertMailConfiguration();
-  } catch (error) {
-    console.error('[mail] startup configuration error', error instanceof Error ? error.message : 'Invalid mail configuration.');
-    throw error;
-  }
-  if (provider === 'log') {
-    return { async send(message) {
+  // Do not validate provider credentials while constructing the API router.
+  // A missing mail configuration must disable delivery, not prevent the Worker from starting.
+  return { async send(message) {
+    const provider = assertMailConfiguration();
+    if (provider === 'log') {
       // Full message content is retained only in the test process, never printed.
       if ((env('NODE_ENV') || process.env.NODE_ENV) === 'test') testOutbox.push({ ...message });
       console.info('[mail:log] development message', {
         recipient: maskedRecipient(message.to),
         subject: message.subject,
       });
-    }};
-  }
-  return { async send(message) {
+      return;
+    }
+
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 10_000);
     try {

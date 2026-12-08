@@ -9,6 +9,10 @@ export interface MailMessage {
 export interface MailSender { send(message: MailMessage): Promise<void>; }
 type MailProvider = 'resend' | 'log';
 
+const testOutbox: MailMessage[] = [];
+export function getMailOutboxForTests(): MailMessage[] { return testOutbox.map((message) => ({ ...message })); }
+export function clearMailOutboxForTests(): void { testOutbox.length = 0; }
+
 function env(name: string): string | undefined {
   return getRuntimeVariable(name)?.trim() || undefined;
 }
@@ -41,9 +45,11 @@ export function createMailSender(): MailSender {
   }
   if (provider === 'log') {
     return { async send(message) {
-      // This provider is development/test only; production rejects it at startup.
+      // Full message content is retained only in the test process, never printed.
+      if ((env('NODE_ENV') || process.env.NODE_ENV) === 'test') testOutbox.push({ ...message });
       console.info('[mail:log] development message', {
-        provider: 'log', recipient: message.to, subject: message.subject, text: message.text,
+        recipient: maskedRecipient(message.to),
+        subject: message.subject,
       });
     }};
   }

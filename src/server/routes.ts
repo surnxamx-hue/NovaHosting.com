@@ -1307,7 +1307,8 @@ export function createApiRouter(options: { mailSender?: MailSender } = {}): expr
     const row = await db.prepare('SELECT ev.id, ev.user_id, ev.pending_email, u.email AS current_email FROM email_verifications ev JOIN users u ON u.id = ev.user_id WHERE ev.token_hash = ? AND ev.verified_at IS NULL')
       .get(tokenHash) as { id: number; user_id: number; pending_email: string; current_email: string } | undefined;
     if (!row) { res.status(400).json({ error: 'Invalid or expired email verification token.' }); return; }
-    const consumedAt = new Date().toISOString();
+    const expiresCheckAt = new Date().toISOString();
+    const consumedAt = createTokenConsumeMarker();
     const consumeSql = 'UPDATE email_verifications SET verified_at = ? WHERE id = ? AND user_id = ? AND verified_at IS NULL AND expires_at > ? AND NOT EXISTS (SELECT 1 FROM users WHERE email = ? AND id != ?)';
     const updateSql = "UPDATE users SET email = ?, email_verified = 1, updated_at = datetime('now') WHERE id = ? AND EXISTS (SELECT 1 FROM email_verifications WHERE id = ? AND verified_at = ?)";
     try {

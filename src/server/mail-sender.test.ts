@@ -72,7 +72,7 @@ test('log provider keeps full messages only in the test outbox and prints masked
     assert.deepEqual(Object.keys(loggedMetadata).sort(), ['recipient', 'subject']);
     assert.equal(loggedMetadata.recipient, 'p***@example.test');
     assert.equal(loggedMetadata.subject, message.subject);
-    assert.doesNotMatch(JSON.stringify(consoleCalls), /private\\.person|super-secret-token|nova\\.example/);
+    assert.doesNotMatch(JSON.stringify(consoleCalls), /private\.person|super-secret-token|nova\.example/);
   } finally {
     clearMailOutboxForTests();
     console.info = originalInfo;

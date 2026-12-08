@@ -1,59 +1,92 @@
 #!/usr/bin/env node
 /**
  * Staging-only storage E2E harness.
- * Requires env: STAGING_APP_URL, STAGING_E2E_USER_EMAIL, STAGING_E2E_USER_PASSWORD
- * Optional: STAGING_E2E_ACCOUNT_ID (numeric hosting account id owned by the test user)
- * Optional: STAGING_E2E_RUN_BACKUP=true (backup only; restore is never run)
+ *
+ * Required env:
+ *   STAGING_APP_URL
+ *   STAGING_E2E_USER_EMAIL / STAGING_E2E_USER_PASSWORD
+ *   STAGING_E2E_ACCOUNT_ID
+ *   STAGING_E2E_USER_B_EMAIL / STAGING_E2E_USER_B_PASSWORD
+ *   STAGING_E2E_ACCOUNT_B_ID
+ *
+ * Optional:
+ *   STAGING_E2E_RUN_BACKUP=true  (create backup only; restore never runs)
  *
  * Never logs passwords or bearer tokens.
  */
 
 import crypto from 'node:crypto';
 
-const PRODUCTION_HOST_MARKERS = [
+/** Exact staging hostnames only — no substring matching. */
+export const STAGING_ALLOWED_HOSTS = Object.freeze([
+  'nova-hosting-stg.somwang4874.workers.dev',
+]);
+
+export const PRODUCTION_BLOCKED_HOSTS = Object.freeze([
   'nova-hosting.somwang4874.workers.dev',
-  // bare production worker name without -stg
-];
+]);
 
-const REQUIRED_HOST_MARKERS = ['nova-hosting-stg', 'workers.dev'];
-
-function fail(message) {
-  console.error(`FAIL: ${message}`);
-  process.exit(1);
-}
-
-function assertStagingUrl(rawUrl) {
+export function assertStagingAppUrl(rawUrl) {
   let url;
   try {
-    url = new URL(rawUrl);
+    url = new URL(String(rawUrl || '').trim());
   } catch {
-    fail('STAGING_APP_URL is not a valid URL');
+    throw new Error('STAGING_APP_URL is not a valid URL');
   }
   if (url.protocol !== 'https:') {
-    fail('STAGING_APP_URL must use https');
+    throw new Error('STAGING_APP_URL must use https');
+  }
+  if (url.username || url.password) {
+    throw new Error('STAGING_APP_URL must not embed credentials');
   }
   const host = url.hostname.toLowerCase();
-  for (const marker of PRODUCTION_HOST_MARKERS) {
-    if (host === marker) {
-      fail(`Refusing production host: ${host}`);
-    }
+  if (PRODUCTION_BLOCKED_HOSTS.includes(host)) {
+    throw new Error(`Refusing production host: ${host}`);
   }
-  // Require explicit staging marker in hostname
-  if (!host.includes('stg') && !host.includes('staging')) {
-    fail(`STAGING_APP_URL host must include stg/staging (got ${host})`);
+  if (!STAGING_ALLOWED_HOSTS.includes(host)) {
+    throw new Error(
+      `Host not in staging allowlist: ${host}. Allowed: ${STAGING_ALLOWED_HOSTS.join(', ')}`,
+    );
   }
-  return url.origin.replace(/\/$/, '');
+  if (url.pathname && url.pathname !== '/') {
+    // Origin only — reject path that could hide another app
+    throw new Error('STAGING_APP_URL must be origin only (no path)');
+  }
+  return url.origin;
 }
 
-function requiredEnv(name) {
-  const value = process.env[name]?.trim();
-  if (!value) fail(`Missing required environment variable: ${name}`);
+export function requiredEnv(name, env = process.env) {
+  const value = env[name]?.trim();
+  if (!value) throw new Error(`Missing required environment variable: ${name}`);
   return value;
 }
 
-async function api(base, method, path, { token, body } = {}) {
+export function parsePositiveInt(name, raw) {
+  const n = Number(String(raw || '').trim());
+  if (!Number.isInteger(n) || n <= 0) {
+    throw new Error(`${name} must be a positive integer`);
+  }
+  return n;
+}
+
+export function buildTestFilename(runId = crypto.randomUUID()) {
+  // Filename only — no path segments (API rejects / and \\ )
+  const safe = String(runId).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32) || 'run';
+  return `nova-e2e-${safe}.txt`;
+}
+
+export function sha256Hex(buf) {
+  return crypto.createHash('sha256').update(buf).digest('hex');
+}
+
+export function isJsonContentType(contentType) {
+  if (!contentType) return false;
+  return contentType.toLowerCase().includes('application/json');
+}
+
+async function api(base, method, path, { token, body, raw } = {}) {
   const headers = {
-    Accept: 'application/json',
+    Accept: raw ? '*/*' : 'application/json',
     'User-Agent': 'nova-staging-storage-e2e',
   };
   if (token) headers.Authorization = `Bearer ${token}`;
@@ -62,148 +95,230 @@ async function api(base, method, path, { token, body } = {}) {
     headers['Content-Type'] = 'application/json';
     payload = JSON.stringify(body);
   }
-  const res = await fetch(`${base}${path}`, { method, headers, body: payload });
-  const text = await res.text();
-  let json;
-  try {
-    json = text ? JSON.parse(text) : null;
-  } catch {
-    json = { raw: text.slice(0, 200) };
+  const res = await fetch(`${base}${path}`, {
+    method,
+    headers,
+    body: payload,
+    redirect: 'error',
+  });
+  const buf = Buffer.from(await res.arrayBuffer());
+  const contentType = res.headers.get('content-type') || '';
+  let json = null;
+  if (!raw && isJsonContentType(contentType)) {
+    try {
+      json = JSON.parse(buf.toString('utf8'));
+    } catch {
+      json = null;
+    }
   }
-  return { status: res.status, json, text };
+  return { status: res.status, buf, contentType, json };
 }
 
-function sha256Hex(buf) {
-  return crypto.createHash('sha256').update(buf).digest('hex');
+async function login(base, email, password) {
+  const res = await api(base, 'POST', '/api/auth/login', {
+    body: { email, password, rememberMe: false },
+  });
+  if (res.status !== 200 || !res.json?.token) {
+    throw new Error(`Login failed (HTTP ${res.status}): ${res.json?.error || 'no token'}`);
+  }
+  const roles = res.json.user?.roles || [];
+  if (roles.includes('super_admin')) {
+    throw new Error('Refusing super_admin as E2E test user; use a dedicated customer account');
+  }
+  return {
+    token: String(res.json.token),
+    userId: Number(res.json.user?.id),
+    roles,
+  };
+}
+
+async function assertAccountOwnedByUser(base, token, accountId, expectedUserId) {
+  const overview = await api(base, 'GET', '/api/portal/overview', { token });
+  if (overview.status !== 200) {
+    throw new Error(`overview HTTP ${overview.status}: ${overview.json?.error || 'failed'}`);
+  }
+  const accounts = overview.json?.accounts;
+  if (!Array.isArray(accounts)) {
+    throw new Error('overview did not return accounts array');
+  }
+  const match = accounts.find((a) => Number(a.id) === Number(accountId));
+  if (!match) {
+    throw new Error(
+      `Account ${accountId} is not owned by the logged-in user (not listed in overview)`,
+    );
+  }
+  // overview is scoped to current user; if expectedUserId set, cross-check login id
+  if (expectedUserId && Number.isFinite(expectedUserId)) {
+    // accounts rows may not include user_id; ownership is implied by overview scope
+  }
+  return match;
+}
+
+async function uploadFile(base, token, accountId, filename, contentBuf) {
+  const res = await api(base, 'POST', `/api/portal/files/${accountId}/upload`, {
+    token,
+    body: {
+      parentPath: '/',
+      filename,
+      base64Content: contentBuf.toString('base64'),
+    },
+  });
+  if (res.status < 200 || res.status >= 300) {
+    throw new Error(`Upload HTTP ${res.status}: ${res.json?.error || res.buf.toString('utf8').slice(0, 160)}`);
+  }
+  return res;
+}
+
+async function downloadFile(base, token, accountId, filename) {
+  const path = `/api/portal/files/${accountId}/download?path=${encodeURIComponent(filename)}`;
+  const res = await api(base, 'GET', path, { token, raw: true });
+  if (res.status !== 200) {
+    let err = res.buf.toString('utf8').slice(0, 160);
+    if (isJsonContentType(res.contentType)) {
+      try {
+        err = JSON.parse(res.buf.toString('utf8'))?.error || err;
+      } catch {
+        /* keep */
+      }
+    }
+    throw new Error(`Download HTTP ${res.status}: ${err}`);
+  }
+  if (isJsonContentType(res.contentType)) {
+    throw new Error('Download returned application/json; refusing to treat error JSON as file bytes');
+  }
+  return res.buf;
+}
+
+async function deleteFile(base, token, accountId, filename) {
+  // API uses query string path (not body)
+  const path = `/api/portal/files/${accountId}?path=${encodeURIComponent(filename)}`;
+  const res = await api(base, 'DELETE', path, { token });
+  if (res.status < 200 || res.status >= 300) {
+    throw new Error(`Delete HTTP ${res.status}: ${res.json?.error || res.buf.toString('utf8').slice(0, 160)}`);
+  }
+  return res;
+}
+
+async function verifyDeleted(base, token, accountId, filename) {
+  const path = `/api/portal/files/${accountId}/download?path=${encodeURIComponent(filename)}`;
+  const res = await api(base, 'GET', path, { token, raw: true });
+  if (res.status !== 404) {
+    throw new Error(`Post-delete verify expected HTTP 404, got ${res.status}`);
+  }
 }
 
 async function main() {
-  const base = assertStagingUrl(requiredEnv('STAGING_APP_URL'));
-  const email = requiredEnv('STAGING_E2E_USER_EMAIL');
-  const password = requiredEnv('STAGING_E2E_USER_PASSWORD');
-  const accountIdEnv = process.env.STAGING_E2E_ACCOUNT_ID?.trim();
+  const base = assertStagingAppUrl(requiredEnv('STAGING_APP_URL'));
+  const emailA = requiredEnv('STAGING_E2E_USER_EMAIL');
+  const passwordA = requiredEnv('STAGING_E2E_USER_PASSWORD');
+  const accountIdA = parsePositiveInt('STAGING_E2E_ACCOUNT_ID', requiredEnv('STAGING_E2E_ACCOUNT_ID'));
+  const emailB = requiredEnv('STAGING_E2E_USER_B_EMAIL');
+  const passwordB = requiredEnv('STAGING_E2E_USER_B_PASSWORD');
+  const accountIdB = parsePositiveInt('STAGING_E2E_ACCOUNT_B_ID', requiredEnv('STAGING_E2E_ACCOUNT_B_ID'));
   const runBackup = process.env.STAGING_E2E_RUN_BACKUP === 'true';
 
-  console.log(`Target: ${base}`);
-  console.log('Step: login');
-
-  const login = await api(base, 'POST', '/api/auth/login', {
-    body: { email, password, rememberMe: false },
-  });
-  if (login.status !== 200 || !login.json?.token) {
-    fail(`Login failed (HTTP ${login.status}): ${login.json?.error || 'no token'}`);
+  if (accountIdA === accountIdB) {
+    throw new Error('STAGING_E2E_ACCOUNT_ID and STAGING_E2E_ACCOUNT_B_ID must differ');
   }
-  const token = String(login.json.token);
-  const roles = login.json.user?.roles || [];
-  if (roles.includes('super_admin')) {
-    fail('Refusing to run storage E2E as super_admin; use a dedicated customer test user');
+  if (emailA.toLowerCase() === emailB.toLowerCase()) {
+    throw new Error('User A and User B emails must differ');
   }
-  console.log(`Login OK (roles: ${(roles || []).join(',') || 'none'})`);
 
-  let accountId = accountIdEnv ? Number(accountIdEnv) : NaN;
-  if (!Number.isFinite(accountId)) {
-    console.log('Step: resolve hosting account via /api/portal/overview');
-    const overview = await api(base, 'GET', '/api/portal/overview', { token });
-    if (overview.status !== 200) {
-      fail(`overview HTTP ${overview.status}: ${overview.json?.error || 'failed'}`);
-    }
-    const accounts =
-      overview.json?.accounts ||
-      overview.json?.hostingAccounts ||
-      overview.json?.hosting_accounts ||
-      [];
-    if (!Array.isArray(accounts) || accounts.length === 0) {
-      fail(
-        'No hosting account for test user. Create/provision a dedicated staging test account first, then set STAGING_E2E_ACCOUNT_ID. (Harness does not auto-provision.)',
-      );
-    }
-    accountId = Number(accounts[0].id ?? accounts[0].accountId);
-    if (!Number.isFinite(accountId)) {
-      fail('Could not parse hosting account id from overview');
-    }
-  }
-  console.log(`Using accountId=${accountId}`);
+  console.log(`Target origin: ${base}`);
+  console.log('Step: login user A');
+  const userA = await login(base, emailA, passwordA);
+  await assertAccountOwnedByUser(base, userA.token, accountIdA, userA.userId);
+  console.log(`User A OK (userId=${userA.userId}, accountId=${accountIdA})`);
 
-  const filename = 'nova-storage-e2e.txt';
-  const content = `nova-storage-e2e ${new Date().toISOString()}\n`;
+  console.log('Step: login user B');
+  const userB = await login(base, emailB, passwordB);
+  await assertAccountOwnedByUser(base, userB.token, accountIdB, userB.userId);
+  console.log(`User B OK (userId=${userB.userId}, accountId=${accountIdB})`);
+
+  const filename = buildTestFilename();
+  const content = `nova-storage-e2e ${filename} ${new Date().toISOString()}\n`;
   const contentBuf = Buffer.from(content, 'utf8');
   const expectedSha = sha256Hex(contentBuf);
-  const base64Content = contentBuf.toString('base64');
+  console.log(`Test object: ${filename}`);
 
-  console.log('Step: upload');
-  const upload = await api(base, 'POST', `/api/portal/files/${accountId}/upload`, {
-    token,
-    body: { parentPath: '/', filename, base64Content },
-  });
-  if (upload.status < 200 || upload.status >= 300) {
-    fail(`Upload HTTP ${upload.status}: ${upload.json?.error || upload.text.slice(0, 160)}`);
-  }
-  console.log(`Upload OK (HTTP ${upload.status})`);
+  let uploaded = false;
+  try {
+    console.log('Step: upload (user A)');
+    await uploadFile(base, userA.token, accountIdA, filename, contentBuf);
+    uploaded = true;
+    console.log('Upload OK');
 
-  console.log('Step: download');
-  const downloadPath = encodeURIComponent(filename);
-  const download = await api(
-    base,
-    'GET',
-    `/api/portal/files/${accountId}/download?path=${downloadPath}`,
-    { token },
-  );
-  if (download.status !== 200) {
-    fail(`Download HTTP ${download.status}: ${download.json?.error || download.text.slice(0, 160)}`);
-  }
-  const downloadedBuf = Buffer.from(download.text, 'utf8');
-  // If server returned binary via raw body, text is fine for utf8 test file
-  const actualSha = sha256Hex(downloadedBuf);
-  if (actualSha !== expectedSha) {
-    // Retry: some stacks return JSON error shapes only on failure; compare bytes if content-type was binary
-    fail(`SHA-256 mismatch: expected ${expectedSha}, got ${actualSha}`);
-  }
-  console.log('Download OK (SHA-256 match)');
-
-  console.log('Step: IDOR probe (other account id)');
-  const idorId = accountId === 1 ? 999999 : 1;
-  const idor = await api(base, 'GET', `/api/portal/files/${idorId}`, { token });
-  if (idor.status === 200) {
-    fail(`IDOR: unexpected HTTP 200 listing account ${idorId}`);
-  }
-  if (![401, 403, 404].includes(idor.status)) {
-    fail(`IDOR: expected 401/403/404, got ${idor.status}`);
-  }
-  console.log(`IDOR OK (HTTP ${idor.status})`);
-
-  console.log('Step: delete test object');
-  const del = await api(base, 'DELETE', `/api/portal/files/${accountId}`, {
-    token,
-    body: { path: filename },
-  });
-  // Accept 200/204 or 404 if already gone; fail on 5xx
-  if (del.status >= 500) {
-    fail(`Delete HTTP ${del.status}: ${del.json?.error || del.text.slice(0, 160)}`);
-  }
-  if (![200, 204, 404].includes(del.status) && del.status >= 400) {
-    // Some handlers may use different body field names; report but try path variants not implemented
-    console.warn(`WARN: Delete returned HTTP ${del.status}: ${del.json?.error || 'see API'}`);
-  } else {
-    console.log(`Delete OK (HTTP ${del.status})`);
-  }
-
-  if (runBackup) {
-    console.log('Step: backup (create only; restore disabled)');
-    const backup = await api(base, 'POST', '/api/portal/backups', {
-      token,
-      body: { accountId, backupType: 'website' },
-    });
-    if (backup.status < 200 || backup.status >= 300) {
-      fail(`Backup HTTP ${backup.status}: ${backup.json?.error || backup.text.slice(0, 160)}`);
+    console.log('Step: download + SHA-256');
+    const downloaded = await downloadFile(base, userA.token, accountIdA, filename);
+    const actualSha = sha256Hex(downloaded);
+    if (actualSha !== expectedSha) {
+      throw new Error(`SHA-256 mismatch: expected ${expectedSha}, got ${actualSha}`);
     }
-    console.log(`Backup create OK (HTTP ${backup.status})`);
-  } else {
-    console.log('Step: backup skipped (STAGING_E2E_RUN_BACKUP!=true); restore never runs');
+    if (downloaded.toString('utf8') !== content) {
+      throw new Error('Downloaded bytes do not match uploaded content');
+    }
+    console.log('Download OK (SHA-256 + bytes match)');
+
+    console.log('Step: IDOR — user A must not access account B');
+    const idorList = await api(base, 'GET', `/api/portal/files/${accountIdB}`, {
+      token: userA.token,
+    });
+    if (idorList.status === 200) {
+      throw new Error(`IDOR list: user A got HTTP 200 for account B (${accountIdB})`);
+    }
+    if (![401, 403, 404].includes(idorList.status)) {
+      throw new Error(`IDOR list: expected 401/403/404, got ${idorList.status}`);
+    }
+    const idorDl = await api(
+      base,
+      'GET',
+      `/api/portal/files/${accountIdB}/download?path=${encodeURIComponent(filename)}`,
+      { token: userA.token, raw: true },
+    );
+    if (idorDl.status === 200) {
+      throw new Error('IDOR download: user A downloaded from account B');
+    }
+    if (![401, 403, 404].includes(idorDl.status)) {
+      throw new Error(`IDOR download: expected 401/403/404, got ${idorDl.status}`);
+    }
+    console.log(`IDOR OK (list HTTP ${idorList.status}, download HTTP ${idorDl.status})`);
+
+    if (runBackup) {
+      console.log('Step: backup create only (restore disabled)');
+      const backup = await api(base, 'POST', '/api/portal/backups', {
+        token: userA.token,
+        body: { accountId: accountIdA, backupType: 'website' },
+      });
+      if (backup.status < 200 || backup.status >= 300) {
+        throw new Error(`Backup HTTP ${backup.status}: ${backup.json?.error || 'failed'}`);
+      }
+      console.log(`Backup create OK (HTTP ${backup.status})`);
+    } else {
+      console.log('Step: backup skipped; restore never runs');
+    }
+  } finally {
+    if (uploaded) {
+      console.log('Step: cleanup delete + verify');
+      try {
+        await deleteFile(base, userA.token, accountIdA, filename);
+        await verifyDeleted(base, userA.token, accountIdA, filename);
+        console.log('Cleanup OK (deleted and verified 404)');
+      } catch (cleanupErr) {
+        console.error(`CLEANUP FAIL: ${cleanupErr?.message || cleanupErr}`);
+        // Re-throw so process fails — do not PASS after failed cleanup
+        throw cleanupErr;
+      }
+    }
   }
 
   console.log('PASS: staging storage E2E completed');
 }
 
-main().catch((err) => {
-  fail(err?.message || String(err));
-});
+const isMain = process.argv[1] && process.argv[1].endsWith('staging-storage-e2e.mjs');
+
+if (isMain) {
+  main().catch((err) => {
+    console.error(`FAIL: ${err?.message || err}`);
+    process.exit(1);
+  });
+}

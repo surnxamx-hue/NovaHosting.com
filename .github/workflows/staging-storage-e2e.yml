@@ -1,6 +1,11 @@
 name: Staging Storage E2E
 
 on:
+  pull_request:
+    paths:
+      - 'scripts/staging-storage-e2e.mjs'
+      - 'scripts/staging-storage-e2e-guards.test.mjs'
+      - '.github/workflows/staging-storage-e2e.yml'
   workflow_dispatch:
     inputs:
       confirm_staging:
@@ -14,17 +19,38 @@ on:
         default: false
         type: boolean
 
-# Do not cancel in-progress runs — cancellation can leave test objects behind
+# Do not cancel in-progress live runs — cancellation can leave test objects behind
 concurrency:
-  group: staging-storage-e2e
+  group: staging-storage-e2e-${{ github.event_name }}
   cancel-in-progress: false
 
 permissions:
   contents: read
 
 jobs:
-  storage-e2e:
-    name: Staging storage upload/download/delete
+  unit-guards:
+    name: Storage E2E unit guards
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Syntax check harness
+        run: node --check scripts/staging-storage-e2e.mjs
+
+      - name: Unit tests (no network, no secrets)
+        run: node --test scripts/staging-storage-e2e-guards.test.mjs
+
+  live-storage-e2e:
+    name: Staging storage live E2E
+    if: github.event_name == 'workflow_dispatch'
+    needs: unit-guards
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: staging
@@ -48,9 +74,6 @@ jobs:
         with:
           node-version: "24"
 
-      - name: Unit tests for URL guards and helpers
-        run: node --test scripts/staging-storage-e2e-guards.test.mjs
-
       - name: Guard staging URL (exact allowlist)
         env:
           STAGING_APP_URL: ${{ vars.STAGING_APP_URL }}
@@ -60,7 +83,7 @@ jobs:
             echo "Missing vars.STAGING_APP_URL in environment staging"
             exit 1
           fi
-          node -e "
+          node --input-type=module -e "
             const { assertStagingAppUrl } = await import('./scripts/staging-storage-e2e.mjs');
             console.log(assertStagingAppUrl(process.env.STAGING_APP_URL));
           "

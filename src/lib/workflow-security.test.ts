@@ -74,6 +74,8 @@ test('P0: Staging Worker version is verified before activation and uses the Stag
 
   assert.ok(uploadIndex >= 0, 'expected a Wrangler versions upload step');
   assert.ok(verifyIndex > uploadIndex, 'uploaded version must be checked before activation');
+  assert.match(String(steps[verifyIndex].run), /verify-staging-worker-binding\.ts\s+\"?\$STAGING_WORKER_VERSION_ID\"?/,
+    'pre-activation verifier must receive the exact uploaded version ID');
   assert.ok(activateIndex > verifyIndex, 'only the verified version may be activated');
 
   const uploadStep = steps[uploadIndex];

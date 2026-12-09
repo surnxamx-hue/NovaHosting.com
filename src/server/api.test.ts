@@ -472,6 +472,7 @@ test('Customer and Admin API read endpoints reject unauthenticated requests', as
     '/admin/logs',
     '/admin/security',
     '/admin/settings',
+    '/admin/plans',
   ];
 
   for (const route of protectedReadRoutes) {

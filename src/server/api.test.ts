@@ -973,6 +973,7 @@ test('Unified cluster storage pool, vRAM allocation, and package-free hosting pr
 
   const overview = await api('GET', '/portal/overview', { token });
   assert.equal(overview.status, 200);
+  assert.equal(overview.json.storageAvailable, true);
   const overviewPool = overview.json.storagePool as { availableClusterDiskMb: number };
   assert.ok(overviewPool.availableClusterDiskMb > 100_000);
 

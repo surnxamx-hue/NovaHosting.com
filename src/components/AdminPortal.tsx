@@ -107,6 +107,7 @@ export function AdminPortal({
   const [newPlanDiskMb, setNewPlanDiskMb] = useState(1024);
   const [newPlanBandwidthMb, setNewPlanBandwidthMb] = useState(10240);
   const [newPlanMonthlyPrice, setNewPlanMonthlyPrice] = useState(0);
+  const [newPlanAnnualPrice, setNewPlanAnnualPrice] = useState(0);
   const [newPlanMaxWebsites, setNewPlanMaxWebsites] = useState(1);
   const [newPlanMaxDatabases, setNewPlanMaxDatabases] = useState(1);
   const [newPlanMaxDomains, setNewPlanMaxDomains] = useState(1);
@@ -730,7 +731,7 @@ export function AdminPortal({
                         maxDomains: newPlanMaxDomains,
                         maxSubdomains: newPlanMaxSubdomains,
                         monthlyPriceThb: newPlanMonthlyPrice,
-                        annualPriceThb: 0,
+                        annualPriceThb: newPlanAnnualPrice,
                       }),
                     });
                     setNewPlanName('');
@@ -738,6 +739,7 @@ export function AdminPortal({
                     setNewPlanDiskMb(1024);
                     setNewPlanBandwidthMb(10240);
                     setNewPlanMonthlyPrice(0);
+                    setNewPlanAnnualPrice(0);
                     setNewPlanMaxWebsites(1);
                     setNewPlanMaxDatabases(1);
                     setNewPlanMaxDomains(1);
@@ -777,6 +779,10 @@ export function AdminPortal({
                   <label className="block text-xs text-slate-500 mb-1">{tr(lang, 'ราคาต่อเดือน (THB)', 'Monthly price (THB)')}</label>
                   <input type="number" min={0} required value={newPlanMonthlyPrice} onChange={(e) => setNewPlanMonthlyPrice(Number(e.target.value))} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent px-3 py-2 text-xs" />
                 </div>
+                <div>
+                  <label className="block text-xs text-slate-500 mb-1">{tr(lang, 'ราคารายปี (THB)', 'Annual price (THB)')}</label>
+                  <input type="number" min={0} required value={newPlanAnnualPrice} onChange={(e) => setNewPlanAnnualPrice(Number(e.target.value))} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent px-3 py-2 text-xs" />
+                </div>
                 {[
                   { label: tr(lang, 'จำนวนเว็บไซต์สูงสุด', 'Maximum websites'), value: newPlanMaxWebsites, set: setNewPlanMaxWebsites },
                   { label: tr(lang, 'จำนวนฐานข้อมูลสูงสุด', 'Maximum databases'), value: newPlanMaxDatabases, set: setNewPlanMaxDatabases },
@@ -789,7 +795,7 @@ export function AdminPortal({
                   </div>
                 ))}
                 <div className="sm:col-span-2 xl:col-span-3 flex justify-end">
-                  {editingPlanId && <button type="button" onClick={() => { setEditingPlanId(null); setNewPlanName(''); setNewPlanSlug(''); setNewPlanTier('premium'); setNewPlanDiskMb(1024); setNewPlanBandwidthMb(10240); setNewPlanMonthlyPrice(0); setNewPlanMaxWebsites(1); setNewPlanMaxDatabases(1); setNewPlanMaxDomains(1); setNewPlanMaxSubdomains(2); }} className="rounded-lg border border-slate-300 dark:border-slate-700 px-4 py-2 text-xs">{tr(lang, 'ยกเลิกแก้ไข', 'Cancel edit')}</button>}
+                  {editingPlanId && <button type="button" onClick={() => { setEditingPlanId(null); setNewPlanName(''); setNewPlanSlug(''); setNewPlanTier('premium'); setNewPlanDiskMb(1024); setNewPlanBandwidthMb(10240); setNewPlanMonthlyPrice(0); setNewPlanAnnualPrice(0); setNewPlanMaxWebsites(1); setNewPlanMaxDatabases(1); setNewPlanMaxDomains(1); setNewPlanMaxSubdomains(2); }} className="rounded-lg border border-slate-300 dark:border-slate-700 px-4 py-2 text-xs">{tr(lang, 'ยกเลิกแก้ไข', 'Cancel edit')}</button>}
                   <button type="submit" className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white"><Plus className="h-3.5 w-3.5" />{tr(lang, editingPlanId ? 'บันทึกแพ็กเกจ' : 'เพิ่มแพ็กเกจ', editingPlanId ? 'Save plan' : 'Add plan')}</button>
                 </div>
               </form>
@@ -801,7 +807,7 @@ export function AdminPortal({
                   <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
                     {plansList.map((plan) => <tr key={String(plan.id)}>
                       <td className="px-4 py-3"><p className="font-semibold">{String(plan.name || '')}</p><p className="font-mono text-slate-500">{String(plan.slug || '')}</p></td>
-                      <td className="px-4 py-3">{String(plan.tier_type || '')}</td><td className="px-4 py-3 tabular-nums">{Number(plan.disk_mb || 0).toLocaleString()} MB</td><td className="px-4 py-3 tabular-nums">{Number(plan.bandwidth_mb || 0).toLocaleString()} MB</td><td className="px-4 py-3 tabular-nums">{Number(plan.max_websites || 0)} / {Number(plan.max_databases || 0)} / {Number(plan.max_domains || 0)}</td><td className="px-4 py-3 tabular-nums">฿{Number(plan.monthly_price_thb || 0).toLocaleString()}</td><td className="px-4 py-3">{Number(plan.is_active) === 1 ? tr(lang, 'เปิดใช้งาน', 'Active') : tr(lang, 'ปิดใช้งาน', 'Inactive')}</td><td className="px-4 py-3"><button type="button" className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5" onClick={() => { setEditingPlanId(Number(plan.id)); setNewPlanName(String(plan.name || '')); setNewPlanSlug(String(plan.slug || '')); setNewPlanTier(String(plan.tier_type) === 'free' ? 'free' : 'premium'); setNewPlanDiskMb(Number(plan.disk_mb || 1024)); setNewPlanBandwidthMb(Number(plan.bandwidth_mb || 10240)); setNewPlanMonthlyPrice(Number(plan.monthly_price_thb || 0)); setNewPlanMaxWebsites(Number(plan.max_websites || 1)); setNewPlanMaxDatabases(Number(plan.max_databases || 1)); setNewPlanMaxDomains(Number(plan.max_domains || 1)); setNewPlanMaxSubdomains(Number(plan.max_subdomains || 2)); }}>{tr(lang, 'แก้ไข', 'Edit')}</button></td>
+                      <td className="px-4 py-3">{String(plan.tier_type || '')}</td><td className="px-4 py-3 tabular-nums">{Number(plan.disk_mb || 0).toLocaleString()} MB</td><td className="px-4 py-3 tabular-nums">{Number(plan.bandwidth_mb || 0).toLocaleString()} MB</td><td className="px-4 py-3 tabular-nums">{Number(plan.max_websites || 0)} / {Number(plan.max_databases || 0)} / {Number(plan.max_domains || 0)}</td><td className="px-4 py-3 tabular-nums">฿{Number(plan.monthly_price_thb || 0).toLocaleString()}</td><td className="px-4 py-3">{Number(plan.is_active) === 1 ? tr(lang, 'เปิดใช้งาน', 'Active') : tr(lang, 'ปิดใช้งาน', 'Inactive')}</td><td className="px-4 py-3"><button type="button" className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5" onClick={() => { setEditingPlanId(Number(plan.id)); setNewPlanName(String(plan.name || '')); setNewPlanSlug(String(plan.slug || '')); setNewPlanTier(String(plan.tier_type) === 'free' ? 'free' : 'premium'); setNewPlanDiskMb(Number(plan.disk_mb || 1024)); setNewPlanBandwidthMb(Number(plan.bandwidth_mb || 10240)); setNewPlanMonthlyPrice(Number(plan.monthly_price_thb || 0)); setNewPlanAnnualPrice(Number(plan.annual_price_thb || 0)); setNewPlanMaxWebsites(Number(plan.max_websites || 1)); setNewPlanMaxDatabases(Number(plan.max_databases || 1)); setNewPlanMaxDomains(Number(plan.max_domains || 1)); setNewPlanMaxSubdomains(Number(plan.max_subdomains || 2)); }}>{tr(lang, 'แก้ไข', 'Edit')}</button></td>
                     </tr>)}
                     {plansList.length === 0 && <tr><td colSpan={8} className="px-4 py-8 text-center text-slate-500">{tr(lang, 'ยังไม่มีแพ็กเกจ', 'No hosting plans found')}</td></tr>}
                   </tbody>

@@ -43,6 +43,7 @@ jobs:
       - name: Staging Preview runtime smoke tests
         env:
           PREVIEW_BASE_URL: https://6348d2d8-nova-hosting-stg.somwang4874.workers.dev
+          PAGES_PREVIEW_URL: https://fix-customer-overview-storag.novahosting-com.pages.dev
           CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
         run: |
@@ -54,6 +55,14 @@ jobs:
             { path: '/api/portal/overview', expected: 401 },
             { path: '/api/admin/plans', expected: 401 },
           ];
+          for (const path of ['/', '/home', '/login']) {
+            const response = await fetch(new URL(path, process.env.PAGES_PREVIEW_URL));
+            const contentType = response.headers.get('content-type') || '';
+            if (response.status !== 200 || !contentType.includes('text/html')) {
+              throw new Error(`Pages Preview ${path}: expected HTTP 200 HTML, received ${response.status} (${contentType})`);
+            }
+            console.log(`PASS Pages Preview ${path} -> HTTP ${response.status}`);
+          }
           const accessHeaders = {};
           if (process.env.CF_ACCESS_CLIENT_ID && process.env.CF_ACCESS_CLIENT_SECRET) {
             accessHeaders['CF-Access-Client-Id'] = process.env.CF_ACCESS_CLIENT_ID;

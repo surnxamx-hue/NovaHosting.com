@@ -60,24 +60,56 @@ test('P2: confirm input is passed through env and compared as a quoted variable'
   assert.match(String(confirmStep.run), /!=\s*"staging"/);
 });
 
-test('P0: deploy step targets staging and injects APP_URL from the environment', () => {
+test('P0: Staging Worker version is verified before activation and uses the Staging environment', () => {
   const steps = getSteps(loadWorkflow());
-  const deployIndex = steps.findIndex(
-    (step: any) => typeof step.run === 'string' && /wrangler deploy/.test(step.run),
+  const uploadIndex = steps.findIndex(
+    (step: any) => typeof step.run === 'string' && /wrangler versions upload/.test(step.run),
+  );
+  const verifyIndex = steps.findIndex(
+    (step: any) => step.name === 'Verify uploaded Staging Worker D1 binding before activation',
+  );
+  const activateIndex = steps.findIndex(
+    (step: any) => typeof step.run === 'string' && /wrangler versions deploy/.test(step.run),
   );
 
-  assert.ok(deployIndex >= 0, 'expected a wrangler deploy step');
-  const deployRun = String(steps[deployIndex].run);
-  assert.match(deployRun, /--env staging/);
-  assert.match(deployRun, /APP_URL:\$\{STAGING_APP_URL\}/);
-  assert.ok(!/--env production/.test(deployRun), 'staging deploy must never target production');
-  assert.equal(steps[deployIndex].env.STAGING_APP_URL, '${{ vars.STAGING_APP_URL }}');
+  assert.ok(uploadIndex >= 0, 'expected a Wrangler versions upload step');
+  assert.ok(verifyIndex > uploadIndex, 'uploaded version must be checked before activation');
+  assert.ok(activateIndex > verifyIndex, 'only the verified version may be activated');
+
+  const uploadStep = steps[uploadIndex];
+  const uploadRun = String(uploadStep.run);
+  assert.match(uploadRun, /--env staging/);
+  assert.match(uploadRun, /APP_URL:\$\{STAGING_APP_URL\}/);
+  assert.match(uploadRun, /--secrets-file/);
+  assert.equal(uploadStep.env.STAGING_APP_URL, '${{ vars.STAGING_APP_URL }}');
+
+  const activateRun = String(steps[activateIndex].run);
+  assert.match(activateRun, /--env staging/);
+  assert.match(activateRun, /\$STAGING_WORKER_VERSION_ID@100%/);
+  assert.ok(!/--env production/.test(activateRun), 'staging activation must never target production');
+
+  const postVerifyIndex = steps.findIndex(
+    (step: any) => step?.name === 'Verify active Staging Worker D1 binding after activation',
+  );
+  assert.ok(postVerifyIndex > activateIndex, 'active binding must be checked after activation');
+  assert.ok(
+    !steps.some((step: any) => typeof step.run === 'string' && /wrangler secret put/.test(step.run)),
+    'immediate-deploy secret put must not be used in the staged deployment flow',
+  );
+});
+
+test('P0: uploaded Staging Worker version verifier reads the version endpoint before promotion', () => {
+  const scriptPath = path.join(repoRoot, 'scripts', 'verify-staging-worker-binding.ts');
+  const script = fs.readFileSync(scriptPath, 'utf8');
+  assert.match(script, /workers\/workers\/\$\{encodeURIComponent\(workerName\)\}\/versions/);
+  assert.match(script, /validateWorkerD1Binding\(payload\.result\?\.bindings, expectedDatabaseId\)/);
+  assert.match(script, /if \(versionId\)/);
 });
 
 test('P3: staging migrations are opt-in, staging-only, and run before deploy', () => {
   const steps = getSteps(loadWorkflow());
   const deployIndex = steps.findIndex(
-    (step: any) => typeof step.run === 'string' && /wrangler deploy/.test(step.run),
+    (step: any) => typeof step.run === 'string' && /wrangler versions upload/.test(step.run),
   );
   const migrationIndex = steps.findIndex(
     (step: any) => typeof step.run === 'string' && /d1 migrations apply/.test(step.run),

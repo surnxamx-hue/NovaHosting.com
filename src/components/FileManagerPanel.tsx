@@ -31,10 +31,12 @@ interface FileEntry {
 export function FileManagerPanel({
   accounts,
   lang = 'th',
+  storageAvailable = true,
   onNotify,
 }: {
   accounts: HostingAccount[];
   lang?: Locale;
+  storageAvailable?: boolean;
   onNotify: (type: 'success' | 'error' | 'info', title: string, detail?: string) => void;
 }) {
   const [selectedAccountId, setSelectedAccountId] = useState<number>(accounts[0]?.id ?? 0);
@@ -59,7 +61,7 @@ export function FileManagerPanel({
   }, [accounts, selectedAccountId]);
 
   async function loadDir(pathToLoad = currentPath, searchQuery = search) {
-    if (!selectedAccountId) return;
+    if (!selectedAccountId || !storageAvailable) return;
     setLoading(true);
     try {
       const qs = new URLSearchParams({ path: pathToLoad, search: searchQuery }).toString();
@@ -77,12 +79,26 @@ export function FileManagerPanel({
   useEffect(() => {
     if (selectedAccountId) loadDir(currentPath, search);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedAccountId, currentPath]);
+  }, [selectedAccountId, currentPath, storageAvailable]);
 
   if (accounts.length === 0) {
     return (
       <div className="border border-slate-200 dark:border-slate-800 rounded-xl p-8 text-center text-sm text-slate-500">
         {t(lang, 'กรุณาสร้างบัญชีโฮสติ้งก่อน เพื่อเข้าใช้งาน File Manager แบบแยกส่วน', 'Create a hosting account first to access your isolated File Manager.')}
+      </div>
+    );
+  }
+
+  if (!storageAvailable) {
+    return (
+      <div role="status" className="rounded-xl border border-amber-400/30 bg-amber-400/10 p-8 text-center">
+        <Lock className="mx-auto mb-3 h-7 w-7 text-amber-400" />
+        <h3 className="mb-2 text-sm font-semibold text-slate-800 dark:text-slate-100">
+          {t(lang, 'File Manager ยังไม่พร้อมใช้งาน', 'File Manager is unavailable')}
+        </h3>
+        <p className="mx-auto max-w-xl text-xs leading-6 text-slate-600 dark:text-slate-300">
+          {t(lang, 'Object Storage ยังไม่ได้เชื่อมต่อ จึงปิดการอ่านและแก้ไขไฟล์ชั่วคราว เพื่อป้องกันการแสดงข้อผิดพลาดหรือการบันทึกที่ไม่สำเร็จ กรุณาตั้งค่า Storage ก่อนใช้งาน', 'Object Storage is not connected. File browsing and editing are temporarily disabled to avoid failed operations. Configure Storage before using the File Manager.')}
+        </p>
       </div>
     );
   }

@@ -4730,7 +4730,7 @@ export function createApiRouter(): express.Router {
       SELECT id, slug, name, tagline, tier_type, disk_mb, bandwidth_mb,
              max_websites, max_databases, max_domains, max_subdomains,
              monthly_price_thb, annual_price_thb, php_version, is_active,
-             created_at, updated_at
+             created_at
       FROM hosting_plans
       ORDER BY monthly_price_thb ASC, name ASC
     `).all();

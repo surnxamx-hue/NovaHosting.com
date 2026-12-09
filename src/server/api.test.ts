@@ -445,6 +445,42 @@ test('Auth, RBAC, Public vs Admin PHP bundle export, and session revocation', as
   });
 });
 
+test('Customer and Admin API read endpoints reject unauthenticated requests', async () => {
+  const protectedReadRoutes = [
+    '/portal/overview',
+    '/portal/domains',
+    '/portal/dns/1',
+    '/portal/files/1',
+    '/portal/databases/1',
+    '/portal/databases/db/1/inspect',
+    '/portal/databases/db/1/export',
+    '/portal/ssl',
+    '/portal/backups',
+    '/portal/backups/1/download',
+    '/portal/billing',
+    '/portal/tickets',
+    '/admin/overview',
+    '/admin/users',
+    '/admin/hosting',
+    '/admin/databases',
+    '/admin/dns',
+    '/admin/nodes',
+    '/admin/jobs',
+    '/admin/billing',
+    '/admin/cloudflare',
+    '/admin/tickets',
+    '/admin/logs',
+    '/admin/security',
+    '/admin/settings',
+    '/admin/plans',
+  ];
+
+  for (const route of protectedReadRoutes) {
+    const response = await api('GET', route);
+    assert.equal(response.status, 401, `${route} must require authentication; received ${response.status}`);
+  }
+});
+
 test('End-to-end Tenant Isolation, File Manager security, Domains, Databases, SSL, and Backup/Restore Integrity', async () => {
   const emailOwner = `tenant-owner-${runId}@example.test`;
   const emailAttacker = `tenant-attacker-${runId}@example.test`;
@@ -973,6 +1009,7 @@ test('Unified cluster storage pool, vRAM allocation, and package-free hosting pr
 
   const overview = await api('GET', '/portal/overview', { token });
   assert.equal(overview.status, 200);
+  assert.equal(overview.json.storageAvailable, true);
   const overviewPool = overview.json.storagePool as { availableClusterDiskMb: number };
   assert.ok(overviewPool.availableClusterDiskMb > 100_000);
 

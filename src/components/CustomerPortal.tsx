@@ -115,6 +115,7 @@ export function CustomerPortal({
   const [usageSeries, setUsageSeries] = useState<Array<{ recorded_date: string; disk_mb: number; bandwidth_mb: number; requests_count: number }>>([]);
   const [provisioningLogs, setProvisioningLogs] = useState<Array<Record<string, unknown>>>([]);
   const [storagePool, setStoragePool] = useState<StoragePoolSummary | null>(null);
+  const [storageAvailable, setStorageAvailable] = useState(true);
 
   // Create Hosting form
   const [newPrimaryDomain, setNewPrimaryDomain] = useState('');
@@ -223,6 +224,7 @@ export function CustomerPortal({
         usageSeries: Array<{ recorded_date: string; disk_mb: number; bandwidth_mb: number; requests_count: number }>;
         provisioningLogs: Array<Record<string, unknown>>;
         storagePool?: StoragePoolSummary;
+        storageAvailable?: boolean;
       }>('/portal/overview');
 
       setAccounts(data.accounts);
@@ -233,6 +235,7 @@ export function CustomerPortal({
       setUsageSeries(data.usageSeries);
       setProvisioningLogs(data.provisioningLogs);
       if (data.storagePool) setStoragePool(data.storagePool);
+      setStorageAvailable(data.storageAvailable !== false);
 
       if (data.accounts[0]) {
         if (!siteAcctId) setSiteAcctId(data.accounts[0].id);
@@ -265,8 +268,9 @@ export function CustomerPortal({
       setDnsRecords(res.records);
       setCfConfigured(res.cloudflareConfigured);
       setPropagation(null);
-    } catch {
+    } catch (err) {
       setDnsRecords([]);
+      onNotify('error', tr(lang, 'โหลด DNS ไม่สำเร็จ', 'Could not load DNS records'), err instanceof Error ? err.message : 'Error');
     }
   }
 
@@ -278,8 +282,9 @@ export function CustomerPortal({
       );
       setDatabases(res.databases);
       setDbPrefix(res.prefix);
-    } catch {
+    } catch (err) {
       setDatabases([]);
+      onNotify('error', tr(lang, 'โหลดฐานข้อมูลไม่สำเร็จ', 'Could not load databases'), err instanceof Error ? err.message : 'Error');
     }
   }
 
@@ -288,8 +293,9 @@ export function CustomerPortal({
       const res = await apiRequest<{ backups: Array<Record<string, unknown>>; schedules?: Array<Record<string, unknown>> }>('/portal/backups');
       setBackups(res.backups);
       setBackupSchedules(res.schedules || []);
-    } catch {
+    } catch (err) {
       setBackups([]);
+      onNotify('error', tr(lang, 'โหลดข้อมูลสำรองไม่สำเร็จ', 'Could not load backups'), err instanceof Error ? err.message : 'Error');
     }
   }
 
@@ -302,8 +308,8 @@ export function CustomerPortal({
         invoices: Array<Record<string, unknown>>;
       }>('/portal/billing');
       setBilling(res);
-    } catch {
-      // ignore
+    } catch (err) {
+      onNotify('error', tr(lang, 'โหลดข้อมูลการเงินไม่สำเร็จ', 'Could not load billing'), err instanceof Error ? err.message : 'Error');
     }
   }
 
@@ -311,8 +317,8 @@ export function CustomerPortal({
     try {
       const res = await apiRequest<{ tickets: Array<Record<string, unknown>> }>('/portal/tickets');
       setTickets(res.tickets);
-    } catch {
-      // ignore
+    } catch (err) {
+      onNotify('error', tr(lang, 'โหลดตั๋วช่วยเหลือไม่สำเร็จ', 'Could not load support tickets'), err instanceof Error ? err.message : 'Error');
     }
   }
 
@@ -329,8 +335,8 @@ export function CustomerPortal({
       setEditFullName(String(res.user?.full_name || user.full_name));
       setEditCompany(String(res.profile?.company || ''));
       setEditPhone(String(res.profile?.phone || ''));
-    } catch {
-      // ignore
+    } catch (err) {
+      onNotify('error', tr(lang, 'โหลดการตั้งค่าบัญชีไม่สำเร็จ', 'Could not load account settings'), err instanceof Error ? err.message : 'Error');
     }
   }
 
@@ -618,6 +624,16 @@ export function CustomerPortal({
                   {tr(lang, 'รีเฟรชข้อมูล', 'Refresh data')}
                 </button>
               </div>
+
+              {!storageAvailable && (
+                <div role="status" className="rounded-xl border border-amber-400/30 bg-amber-400/10 px-4 py-3 text-xs text-amber-100">
+                  {tr(
+                    lang,
+                    'Object Storage ยังไม่พร้อมใช้งาน ข้อมูลบัญชีและเว็บไซต์ยังดูได้ แต่ตัวเลขพื้นที่ใช้งานอาจเป็นข้อมูลล่าสุดที่บันทึกไว้ และ File Manager จะใช้งานไม่ได้จนกว่าจะตั้งค่า Storage',
+                    'Object Storage is not configured. Account and website data remain available, but storage usage may be stale and File Manager actions will remain unavailable until storage is configured.'
+                  )}
+                </div>
+              )}
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
                 {[
@@ -1425,7 +1441,7 @@ export function CustomerPortal({
           )}
 
           {/* 6. FILE MANAGER */}
-          {tab === 'files' && <FileManagerPanel accounts={accounts} lang={lang} onNotify={onNotify} />}
+          {tab === 'files' && <FileManagerPanel accounts={accounts} lang={lang} storageAvailable={storageAvailable} onNotify={onNotify} />}
 
           {/* 7. DATABASE MANAGER */}
           {tab === 'databases' && (

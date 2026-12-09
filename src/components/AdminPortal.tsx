@@ -111,6 +111,7 @@ export function AdminPortal({
   const [newPlanMaxDatabases, setNewPlanMaxDatabases] = useState(1);
   const [newPlanMaxDomains, setNewPlanMaxDomains] = useState(1);
   const [newPlanMaxSubdomains, setNewPlanMaxSubdomains] = useState(2);
+  const [editingPlanId, setEditingPlanId] = useState<number | null>(null);
   const [hostingData, setHostingData] = useState<{
     accounts: Array<Record<string, unknown>>;
     websites: Array<Record<string, unknown>>;
@@ -712,11 +713,12 @@ export function AdminPortal({
           {tab === 'plans' && (
             <div className="space-y-5">
               <form
+                aria-label={tr(lang, 'แบบฟอร์มจัดการแพ็กเกจ', 'Hosting plan form')}
                 onSubmit={async (event: FormEvent) => {
                   event.preventDefault();
                   try {
-                    await apiRequest('/admin/plans', {
-                      method: 'POST',
+                    await apiRequest(editingPlanId ? `/admin/plans/${editingPlanId}` : '/admin/plans', {
+                      method: editingPlanId ? 'PATCH' : 'POST',
                       body: JSON.stringify({
                         name: newPlanName,
                         slug: newPlanSlug,
@@ -740,7 +742,8 @@ export function AdminPortal({
                     setNewPlanMaxDatabases(1);
                     setNewPlanMaxDomains(1);
                     setNewPlanMaxSubdomains(2);
-                    onNotify('success', tr(lang, 'สร้างแพ็กเกจแล้ว', 'Hosting plan created'));
+                    setEditingPlanId(null);
+                    onNotify('success', tr(lang, editingPlanId ? 'บันทึกแพ็กเกจแล้ว' : 'สร้างแพ็กเกจแล้ว', editingPlanId ? 'Hosting plan updated' : 'Hosting plan created'));
                     await loadTab('plans');
                   } catch (err) {
                     onNotify('error', tr(lang, 'สร้างแพ็กเกจไม่สำเร็จ', 'Could not create plan'), err instanceof Error ? err.message : 'Error');
@@ -786,20 +789,21 @@ export function AdminPortal({
                   </div>
                 ))}
                 <div className="sm:col-span-2 xl:col-span-3 flex justify-end">
-                  <button type="submit" className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white"><Plus className="h-3.5 w-3.5" />{tr(lang, 'เพิ่มแพ็กเกจ', 'Add plan')}</button>
+                  {editingPlanId && <button type="button" onClick={() => { setEditingPlanId(null); setNewPlanName(''); setNewPlanSlug(''); setNewPlanTier('premium'); setNewPlanDiskMb(1024); setNewPlanBandwidthMb(10240); setNewPlanMonthlyPrice(0); setNewPlanMaxWebsites(1); setNewPlanMaxDatabases(1); setNewPlanMaxDomains(1); setNewPlanMaxSubdomains(2); }} className="rounded-lg border border-slate-300 dark:border-slate-700 px-4 py-2 text-xs">{tr(lang, 'ยกเลิกแก้ไข', 'Cancel edit')}</button>}
+                  <button type="submit" className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white"><Plus className="h-3.5 w-3.5" />{tr(lang, editingPlanId ? 'บันทึกแพ็กเกจ' : 'เพิ่มแพ็กเกจ', editingPlanId ? 'Save plan' : 'Add plan')}</button>
                 </div>
               </form>
               <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111622]">
                 <table className="w-full text-left text-xs">
                   <thead className="border-b border-slate-200 dark:border-slate-800 text-slate-500"><tr>
-                    <th className="px-4 py-3">{tr(lang, 'แพ็กเกจ', 'Plan')}</th><th className="px-4 py-3">{tr(lang, 'ประเภท', 'Tier')}</th><th className="px-4 py-3">{tr(lang, 'ดิสก์', 'Disk')}</th><th className="px-4 py-3">{tr(lang, 'แบนด์วิดท์', 'Bandwidth')}</th><th className="px-4 py-3">{tr(lang, 'เว็บไซต์ / DB / โดเมน', 'Sites / DBs / Domains')}</th><th className="px-4 py-3">{tr(lang, 'ราคา / เดือน', 'Monthly price')}</th><th className="px-4 py-3">{tr(lang, 'สถานะ', 'Status')}</th>
+                    <th className="px-4 py-3">{tr(lang, 'แพ็กเกจ', 'Plan')}</th><th className="px-4 py-3">{tr(lang, 'ประเภท', 'Tier')}</th><th className="px-4 py-3">{tr(lang, 'ดิสก์', 'Disk')}</th><th className="px-4 py-3">{tr(lang, 'แบนด์วิดท์', 'Bandwidth')}</th><th className="px-4 py-3">{tr(lang, 'เว็บไซต์ / DB / โดเมน', 'Sites / DBs / Domains')}</th><th className="px-4 py-3">{tr(lang, 'ราคา / เดือน', 'Monthly price')}</th><th className="px-4 py-3">{tr(lang, 'สถานะ', 'Status')}</th><th className="px-4 py-3">{tr(lang, 'จัดการ', 'Actions')}</th>
                   </tr></thead>
                   <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
                     {plansList.map((plan) => <tr key={String(plan.id)}>
                       <td className="px-4 py-3"><p className="font-semibold">{String(plan.name || '')}</p><p className="font-mono text-slate-500">{String(plan.slug || '')}</p></td>
-                      <td className="px-4 py-3">{String(plan.tier_type || '')}</td><td className="px-4 py-3 tabular-nums">{Number(plan.disk_mb || 0).toLocaleString()} MB</td><td className="px-4 py-3 tabular-nums">{Number(plan.bandwidth_mb || 0).toLocaleString()} MB</td><td className="px-4 py-3 tabular-nums">{Number(plan.max_websites || 0)} / {Number(plan.max_databases || 0)} / {Number(plan.max_domains || 0)}</td><td className="px-4 py-3 tabular-nums">฿{Number(plan.monthly_price_thb || 0).toLocaleString()}</td><td className="px-4 py-3">{Number(plan.is_active) === 1 ? tr(lang, 'เปิดใช้งาน', 'Active') : tr(lang, 'ปิดใช้งาน', 'Inactive')}</td>
+                      <td className="px-4 py-3">{String(plan.tier_type || '')}</td><td className="px-4 py-3 tabular-nums">{Number(plan.disk_mb || 0).toLocaleString()} MB</td><td className="px-4 py-3 tabular-nums">{Number(plan.bandwidth_mb || 0).toLocaleString()} MB</td><td className="px-4 py-3 tabular-nums">{Number(plan.max_websites || 0)} / {Number(plan.max_databases || 0)} / {Number(plan.max_domains || 0)}</td><td className="px-4 py-3 tabular-nums">฿{Number(plan.monthly_price_thb || 0).toLocaleString()}</td><td className="px-4 py-3">{Number(plan.is_active) === 1 ? tr(lang, 'เปิดใช้งาน', 'Active') : tr(lang, 'ปิดใช้งาน', 'Inactive')}</td><td className="px-4 py-3"><button type="button" className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5" onClick={() => { setEditingPlanId(Number(plan.id)); setNewPlanName(String(plan.name || '')); setNewPlanSlug(String(plan.slug || '')); setNewPlanTier(String(plan.tier_type) === 'free' ? 'free' : 'premium'); setNewPlanDiskMb(Number(plan.disk_mb || 1024)); setNewPlanBandwidthMb(Number(plan.bandwidth_mb || 10240)); setNewPlanMonthlyPrice(Number(plan.monthly_price_thb || 0)); setNewPlanMaxWebsites(Number(plan.max_websites || 1)); setNewPlanMaxDatabases(Number(plan.max_databases || 1)); setNewPlanMaxDomains(Number(plan.max_domains || 1)); setNewPlanMaxSubdomains(Number(plan.max_subdomains || 2)); }}>{tr(lang, 'แก้ไข', 'Edit')}</button></td>
                     </tr>)}
-                    {plansList.length === 0 && <tr><td colSpan={7} className="px-4 py-8 text-center text-slate-500">{tr(lang, 'ยังไม่มีแพ็กเกจ', 'No hosting plans found')}</td></tr>}
+                    {plansList.length === 0 && <tr><td colSpan={8} className="px-4 py-8 text-center text-slate-500">{tr(lang, 'ยังไม่มีแพ็กเกจ', 'No hosting plans found')}</td></tr>}
                   </tbody>
                 </table>
               </div>

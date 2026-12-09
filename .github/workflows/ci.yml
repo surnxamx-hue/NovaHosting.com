@@ -43,6 +43,8 @@ jobs:
       - name: Staging Preview runtime smoke tests
         env:
           PREVIEW_BASE_URL: https://6348d2d8-nova-hosting-stg.somwang4874.workers.dev
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
         run: |
           node --input-type=module <<'NODE'
           const base = process.env.PREVIEW_BASE_URL;
@@ -52,11 +54,16 @@ jobs:
             { path: '/api/portal/overview', expected: 401 },
             { path: '/api/admin/plans', expected: 401 },
           ];
+          const accessHeaders = {};
+          if (process.env.CF_ACCESS_CLIENT_ID && process.env.CF_ACCESS_CLIENT_SECRET) {
+            accessHeaders['CF-Access-Client-Id'] = process.env.CF_ACCESS_CLIENT_ID;
+            accessHeaders['CF-Access-Client-Secret'] = process.env.CF_ACCESS_CLIENT_SECRET;
+          }
           async function request(path) {
             let lastError;
             for (let attempt = 0; attempt < 8; attempt += 1) {
               try {
-                const response = await fetch(new URL(path, base), { redirect: 'manual' });
+                const response = await fetch(new URL(path, base), { redirect: 'manual', headers: accessHeaders });
                 if (response.status === 502 || response.status === 503 || response.status === 522) {
                   throw new Error(`temporary HTTP ${response.status}`);
                 }
@@ -70,6 +77,14 @@ jobs:
           }
           for (const check of checks) {
             const response = await request(check.path);
+            const location = response.headers.get('location') || '';
+            if (response.status === 302 && location.includes('.cloudflareaccess.com/cdn-cgi/access/login/')) {
+              if (!accessHeaders['CF-Access-Client-Id']) {
+                console.log('::warning::Runtime API smoke tests skipped: Cloudflare Access protects the Worker Preview. Add CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET as GitHub Actions secrets to enable authenticated runtime checks.');
+                process.exit(0);
+              }
+              throw new Error('Cloudflare Access rejected the configured service token.');
+            }
             if (response.status !== check.expected) {
               const location = response.headers.get('location') || '(no Location header)';
               const contentType = response.headers.get('content-type') || '(no content-type)';

@@ -117,7 +117,7 @@ jobs:
 
               for (const comment of comments) {
                 if (comment.user?.login !== 'cloudflare-workers-and-pages[bot]') continue;
-                const encoded = comment.body?.match(/\\[cloudflare-bot-data\\]: #([A-Za-z0-9+/=]+)/)?.[1];
+                const encoded = comment.body?.match(/\[cloudflare-bot-data\]: #([A-Za-z0-9+/=]+)/)?.[1];
                 if (!encoded) continue;
 
                 let deployment;

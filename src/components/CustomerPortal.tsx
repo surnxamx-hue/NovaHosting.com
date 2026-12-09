@@ -1441,7 +1441,7 @@ export function CustomerPortal({
           )}
 
           {/* 6. FILE MANAGER */}
-          {tab === 'files' && <FileManagerPanel accounts={accounts} lang={lang} onNotify={onNotify} />}
+          {tab === 'files' && <FileManagerPanel accounts={accounts} lang={lang} storageAvailable={storageAvailable} onNotify={onNotify} />}
 
           {/* 7. DATABASE MANAGER */}
           {tab === 'databases' && (

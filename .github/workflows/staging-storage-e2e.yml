@@ -1,10 +1,11 @@
 name: Staging Storage E2E
-
 on:
   pull_request:
     paths:
       - 'scripts/staging-storage-e2e.mjs'
       - 'scripts/staging-storage-e2e-guards.test.mjs'
+      - 'scripts/verify-staging-worker-binding.mjs'
+      - 'scripts/verify-staging-worker-binding.test.mjs'
       - '.github/workflows/staging-storage-e2e.yml'
   workflow_dispatch:
     inputs:
@@ -18,15 +19,11 @@ on:
         required: false
         default: false
         type: boolean
-
-# Do not cancel in-progress live runs — cancellation can leave test objects behind
 concurrency:
   group: staging-storage-e2e-${{ github.event_name }}
   cancel-in-progress: false
-
 permissions:
   contents: read
-
 jobs:
   unit-guards:
     name: Storage E2E unit guards
@@ -35,18 +32,18 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: "24"
-
-      - name: Syntax check harness
-        run: node --check scripts/staging-storage-e2e.mjs
-
+      - name: Syntax check harness and binding verifier
+        run: |
+          node --check scripts/staging-storage-e2e.mjs
+          node --check scripts/verify-staging-worker-binding.mjs
       - name: Unit tests (no network, no secrets)
-        run: node --test scripts/staging-storage-e2e-guards.test.mjs
-
+        run: |
+          node --test scripts/staging-storage-e2e-guards.test.mjs
+          node --test scripts/verify-staging-worker-binding.test.mjs
   live-storage-e2e:
     name: Staging storage live E2E
     if: github.event_name == 'workflow_dispatch'
@@ -54,8 +51,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: staging
-
     steps:
+      - name: Enforce staging branch
+        env:
+          CURRENT_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          if [ "$CURRENT_REF" != "refs/heads/staging" ]; then
+            echo "Refusing live Storage E2E: workflow must run from refs/heads/staging (got $CURRENT_REF)"
+            exit 1
+          fi
       - name: Confirm staging only
         env:
           CONFIRM: ${{ github.event.inputs.confirm_staging }}
@@ -65,15 +70,12 @@ jobs:
             echo "Refusing: confirm_staging must be exactly 'staging'"
             exit 1
           fi
-
       - name: Checkout
         uses: actions/checkout@v4
-
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: "24"
-
       - name: Guard staging URL (exact allowlist)
         env:
           STAGING_APP_URL: ${{ vars.STAGING_APP_URL }}
@@ -87,7 +89,11 @@ jobs:
             const { assertStagingAppUrl } = await import('./scripts/staging-storage-e2e.mjs');
             console.log(assertStagingAppUrl(process.env.STAGING_APP_URL));
           "
-
+      - name: Verify live Worker D1 binding (read-only preflight)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_STAGING }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node scripts/verify-staging-worker-binding.mjs
       - name: Run storage E2E
         env:
           STAGING_APP_URL: ${{ vars.STAGING_APP_URL }}
@@ -105,7 +111,7 @@ jobs:
             STAGING_E2E_USER_EMAIL STAGING_E2E_USER_PASSWORD STAGING_E2E_ACCOUNT_ID \
             STAGING_E2E_USER_B_EMAIL STAGING_E2E_USER_B_PASSWORD STAGING_E2E_ACCOUNT_B_ID
           do
-            eval "val=\$${name}"
+            eval "val=\$name"
             if [ -z "${val:-}" ]; then
               missing="${missing} ${name}"
             fi

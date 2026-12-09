@@ -42,7 +42,7 @@ jobs:
 
       - name: Staging Preview runtime smoke tests
         env:
-          PREVIEW_BASE_URL: https://fix-customer-overview-storage-degraded-mode-nova-hosting-stg.somwang4874.workers.dev
+          PREVIEW_BASE_URL: https://6348d2d8-nova-hosting-stg.somwang4874.workers.dev
         run: |
           node --input-type=module <<'NODE'
           const base = process.env.PREVIEW_BASE_URL;
@@ -71,7 +71,9 @@ jobs:
           for (const check of checks) {
             const response = await request(check.path);
             if (response.status !== check.expected) {
-              throw new Error(`${check.path}: expected HTTP ${check.expected}, received ${response.status}`);
+              const location = response.headers.get('location') || '(no Location header)';
+              const contentType = response.headers.get('content-type') || '(no content-type)';
+              throw new Error(`${check.path}: expected HTTP ${check.expected}, received ${response.status}; Location=${location}; Content-Type=${contentType}`);
             }
             if (check.json) {
               const body = await response.json();

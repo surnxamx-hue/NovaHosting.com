@@ -4754,8 +4754,38 @@ export function createApiRouter(): express.Router {
       phpVersion?: string;
     };
     const cleanSlug = (slug || '').trim().toLowerCase().replace(/[^a-z0-9-]/g, '');
+    const values = {
+      diskMb: Number(diskMb ?? 1024),
+      bandwidthMb: Number(bandwidthMb ?? 10240),
+      maxWebsites: Number(maxWebsites ?? 1),
+      maxDatabases: Number(maxDatabases ?? 1),
+      maxDomains: Number(maxDomains ?? 1),
+      maxSubdomains: Number(maxSubdomains ?? 2),
+      monthlyPriceThb: Number(monthlyPriceThb ?? 0),
+      annualPriceThb: Number(annualPriceThb ?? 0),
+    };
+    const positiveLimits = [
+      ['diskMb', values.diskMb, 1, 1048576],
+      ['bandwidthMb', values.bandwidthMb, 1, 1048576],
+      ['maxWebsites', values.maxWebsites, 1, 10000],
+      ['maxDatabases', values.maxDatabases, 1, 10000],
+      ['maxDomains', values.maxDomains, 1, 10000],
+      ['maxSubdomains', values.maxSubdomains, 1, 10000],
+    ] as const;
+    const invalidPositive = positiveLimits.find(([, value, min, max]) => !Number.isSafeInteger(value) || value < min || value > max);
+    const invalidPrice = [values.monthlyPriceThb, values.annualPriceThb].some((value) =>
+      !Number.isSafeInteger(value) || value < 0 || value > 1_000_000_000
+    );
     if (!cleanSlug || !name?.trim()) {
       res.status(400).json({ error: 'Plan slug and name are required.' });
+      return;
+    }
+    if (tierType !== undefined && tierType !== 'free' && tierType !== 'premium') {
+      res.status(400).json({ error: 'tierType must be free or premium.' });
+      return;
+    }
+    if (invalidPositive || invalidPrice) {
+      res.status(400).json({ error: 'Plan quotas must be whole numbers within supported limits and prices must be non-negative whole THB amounts.' });
       return;
     }
     try {
@@ -4770,14 +4800,14 @@ export function createApiRouter(): express.Router {
         name.trim(),
         tagline?.trim() || 'Managed Multi-Node Hosting',
         tierType === 'free' ? 'free' : 'premium',
-        Number(diskMb || 1024),
-        Number(bandwidthMb || 10240),
-        Number(maxWebsites || 1),
-        Number(maxDatabases || 1),
-        Number(maxDomains || 1),
-        Number(maxSubdomains || 2),
-        Number(monthlyPriceThb || 0),
-        Number(annualPriceThb || 0),
+        values.diskMb,
+        values.bandwidthMb,
+        values.maxWebsites,
+        values.maxDatabases,
+        values.maxDomains,
+        values.maxSubdomains,
+        values.monthlyPriceThb,
+        values.annualPriceThb,
         phpVersion || '8.2'
       );
       await logActivity(req.user!.id, req.user!.email, 'admin.plan_created', 'hosting_plan', cleanSlug, getClientIp(req), `Created plan ${name}`);
@@ -4789,30 +4819,43 @@ export function createApiRouter(): express.Router {
 
   router.patch('/admin/plans/:id', requireAuth, requireRole('admin', 'super_admin'), async (req: AuthedRequest, res) => {
     const planId = Number(req.params.id);
-    const { diskMb, bandwidthMb, maxWebsites, maxDatabases, maxDomains, monthlyPriceThb, annualPriceThb } = req.body as {
+    const { diskMb, bandwidthMb, maxWebsites, maxDatabases, maxDomains, maxSubdomains, monthlyPriceThb, annualPriceThb } = req.body as {
       diskMb?: number;
       bandwidthMb?: number;
       maxWebsites?: number;
       maxDatabases?: number;
       maxDomains?: number;
+      maxSubdomains?: number;
       monthlyPriceThb?: number;
       annualPriceThb?: number;
     };
+    const values = [diskMb, bandwidthMb, maxWebsites, maxDatabases, maxDomains, maxSubdomains, monthlyPriceThb, annualPriceThb].map(Number);
+    const [disk, bandwidth, websites, databases, domains, subdomains, monthly, annual] = values;
+    if (!Number.isSafeInteger(planId) || planId < 1) {
+      res.status(400).json({ error: 'A valid plan ID is required.' });
+      return;
+    }
+    if (
+      values.some((value) => !Number.isSafeInteger(value)) ||
+      disk < 1 || disk > 1048576 || bandwidth < 1 || bandwidth > 1048576 ||
+      websites < 1 || websites > 10000 || databases < 1 || databases > 10000 ||
+      domains < 1 || domains > 10000 || subdomains < 1 || subdomains > 10000 ||
+      monthly < 0 || monthly > 1_000_000_000 || annual < 0 || annual > 1_000_000_000
+    ) {
+      res.status(400).json({ error: 'Plan quotas must be whole numbers within supported limits and prices must be non-negative whole THB amounts.' });
+      return;
+    }
+    const existing = await db.prepare('SELECT id FROM hosting_plans WHERE id = ?').get(planId);
+    if (!existing) {
+      res.status(404).json({ error: 'Hosting plan not found.' });
+      return;
+    }
     await db.prepare(`
       UPDATE hosting_plans
       SET disk_mb = ?, bandwidth_mb = ?, max_websites = ?, max_databases = ?, max_domains = ?,
-          monthly_price_thb = ?, annual_price_thb = ?
+          max_subdomains = ?, monthly_price_thb = ?, annual_price_thb = ?
       WHERE id = ?
-    `).run(
-      Number(diskMb),
-      Number(bandwidthMb),
-      Number(maxWebsites),
-      Number(maxDatabases),
-      Number(maxDomains),
-      Number(monthlyPriceThb),
-      Number(annualPriceThb),
-      planId
-    );
+    `).run(disk, bandwidth, websites, databases, domains, subdomains, monthly, annual, planId);
     await logActivity(req.user!.id, req.user!.email, 'admin.plan_updated', 'hosting_plan', String(planId), getClientIp(req), `Updated plan ${planId} quotas & pricing`);
     res.json({ ok: true });
   });

@@ -295,6 +295,26 @@ test('Super Admin bootstrap fails closed, cannot take over an account, and succe
     });
     assert.equal(missingPlanUpdate.status, 404);
 
+    const createdPlan = await api('POST', '/admin/plans', {
+      token: String(claimed.json.token),
+      body: { slug: 'api-test-' + runId, name: 'API Test Plan', tierType: 'premium', diskMb: 2048, bandwidthMb: 20480, maxWebsites: 2, maxDatabases: 2, maxDomains: 2, maxSubdomains: 4, monthlyPriceThb: 199, annualPriceThb: 1990 },
+    });
+    assert.equal(createdPlan.status, 201, JSON.stringify(createdPlan.json));
+    const createdPlanId = Number(createdPlan.json.id);
+    const updatedPlan = await api('PATCH', `/admin/plans/${createdPlanId}`, {
+      token: String(claimed.json.token),
+      body: { name: 'API Test Plan Updated', slug: 'api-test-updated-' + runId, tierType: 'free', diskMb: 4096, bandwidthMb: 40960, maxWebsites: 3, maxDatabases: 3, maxDomains: 3, maxSubdomains: 6, monthlyPriceThb: 99, annualPriceThb: 990 },
+    });
+    assert.equal(updatedPlan.status, 200, JSON.stringify(updatedPlan.json));
+    const listedPlans = await api('GET', '/admin/plans', { token: String(claimed.json.token) });
+    const savedPlan = (listedPlans.json.plans as Array<Record<string, unknown>>).find((plan) => Number(plan.id) === createdPlanId);
+    assert.ok(savedPlan);
+    assert.equal(savedPlan.name, 'API Test Plan Updated');
+    assert.equal(savedPlan.slug, 'api-test-updated-' + runId);
+    assert.equal(savedPlan.tier_type, 'free');
+    assert.equal(savedPlan.max_subdomains, 6);
+    assert.equal(savedPlan.monthly_price_thb, 99);
+
     const secondClaim = await api('POST', '/auth/claim-admin', {
       body: {
         email: `bootstrap-second-${runId}@example.test`,

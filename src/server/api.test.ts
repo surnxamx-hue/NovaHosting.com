@@ -279,6 +279,21 @@ test('Super Admin bootstrap fails closed, cannot take over an account, and succe
     assert.equal(plans.status, 200);
     assert.ok(Array.isArray(plans.json.plans));
     assert.equal((await api('GET', '/admin/plans')).status, 401);
+    const invalidPlan = await api('POST', '/admin/plans', {
+      token: String(claimed.json.token),
+      body: { slug: 'invalid-plan-' + runId, name: 'Invalid Plan', diskMb: -1, bandwidthMb: 1024, maxWebsites: 1, maxDatabases: 1, maxDomains: 1, maxSubdomains: 1, monthlyPriceThb: 0, annualPriceThb: 0 },
+    });
+    assert.equal(invalidPlan.status, 400);
+    const invalidPlanUpdate = await api('PATCH', '/admin/plans/999999', {
+      token: String(claimed.json.token),
+      body: { diskMb: 1024, bandwidthMb: 1024, maxWebsites: 1, maxDatabases: 1, maxDomains: 1, maxSubdomains: 1, monthlyPriceThb: -1, annualPriceThb: 0 },
+    });
+    assert.equal(invalidPlanUpdate.status, 400);
+    const missingPlanUpdate = await api('PATCH', '/admin/plans/999999', {
+      token: String(claimed.json.token),
+      body: { diskMb: 1024, bandwidthMb: 1024, maxWebsites: 1, maxDatabases: 1, maxDomains: 1, maxSubdomains: 1, monthlyPriceThb: 0, annualPriceThb: 0 },
+    });
+    assert.equal(missingPlanUpdate.status, 404);
 
     const secondClaim = await api('POST', '/auth/claim-admin', {
       body: {

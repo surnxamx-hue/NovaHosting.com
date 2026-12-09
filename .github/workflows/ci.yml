@@ -12,6 +12,9 @@ jobs:
     name: Lint & Build (Node Control Plane)
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: read
 
     steps:
       - name: Checkout
@@ -95,10 +98,68 @@ jobs:
           }
           NODE
 
+      - name: Resolve exact Cloudflare Worker Preview URL for this commit
+        id: worker-preview
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const expectedSha = context.sha;
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const issue_number = context.issue.number;
+            let resolvedUrl = null;
+
+            for (let attempt = 0; attempt < 30; attempt += 1) {
+              const { data: comments } = await github.rest.issues.listComments({
+                owner, repo, issue_number, per_page: 100,
+              });
+
+              for (const comment of comments) {
+                if (comment.user?.login !== 'cloudflare-workers-and-pages[bot]') continue;
+                const encoded = comment.body?.match(/\\[cloudflare-bot-data\\]: #([A-Za-z0-9+/=]+)/)?.[1];
+                if (!encoded) continue;
+
+                let deployment;
+                try {
+                  deployment = JSON.parse(Buffer.from(encoded, 'base64').toString('utf8'));
+                } catch {
+                  continue;
+                }
+
+                for (const row of deployment.rows ?? []) {
+                  if (!row.commit_hash || !expectedSha.startsWith(row.commit_hash)) continue;
+                  for (const candidate of row.deployment_urls ?? []) {
+                    try {
+                      const parsed = new URL(candidate);
+                      if (parsed.protocol === 'https:' &&
+                          parsed.hostname.endsWith('.workers.dev') &&
+                          parsed.hostname.includes('nova-hosting-stg')) {
+                        resolvedUrl = parsed.origin;
+                        break;
+                      }
+                    } catch {}
+                  }
+                  if (resolvedUrl) break;
+                }
+                if (resolvedUrl) break;
+              }
+
+              if (resolvedUrl) break;
+              if (attempt < 29) await new Promise(resolve => setTimeout(resolve, 10000));
+            }
+
+            if (!resolvedUrl) {
+              core.setFailed('No Cloudflare Worker Preview URL matching this exact commit was found after 5 minutes.');
+            } else {
+              core.setOutput('url', resolvedUrl);
+              core.info('Resolved Cloudflare Worker Preview for the exact workflow commit.');
+            }
+
       - name: Live Cloudflare Access-protected Worker Preview smoke tests
         if: github.event_name == 'pull_request'
         env:
-          WORKER_PREVIEW_URL: https://dce1a7c1-nova-hosting-stg.somwang4874.workers.dev
+          WORKER_PREVIEW_URL: ${{ steps.worker-preview.outputs.url }}
           CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
         run: |
@@ -106,8 +167,8 @@ jobs:
           const base = process.env.WORKER_PREVIEW_URL;
           const clientId = process.env.CF_ACCESS_CLIENT_ID;
           const clientSecret = process.env.CF_ACCESS_CLIENT_SECRET;
-          if (!clientId || !clientSecret) {
-            throw new Error('Cloudflare Access service-token secrets are unavailable; live Preview validation cannot be skipped.');
+          if (!base || !clientId || !clientSecret) {
+            throw new Error('Exact Worker Preview URL or Cloudflare Access service-token secrets are unavailable; live Preview validation cannot be skipped.');
           }
 
           const headers = {

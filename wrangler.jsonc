@@ -24,6 +24,24 @@
       "migrations_dir": "database/migrations"
     }
   ],
+  "previews": {
+    "vars": {
+      "SUPABASE_S3_ENDPOINT": "https://ekybszkrnywlzljkwzdi.storage.supabase.co/storage/v1/s3",
+      "SUPABASE_S3_REGION": "ap-northeast-1",
+      "SUPABASE_S3_BUCKET": "nova-hosting-files-stg",
+      "PAYMENTS_ENABLED": "false",
+      "DNS_PROVISIONING_ENABLED": "false",
+      "NODE_AGENT_ENABLED": "false"
+    },
+    "d1_databases": [
+      {
+        "binding": "DB",
+        "database_name": "nova-hosting-stg",
+        "database_id": "c736292f-95c3-48c9-bcdd-afa891c416f8",
+        "migrations_dir": "database/migrations"
+      }
+    ]
+  },
   "env": {
     "staging": {
       "name": "nova-hosting-stg",

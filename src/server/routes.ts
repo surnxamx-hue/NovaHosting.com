@@ -4819,7 +4819,10 @@ export function createApiRouter(): express.Router {
 
   router.patch('/admin/plans/:id', requireAuth, requireRole('admin', 'super_admin'), async (req: AuthedRequest, res) => {
     const planId = Number(req.params.id);
-    const { diskMb, bandwidthMb, maxWebsites, maxDatabases, maxDomains, maxSubdomains, monthlyPriceThb, annualPriceThb } = req.body as {
+    const { name, slug, tierType, diskMb, bandwidthMb, maxWebsites, maxDatabases, maxDomains, maxSubdomains, monthlyPriceThb, annualPriceThb } = req.body as {
+      name?: string;
+      slug?: string;
+      tierType?: 'free' | 'premium';
       diskMb?: number;
       bandwidthMb?: number;
       maxWebsites?: number;
@@ -4833,6 +4836,19 @@ export function createApiRouter(): express.Router {
     const [disk, bandwidth, websites, databases, domains, subdomains, monthly, annual] = values;
     if (!Number.isSafeInteger(planId) || planId < 1) {
       res.status(400).json({ error: 'A valid plan ID is required.' });
+      return;
+    }
+    const cleanSlug = typeof slug === 'string' ? slug.trim().toLowerCase().replace(/[^a-z0-9-]/g, '') : undefined;
+    if (name !== undefined && !name.trim()) {
+      res.status(400).json({ error: 'Plan name cannot be empty.' });
+      return;
+    }
+    if (slug !== undefined && (!cleanSlug || cleanSlug !== slug.trim().toLowerCase())) {
+      res.status(400).json({ error: 'Plan slug must contain only letters, numbers, and hyphens.' });
+      return;
+    }
+    if (tierType !== undefined && tierType !== 'free' && tierType !== 'premium') {
+      res.status(400).json({ error: 'tierType must be free or premium.' });
       return;
     }
     if (
@@ -4852,10 +4868,13 @@ export function createApiRouter(): express.Router {
     }
     await db.prepare(`
       UPDATE hosting_plans
-      SET disk_mb = ?, bandwidth_mb = ?, max_websites = ?, max_databases = ?, max_domains = ?,
+      SET name = COALESCE(?, name),
+          slug = COALESCE(?, slug),
+          tier_type = COALESCE(?, tier_type),
+          disk_mb = ?, bandwidth_mb = ?, max_websites = ?, max_databases = ?, max_domains = ?,
           max_subdomains = ?, monthly_price_thb = ?, annual_price_thb = ?
       WHERE id = ?
-    `).run(disk, bandwidth, websites, databases, domains, subdomains, monthly, annual, planId);
+    `).run(name?.trim() || null, cleanSlug || null, tierType || null, disk, bandwidth, websites, databases, domains, subdomains, monthly, annual, planId);
     await logActivity(req.user!.id, req.user!.email, 'admin.plan_updated', 'hosting_plan', String(planId), getClientIp(req), `Updated plan ${planId} quotas & pricing`);
     res.json({ ok: true });
   });

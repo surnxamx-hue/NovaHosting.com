@@ -1410,17 +1410,23 @@ export function createApiRouter(): express.Router {
 
     const storagePool = await getClusterStoragePool();
 
-    // Refresh storage usage for each account & apply unified pooled cluster capacity
+    // A missing object-storage binding must not take down the whole customer
+    // workspace. Keep the last persisted usage figures and report degraded status.
+    const objectBucket = isD1 ? getObjectBucket() : null;
+    const storageAvailable = !isD1 || Boolean(objectBucket);
+
+    // Refresh storage usage for each account when the backing store is available.
     for (const acct of accounts) {
       let realBytes: number;
-      if (isD1) {
-        const bucket = getObjectBucket();
-        if (!bucket) throw new Error('Object storage provider is not configured.');
-        const { objects } = await listAllObjects(bucket, `tenants/${acct.account_code}/`);
+      if (isD1 && objectBucket) {
+        const { objects } = await listAllObjects(objectBucket, `tenants/${acct.account_code}/`);
         realBytes = objects.reduce((total, object) => total + object.size, 0);
-      } else {
+      } else if (!isD1) {
         const tenantDir = path.join(TENANTS_ROOT, String(acct.account_code));
         realBytes = walkDirSizeBytes(tenantDir);
+      } else {
+        // D1 account data remains available; storage usage is stale until S3 is configured.
+        realBytes = 0;
       }
       if (realBytes > 0) {
         const realMb = Number(Math.max(0.1, realBytes / 1024 / 1024).toFixed(2));
@@ -1519,6 +1525,7 @@ export function createApiRouter(): express.Router {
       notifications,
       provisioningLogs,
       storagePool,
+      storageAvailable,
     });
   });
 

@@ -1,0 +1,118 @@
+name: Staging Storage E2E
+
+on:
+  pull_request:
+    paths:
+      - 'scripts/staging-storage-e2e.mjs'
+      - 'scripts/staging-storage-e2e-guards.test.mjs'
+      - '.github/workflows/staging-storage-e2e.yml'
+  workflow_dispatch:
+    inputs:
+      confirm_staging:
+        description: "Type staging to confirm live E2E target"
+        required: true
+        default: ""
+        type: string
+      run_backup:
+        description: "Also create a website backup (restore is never run)"
+        required: false
+        default: false
+        type: boolean
+
+# Do not cancel in-progress live runs — cancellation can leave test objects behind
+concurrency:
+  group: staging-storage-e2e-${{ github.event_name }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  unit-guards:
+    name: Storage E2E unit guards
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Syntax check harness
+        run: node --check scripts/staging-storage-e2e.mjs
+
+      - name: Unit tests (no network, no secrets)
+        run: node --test scripts/staging-storage-e2e-guards.test.mjs
+
+  live-storage-e2e:
+    name: Staging storage live E2E
+    if: github.event_name == 'workflow_dispatch'
+    needs: unit-guards
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: staging
+
+    steps:
+      - name: Confirm staging only
+        env:
+          CONFIRM: ${{ github.event.inputs.confirm_staging }}
+        run: |
+          set -euo pipefail
+          if [ "$CONFIRM" != "staging" ]; then
+            echo "Refusing: confirm_staging must be exactly 'staging'"
+            exit 1
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Guard staging URL (exact allowlist)
+        env:
+          STAGING_APP_URL: ${{ vars.STAGING_APP_URL }}
+        run: |
+          set -euo pipefail
+          if [ -z "${STAGING_APP_URL:-}" ]; then
+            echo "Missing vars.STAGING_APP_URL in environment staging"
+            exit 1
+          fi
+          node --input-type=module -e "
+            const { assertStagingAppUrl } = await import('./scripts/staging-storage-e2e.mjs');
+            console.log(assertStagingAppUrl(process.env.STAGING_APP_URL));
+          "
+
+      - name: Run storage E2E
+        env:
+          STAGING_APP_URL: ${{ vars.STAGING_APP_URL }}
+          STAGING_E2E_USER_EMAIL: ${{ secrets.STAGING_E2E_USER_EMAIL }}
+          STAGING_E2E_USER_PASSWORD: ${{ secrets.STAGING_E2E_USER_PASSWORD }}
+          STAGING_E2E_ACCOUNT_ID: ${{ secrets.STAGING_E2E_ACCOUNT_ID }}
+          STAGING_E2E_USER_B_EMAIL: ${{ secrets.STAGING_E2E_USER_B_EMAIL }}
+          STAGING_E2E_USER_B_PASSWORD: ${{ secrets.STAGING_E2E_USER_B_PASSWORD }}
+          STAGING_E2E_ACCOUNT_B_ID: ${{ secrets.STAGING_E2E_ACCOUNT_B_ID }}
+          STAGING_E2E_RUN_BACKUP: ${{ github.event.inputs.run_backup }}
+        run: |
+          set -euo pipefail
+          missing=
+          for name in \
+            STAGING_E2E_USER_EMAIL STAGING_E2E_USER_PASSWORD STAGING_E2E_ACCOUNT_ID \
+            STAGING_E2E_USER_B_EMAIL STAGING_E2E_USER_B_PASSWORD STAGING_E2E_ACCOUNT_B_ID
+          do
+            eval "val=\$${name}"
+            if [ -z "${val:-}" ]; then
+              missing="${missing} ${name}"
+            fi
+          done
+          if [ -n "${missing}" ]; then
+            echo "BLOCKED: missing environment staging secrets:${missing}"
+            echo "Create two dedicated non-super_admin staging users with separate hosting accounts."
+            exit 1
+          fi
+          node scripts/staging-storage-e2e.mjs

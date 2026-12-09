@@ -37,80 +37,115 @@ jobs:
         env:
           NODE_ENV: production
 
-      - name: Worker bundle dry run
-        run: npx wrangler deploy --dry-run
-
-      - name: Staging Preview runtime smoke tests
-        env:
-          PREVIEW_BASE_URL: https://6348d2d8-nova-hosting-stg.somwang4874.workers.dev
-          PAGES_PREVIEW_URL: https://fix-customer-overview-storag.novahosting-com.pages.dev
-          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
-          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+      - name: Validate non-production Staging and Preview bindings
         run: |
           node --input-type=module <<'NODE'
-          const base = process.env.PREVIEW_BASE_URL;
-          const checks = [
-            { path: '/api/health', expected: 200, json: true },
-            { path: '/api/plans', expected: 200, json: true },
-            { path: '/api/portal/overview', expected: 401 },
-            { path: '/api/admin/plans', expected: 401 },
-          ];
+          import fs from 'node:fs';
+          import { parse } from 'jsonc-parser';
+
+          const config = parse(fs.readFileSync('wrangler.jsonc', 'utf8'));
+          const expected = {
+            databaseName: 'nova-hosting-stg',
+            databaseId: 'c736292f-95c3-48c9-bcdd-afa891c416f8',
+            bucket: 'nova-hosting-files-stg',
+          };
+
+          function assertStagingTarget(label, target) {
+            const databases = target?.d1_databases ?? [];
+            if (
+              databases.length !== 1 ||
+              databases[0].database_name !== expected.databaseName ||
+              databases[0].database_id !== expected.databaseId
+            ) {
+              throw new Error(`${label} must bind only to the Staging D1 database.`);
+            }
+            if (target?.vars?.SUPABASE_S3_BUCKET !== expected.bucket) {
+              throw new Error(`${label} must use the Staging object-storage bucket.`);
+            }
+            console.log(`PASS ${label} targets Staging D1 and Storage`);
+          }
+
+          assertStagingTarget('Wrangler staging environment', config.env?.staging);
+          assertStagingTarget('Workers Preview environment', config.previews);
+
+          if (
+            config.env?.staging?.d1_databases?.some((db) => db.database_id === config.d1_databases?.[0]?.database_id) ||
+            config.env?.staging?.vars?.SUPABASE_S3_BUCKET === config.vars?.SUPABASE_S3_BUCKET
+          ) {
+            throw new Error('Staging bindings must not reuse the top-level Production D1 or Storage bucket.');
+          }
+          NODE
+
+      - name: Worker bundle dry run (Staging environment only)
+        run: npx wrangler deploy --dry-run --env staging
+
+      - name: Pages Preview smoke tests
+        env:
+          PAGES_PREVIEW_URL: https://fix-customer-overview-storag.novahosting-com.pages.dev
+        run: |
+          node --input-type=module <<'NODE'
+          const base = process.env.PAGES_PREVIEW_URL;
           for (const path of ['/', '/home', '/login']) {
-            const response = await fetch(new URL(path, process.env.PAGES_PREVIEW_URL));
+            const response = await fetch(new URL(path, base));
             const contentType = response.headers.get('content-type') || '';
             if (response.status !== 200 || !contentType.includes('text/html')) {
               throw new Error(`Pages Preview ${path}: expected HTTP 200 HTML, received ${response.status} (${contentType})`);
             }
             console.log(`PASS Pages Preview ${path} -> HTTP ${response.status}`);
           }
-          const accessHeaders = {};
-          if (process.env.CF_ACCESS_CLIENT_ID && process.env.CF_ACCESS_CLIENT_SECRET) {
-            accessHeaders['CF-Access-Client-Id'] = process.env.CF_ACCESS_CLIENT_ID;
-            accessHeaders['CF-Access-Client-Secret'] = process.env.CF_ACCESS_CLIENT_SECRET;
+          NODE
+
+      - name: Prepare isolated local Staging D1
+        run: npx wrangler d1 migrations apply DB --env staging --local --persist-to /tmp/nova-staging-preview-state
+
+      - name: Worker runtime smoke tests (Staging config, local-only resources)
+        run: |
+          set -euo pipefail
+          npx wrangler dev --env staging --local --ip 127.0.0.1 --port 8787 --persist-to /tmp/nova-staging-preview-state > /tmp/nova-staging-worker.log 2>&1 &
+          WORKER_PID=$!
+          trap 'kill "$WORKER_PID" 2>/dev/null || true' EXIT
+          if ! node --input-type=module <<'NODE'
+          const base = 'http://127.0.0.1:8787';
+          const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+          let ready = false;
+          let lastError = 'Worker did not become ready';
+          for (let attempt = 0; attempt < 30; attempt += 1) {
+            try {
+              const response = await fetch(new URL('/api/health', base));
+              if (response.status === 200) {
+                ready = true;
+                break;
+              }
+              lastError = `health endpoint returned HTTP ${response.status}`;
+            } catch (error) {
+              lastError = error instanceof Error ? error.message : String(error);
+            }
+            await sleep(1000);
           }
-          async function request(path) {
-            let lastError;
-            for (let attempt = 0; attempt < 8; attempt += 1) {
-              try {
-                const response = await fetch(new URL(path, base), { redirect: 'manual', headers: accessHeaders });
-                if (response.status === 502 || response.status === 503 || response.status === 522) {
-                  throw new Error(`temporary HTTP ${response.status}`);
-                }
-                return response;
-              } catch (error) {
-                lastError = error;
-                await new Promise((resolve) => setTimeout(resolve, 3000));
-              }
+          if (!ready) throw new Error(lastError);
+
+          const health = await (await fetch(new URL('/api/health', base))).json();
+          if (health.status !== 'healthy') throw new Error('/api/health did not report healthy');
+          console.log('PASS /api/health -> HTTP 200 healthy');
+
+          const plansResponse = await fetch(new URL('/api/plans', base));
+          if (plansResponse.status !== 200) throw new Error(`/api/plans expected HTTP 200, received ${plansResponse.status}`);
+          const plans = await plansResponse.json();
+          if (!Array.isArray(plans.plans)) throw new Error('/api/plans did not return a plans array');
+          console.log('PASS /api/plans -> HTTP 200 with plans array');
+
+          for (const path of ['/api/portal/overview', '/api/admin/plans']) {
+            const response = await fetch(new URL(path, base));
+            if (response.status !== 401) {
+              throw new Error(`${path} expected HTTP 401 without a session, received ${response.status}`);
             }
-            throw lastError ?? new Error(`Could not reach ${path}`);
-          }
-          for (const check of checks) {
-            const response = await request(check.path);
-            const location = response.headers.get('location') || '';
-            if (response.status === 302 && location.includes('.cloudflareaccess.com/cdn-cgi/access/login/')) {
-              if (!accessHeaders['CF-Access-Client-Id']) {
-                console.log('::warning::Runtime API smoke tests skipped: Cloudflare Access protects the Worker Preview. Add CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET as GitHub Actions secrets to enable authenticated runtime checks.');
-                process.exit(0);
-              }
-              throw new Error('Cloudflare Access rejected the configured service token.');
-            }
-            if (response.status !== check.expected) {
-              const location = response.headers.get('location') || '(no Location header)';
-              const contentType = response.headers.get('content-type') || '(no content-type)';
-              throw new Error(`${check.path}: expected HTTP ${check.expected}, received ${response.status}; Location=${location}; Content-Type=${contentType}`);
-            }
-            if (check.json) {
-              const body = await response.json();
-              if (check.path === '/api/health' && body.status !== 'healthy') {
-                throw new Error('/api/health did not report healthy');
-              }
-              if (check.path === '/api/plans' && !Array.isArray(body.plans)) {
-                throw new Error('/api/plans did not return a plans array');
-              }
-            }
-            console.log(`PASS ${check.path} -> HTTP ${response.status}`);
+            console.log(`PASS ${path} -> HTTP 401 (authentication required)`);
           }
           NODE
+          then
+            cat /tmp/nova-staging-worker.log
+            exit 1
+          fi
 
   php-syntax:
     name: PHP Syntax (nova-hosting)

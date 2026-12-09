@@ -40,6 +40,52 @@ jobs:
       - name: Worker bundle dry run
         run: npx wrangler deploy --dry-run
 
+      - name: Staging Preview runtime smoke tests
+        env:
+          PREVIEW_BASE_URL: https://fix-customer-overview-storage-degraded-mode-nova-hosting-stg.somwang4874.workers.dev
+        run: |
+          node --input-type=module <<'NODE'
+          const base = process.env.PREVIEW_BASE_URL;
+          const checks = [
+            { path: '/api/health', expected: 200, json: true },
+            { path: '/api/plans', expected: 200, json: true },
+            { path: '/api/portal/overview', expected: 401 },
+            { path: '/api/admin/plans', expected: 401 },
+          ];
+          async function request(path) {
+            let lastError;
+            for (let attempt = 0; attempt < 8; attempt += 1) {
+              try {
+                const response = await fetch(new URL(path, base), { redirect: 'manual' });
+                if (response.status === 502 || response.status === 503 || response.status === 522) {
+                  throw new Error(`temporary HTTP ${response.status}`);
+                }
+                return response;
+              } catch (error) {
+                lastError = error;
+                await new Promise((resolve) => setTimeout(resolve, 3000));
+              }
+            }
+            throw lastError ?? new Error(`Could not reach ${path}`);
+          }
+          for (const check of checks) {
+            const response = await request(check.path);
+            if (response.status !== check.expected) {
+              throw new Error(`${check.path}: expected HTTP ${check.expected}, received ${response.status}`);
+            }
+            if (check.json) {
+              const body = await response.json();
+              if (check.path === '/api/health' && body.status !== 'healthy') {
+                throw new Error('/api/health did not report healthy');
+              }
+              if (check.path === '/api/plans' && !Array.isArray(body.plans)) {
+                throw new Error('/api/plans did not return a plans array');
+              }
+            }
+            console.log(`PASS ${check.path} -> HTTP ${response.status}`);
+          }
+          NODE
+
   php-syntax:
     name: PHP Syntax (nova-hosting)
     runs-on: ubuntu-latest

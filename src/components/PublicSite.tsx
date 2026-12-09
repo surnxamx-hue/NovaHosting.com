@@ -34,15 +34,15 @@ const DOCS = [
   { th: 'ชี้โดเมนมายัง NOVA', en: 'Point your domain to NOVA' },
   { th: 'ออก SSL ฟรี', en: 'Get a free SSL certificate' },
   { th: 'ย้ายเว็บจาก XAMPP', en: 'Migrate from XAMPP' },
-  { th: 'จัดการพื้นที่ 652 GB', en: 'Manage your 652 GB space' },
+  { th: 'จัดการพื้นที่โฮสติ้ง', en: 'Manage your hosting storage' },
 ];
 
 const FAQS = [
   {
-    qTh: 'พื้นที่ 652 GB ใช้งานอย่างไร?',
-    qEn: 'How does the 652 GB space work?',
-    aTh: 'ทุกบัญชีใช้พื้นที่ NVMe รวมบนโหนดเดียว ไม่แบ่งแพ็กเกจ',
-    aEn: 'All accounts share one NVMe pool on a single node, no tiers.',
+    qTh: 'พื้นที่จัดเก็บใช้งานอย่างไร?',
+    qEn: 'How does shared hosting storage work?',
+    aTh: 'ระบบจัดสรรพื้นที่ตามแพ็กเกจและทรัพยากรที่พร้อมใช้งาน โดยดูปริมาณล่าสุดได้ในแดชบอร์ด',
+    aEn: 'Storage is allocated according to each plan and available infrastructure; current usage is shown in the dashboard.',
   },
   {
     qTh: 'ระบบเลือกโหนดอย่างไร?',
@@ -69,13 +69,13 @@ const FEATURES = [
     icon: Zap,
     th: 'เปิดใช้งานทันที',
     en: 'Instant Provisioning',
-    dth: 'เลือกโหนดอัตโนมัติ สร้างเว็บพร้อม File Manager + MySQL ในไม่กี่วินาที',
-    den: 'Auto node selection. Site + File Manager + MySQL ready in seconds.',
+    dth: 'ระบบช่วยเลือกโหนดและจัดเตรียมพื้นที่เว็บไซต์ พร้อมเครื่องมือจัดการไฟล์และฐานข้อมูล',
+    den: 'Automatic node selection with website storage, file management, and database tools.',
   },
   {
     icon: HardDrive,
-    th: 'NVMe รวม 652 GB',
-    en: 'Unified 652 GB NVMe',
+    th: 'พื้นที่จัดเก็บ NVMe แบบรวม',
+    en: 'Unified NVMe Storage',
     dth: 'พื้นที่เก็บข้อมูลรวมบนคลัสเตอร์ ไม่มีแพ็กเกจย่อยให้ปวดหัว',
     den: 'Shared cluster storage pool. No confusing tiers.',
   },
@@ -84,7 +84,7 @@ const FEATURES = [
     th: 'Cloudflare DNS',
     en: 'Cloudflare DNS',
     dth: 'ซิงก์ Record อัตโนมัติ พร้อม SSL ฟรี',
-    den: 'Automatic record sync with free SSL.',
+    den: 'Automatic DNS record synchronization and SSL management.',
   },
   {
     icon: ShieldCheck,
@@ -208,8 +208,8 @@ export function PublicSite({
       icon: Server,
     },
     {
-      v: 'PHP 8.3',
-      l: t(lang, 'รองรับ 8.2 / 8.3', '8.2 / 8.3 Ready'),
+      v: '8.2 / 8.3',
+      l: t(lang, 'เวอร์ชัน PHP', 'PHP Versions'),
       icon: Sparkles,
     },
   ];
@@ -316,15 +316,15 @@ export function PublicSite({
                 {t(lang, 'โฮสติ้งระดับ Enterprise', 'Enterprise-grade')}
                 <br />
                 <span className="nova-gradient-text">
-                  {t(lang, 'NVMe 652 GB', 'NVMe 652 GB Hosting')}
+                  {t(lang, 'NVMe Hosting', 'NVMe Hosting')}
                 </span>
               </h1>
 
               <p className="mt-6 text-base sm:text-lg text-[var(--nova-text-muted)] max-w-xl mx-auto leading-relaxed">
                 {t(
                   lang,
-                  'เปิดเว็บได้ทันที พร้อม File Manager, MySQL, SSL ฟรี และระบบจัดสรรโหนดอัตโนมัติ — ออกแบบมาเพื่อทีมที่ต้องการความเร็วและความเสถียร',
-                  'Launch instantly with File Manager, MySQL, free SSL and automatic node scheduling — built for teams that need speed and reliability.'
+                  'เริ่มต้นจัดการเว็บไซต์ด้วย File Manager, เครื่องมือฐานข้อมูล, การจัดการ SSL และระบบจัดสรรโหนดอัตโนมัติ',
+                  'Manage websites with File Manager, database tools, SSL management, and automatic node scheduling.'
                 )}
               </p>
 
@@ -727,8 +727,8 @@ export function PublicSite({
               <p className="mt-4 text-sm text-[var(--nova-text-muted)] leading-relaxed max-w-xs">
                 {t(
                   lang,
-                  'แพลตฟอร์มโฮสติ้ง NVMe หลายโหนด พร้อม Cloudflare DNS และ Control Panel ระดับ Enterprise',
-                  'Multi-node NVMe hosting platform with Cloudflare DNS and enterprise control panel.'
+                  'แพลตฟอร์มโฮสติ้งพร้อมระบบจัดการหลายโหนด Cloudflare DNS และ Control Panel',
+                  'Hosting platform with multi-node management, Cloudflare DNS, and a unified control panel.'
                 )}
               </p>
             </div>

@@ -9,12 +9,12 @@ export function getD1BindingDatabaseId(
   bindingName = 'DB',
 ): string | undefined {
   if (!Array.isArray(bindings)) return undefined;
-  const matches = bindings.filter((entry) =>
-    entry && typeof entry === 'object' && (entry as WorkerBinding).name === bindingName,
+  const d1Bindings = bindings.filter((entry) =>
+    entry && typeof entry === 'object' && (entry as WorkerBinding).type === 'd1',
   ) as WorkerBinding[];
-  if (matches.length !== 1) return undefined;
-  const binding = matches[0];
-  if (binding.type !== 'd1' || typeof binding.database_id !== 'string') {
+  if (d1Bindings.length !== 1) return undefined;
+  const binding = d1Bindings[0];
+  if (binding.name !== bindingName || typeof binding.database_id !== 'string') {
     return undefined;
   }
   return binding.database_id;

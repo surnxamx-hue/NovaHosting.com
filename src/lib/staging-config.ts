@@ -30,9 +30,12 @@ function asObject(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
-function firstD1Binding(value: unknown): D1BindingConfig | undefined {
-  if (!Array.isArray(value) || value.length === 0) return undefined;
-  return asObject(value[0]) as D1BindingConfig | undefined;
+function namedD1Bindings(value: unknown, bindingName: string): D1BindingConfig[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((entry) => asObject(entry))
+    .filter((entry): entry is Record<string, unknown> => entry?.binding === bindingName)
+    .map((entry) => entry as D1BindingConfig);
 }
 
 function escapeRegExp(value: string): string {
@@ -136,19 +139,23 @@ export function validateStagingConfig(
     collectPlaceholderErrors(stagingVars, 'env.staging.vars', errors);
   }
 
-  const stagingBinding = firstD1Binding(staging.d1_databases);
+  const dbBindings = namedD1Bindings(staging.d1_databases, 'DB');
+  if (dbBindings.length !== 1) {
+    errors.push(`env.staging must define exactly one D1 binding named "DB" (found ${dbBindings.length}).`);
+  }
+  const stagingBinding = dbBindings[0];
   const databaseName = typeof stagingBinding?.database_name === 'string' ? stagingBinding.database_name : '';
   const databaseId = typeof stagingBinding?.database_id === 'string' ? stagingBinding.database_id : '';
 
   if (databaseName !== STAGING_DATABASE_NAME) {
-    errors.push(`env.staging D1 database_name must be "${STAGING_DATABASE_NAME}" (got ${JSON.stringify(databaseName)}).`);
+    errors.push(`env.staging D1 binding "DB" database_name must be "${STAGING_DATABASE_NAME}" (got ${JSON.stringify(databaseName)}).`);
   }
   if (!databaseId) {
-    errors.push('env.staging D1 database_id is missing.');
+    errors.push('env.staging D1 binding "DB" database_id is missing.');
   } else if (databaseId === PLACEHOLDER_DATABASE_ID) {
-    errors.push('env.staging D1 database_id is a placeholder; create the staging D1 database and set its real id before deploying.');
+    errors.push('env.staging D1 binding "DB" database_id is a placeholder; create the staging D1 database and set its real id before deploying.');
   } else if (databaseId !== STAGING_DATABASE_ID) {
-    errors.push(`env.staging D1 database_id must equal the approved Staging D1 database id "${STAGING_DATABASE_ID}".`);
+    errors.push(`env.staging D1 binding "DB" database_id must equal the approved Staging D1 database id "${STAGING_DATABASE_ID}".`);
   }
 
   errors.push(...validateAppUrl(appUrl, STAGING_WORKER_NAME));

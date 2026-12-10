@@ -39,3 +39,17 @@ test('fails closed when duplicate DB bindings are returned', () => {
     { name: 'DB', type: 'd1', database_id: PRODUCTION_ID },
   ], STAGING_ID).length, 1);
 });
+
+test('fails closed when a malformed duplicate DB entry has no type', () => {
+  assert.equal(validateWorkerD1Binding([
+    { name: 'DB', type: 'd1', database_id: STAGING_ID },
+    { name: 'DB', database_id: PRODUCTION_ID },
+  ], STAGING_ID).length, 1);
+});
+
+test('fails closed when a malformed duplicate DB entry has the wrong type', () => {
+  assert.equal(validateWorkerD1Binding([
+    { name: 'DB', type: 'd1', database_id: STAGING_ID },
+    { name: 'DB', type: 'kv_namespace', namespace_id: 'production-resource' },
+  ], STAGING_ID).length, 1);
+});

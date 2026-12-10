@@ -86,11 +86,58 @@ jobs:
           npx tsx scripts/validate-staging-config.ts
           npx wrangler d1 migrations apply DB --env staging --remote
 
-      - name: Deploy staging Worker only
+      - name: Upload Staging Worker version without activating it
         env:
           STAGING_APP_URL: ${{ vars.STAGING_APP_URL }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_STAGING }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/wrangler-version-upload.jsonl
+          NOVA_SESSION_SECRET_STAGING: ${{ secrets.NOVA_SESSION_SECRET_STAGING }}
         run: |
           set -euo pipefail
-          npx wrangler deploy --env staging --var "APP_URL:${STAGING_APP_URL}"
+          if [ -z "$NOVA_SESSION_SECRET_STAGING" ]; then
+            echo "Missing GitHub Environment secret: NOVA_SESSION_SECRET_STAGING"
+            exit 1
+          fi
+          trimmed_secret=$(printf '%s' "$NOVA_SESSION_SECRET_STAGING" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+          if [ "$NOVA_SESSION_SECRET_STAGING" != "$trimmed_secret" ]; then
+            echo "NOVA_SESSION_SECRET_STAGING must not contain leading or trailing whitespace"
+            exit 1
+          fi
+          secret_bytes=$(printf '%s' "$NOVA_SESSION_SECRET_STAGING" | wc -c | tr -d ' ')
+          if [ "$secret_bytes" -lt 32 ]; then
+            echo "NOVA_SESSION_SECRET_STAGING must be at least 32 bytes"
+            exit 1
+          fi
+          SECRETS_FILE="$(mktemp)"
+          trap 'rm -f "$SECRETS_FILE"' EXIT
+          chmod 600 "$SECRETS_FILE"
+          jq -n --arg secret "$NOVA_SESSION_SECRET_STAGING" '{NOVA_SESSION_SECRET: $secret}' > "$SECRETS_FILE"
+          rm -f "$WRANGLER_OUTPUT_FILE_PATH"
+          npx wrangler versions upload --env staging --var "APP_URL:${STAGING_APP_URL}" --secrets-file "$SECRETS_FILE"
+          VERSION_ID="$(jq -r 'select(.type == "version-upload") | .version_id' "$WRANGLER_OUTPUT_FILE_PATH" | tail -n 1)"
+          if [ -z "$VERSION_ID" ] || [ "$VERSION_ID" = "null" ]; then
+            echo "Unable to read the uploaded Staging Worker version ID"
+            exit 1
+          fi
+          echo "STAGING_WORKER_VERSION_ID=$VERSION_ID" >> "$GITHUB_ENV"
+
+      - name: Verify uploaded Staging Worker D1 binding before activation
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_STAGING }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx tsx scripts/verify-staging-worker-binding.ts "$STAGING_WORKER_VERSION_ID"
+
+      - name: Activate verified Staging Worker version
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_STAGING }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          npx wrangler versions deploy "$STAGING_WORKER_VERSION_ID@100%" --env staging --yes
+
+      - name: Verify active Staging Worker D1 binding after activation
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_STAGING }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx tsx scripts/verify-staging-worker-binding.ts

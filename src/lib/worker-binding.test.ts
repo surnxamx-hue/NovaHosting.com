@@ -32,3 +32,10 @@ test('ignores unrelated D1 bindings', () => {
     { name: 'DB', type: 'd1', database_id: STAGING_ID },
   ], STAGING_ID).length, 0);
 });
+
+test('fails closed when duplicate DB bindings are returned', () => {
+  assert.equal(validateWorkerD1Binding([
+    { name: 'DB', type: 'd1', database_id: STAGING_ID },
+    { name: 'DB', type: 'd1', database_id: PRODUCTION_ID },
+  ], STAGING_ID).length, 1);
+});

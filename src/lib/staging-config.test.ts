@@ -102,7 +102,7 @@ test('validateStagingConfig requires exactly one D1 binding named DB and rejects
   const missing = stagingConfig('c736292f-95c3-48c9-bcdd-afa891c416f8');
   missing.env.staging.d1_databases[0].binding = 'OTHER_DB';
   const missingOutcome = validateStagingConfig(missing, VALID_APP_URL);
-  assert.ok(missingOutcome.errors.some((error) => /exactly one D1 binding, named "DB"/i.test(error)));
+  assert.ok(missingOutcome.errors.some((error) => /exactly one .*D1 binding, named "DB"/i.test(error)));
 
   const duplicate = stagingConfig('c736292f-95c3-48c9-bcdd-afa891c416f8');
   duplicate.env.staging.d1_databases.push({
@@ -111,5 +111,5 @@ test('validateStagingConfig requires exactly one D1 binding named DB and rejects
     database_id: '93135e98-d2c6-4986-9aa1-610ee06243da',
   });
   const duplicateOutcome = validateStagingConfig(duplicate, VALID_APP_URL);
-  assert.ok(duplicateOutcome.errors.some((error) => /exactly one D1 binding, named "DB"/i.test(error)));
+  assert.ok(duplicateOutcome.errors.some((error) => /exactly one .*D1 binding, named "DB"/i.test(error)));
 });

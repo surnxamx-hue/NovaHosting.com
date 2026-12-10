@@ -61,11 +61,11 @@ test('validateAppUrl rejects hosts that do not match the staging Worker hostname
 });
 
 test('validateStagingConfig accepts the staging environment with a valid APP_URL', () => {
-  const outcome = validateStagingConfig(stagingConfig('staging-database-id'), VALID_APP_URL);
+  const outcome = validateStagingConfig(stagingConfig('c736292f-95c3-48c9-bcdd-afa891c416f8'), VALID_APP_URL);
   assert.deepEqual(outcome.errors, []);
   assert.equal(outcome.result?.workerName, 'nova-hosting-stg');
   assert.equal(outcome.result?.appHost, 'nova-hosting-stg.acct.workers.dev');
-  assert.equal(outcome.result?.databaseId, 'staging-database-id');
+  assert.equal(outcome.result?.databaseId, 'c736292f-95c3-48c9-bcdd-afa891c416f8');
 });
 
 test('validateStagingConfig rejects a placeholder staging D1 database id', () => {
@@ -76,24 +76,24 @@ test('validateStagingConfig rejects a placeholder staging D1 database id', () =>
   assert.ok(outcome.errors.some((error) => /placeholder/i.test(error)), outcome.errors.join('; '));
 });
 
-test('validateStagingConfig rejects reusing the production D1 database id', () => {
-  const outcome = validateStagingConfig(stagingConfig('prod-database-id'), VALID_APP_URL);
-  assert.ok(outcome.errors.some((error) => /production/i.test(error)), outcome.errors.join('; '));
+test('validateStagingConfig rejects any D1 database id other than the pinned Staging database', () => {
+  const outcome = validateStagingConfig(stagingConfig('different-non-production-database-id'), VALID_APP_URL);
+  assert.ok(outcome.errors.some((error) => /approved Staging D1 database id/i.test(error)), outcome.errors.join('; '));
 });
 
 test('validateStagingConfig rejects staging environments with placeholders in vars', () => {
-  const config = stagingConfig('staging-database-id') as any;
+  const config = stagingConfig('c736292f-95c3-48c9-bcdd-afa891c416f8') as any;
   config.env.staging.vars.SOME_URL = 'https://nova-hosting-stg.<account>.workers.dev';
   const outcome = validateStagingConfig(config, VALID_APP_URL);
   assert.ok(outcome.errors.some((error) => /placeholder/i.test(error)), outcome.errors.join('; '));
 });
 
 test('validateStagingConfig rejects a wrong staging Worker name', () => {
-  const outcome = validateStagingConfig(stagingConfig('staging-database-id', 'nova-hosting'), VALID_APP_URL);
+  const outcome = validateStagingConfig(stagingConfig('c736292f-95c3-48c9-bcdd-afa891c416f8', 'nova-hosting'), VALID_APP_URL);
   assert.ok(outcome.errors.some((error) => /env\.staging\.name/.test(error)), outcome.errors.join('; '));
 });
 
 test('validateStagingConfig rejects a missing APP_URL', () => {
-  const outcome = validateStagingConfig(stagingConfig('staging-database-id'), undefined);
+  const outcome = validateStagingConfig(stagingConfig('c736292f-95c3-48c9-bcdd-afa891c416f8'), undefined);
   assert.ok(outcome.errors.some((error) => /APP_URL is required/i.test(error)), outcome.errors.join('; '));
 });

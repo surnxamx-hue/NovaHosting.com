@@ -30,12 +30,10 @@ function asObject(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
-function namedD1Bindings(value: unknown, bindingName: string): D1BindingConfig[] {
+function stagingD1Bindings(value: unknown): D1BindingConfig[] {
   if (!Array.isArray(value)) return [];
-  return value
-    .map((entry) => asObject(entry))
-    .filter((entry): entry is Record<string, unknown> => entry?.binding === bindingName)
-    .map((entry) => entry as D1BindingConfig);
+  return value.map((entry) => asObject(entry) as D1BindingConfig | undefined)
+    .filter((entry): entry is D1BindingConfig => entry !== undefined);
 }
 
 function escapeRegExp(value: string): string {
@@ -139,11 +137,13 @@ export function validateStagingConfig(
     collectPlaceholderErrors(stagingVars, 'env.staging.vars', errors);
   }
 
-  const dbBindings = namedD1Bindings(staging.d1_databases, 'DB');
-  if (dbBindings.length !== 1) {
-    errors.push(`env.staging must define exactly one D1 binding named "DB" (found ${dbBindings.length}).`);
+  const d1Bindings = stagingD1Bindings(staging.d1_databases);
+  if (d1Bindings.length !== 1 || d1Bindings[0]?.binding !== 'DB') {
+    errors.push('env.staging must define exactly one D1 binding, named "DB", and no other D1 bindings.');
   }
-  const stagingBinding = dbBindings[0];
+  const stagingBinding = d1Bindings.length === 1 && d1Bindings[0]?.binding === 'DB'
+    ? d1Bindings[0]
+    : undefined;
   const databaseName = typeof stagingBinding?.database_name === 'string' ? stagingBinding.database_name : '';
   const databaseId = typeof stagingBinding?.database_id === 'string' ? stagingBinding.database_id : '';
 

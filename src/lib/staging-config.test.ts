@@ -97,3 +97,19 @@ test('validateStagingConfig rejects a missing APP_URL', () => {
   const outcome = validateStagingConfig(stagingConfig('c736292f-95c3-48c9-bcdd-afa891c416f8'), undefined);
   assert.ok(outcome.errors.some((error) => /APP_URL is required/i.test(error)), outcome.errors.join('; '));
 });
+
+test('validateStagingConfig requires exactly one D1 binding named DB and rejects extras', () => {
+  const missing = stagingConfig('c736292f-95c3-48c9-bcdd-afa891c416f8');
+  missing.env.staging.d1_databases[0].binding = 'OTHER_DB';
+  const missingOutcome = validateStagingConfig(missing, VALID_APP_URL);
+  assert.ok(missingOutcome.errors.some((error) => /exactly one .*D1 binding, named "DB"/i.test(error)));
+
+  const duplicate = stagingConfig('c736292f-95c3-48c9-bcdd-afa891c416f8');
+  duplicate.env.staging.d1_databases.push({
+    binding: 'OTHER_DB',
+    database_name: 'nova-hosting',
+    database_id: '93135e98-d2c6-4986-9aa1-610ee06243da',
+  });
+  const duplicateOutcome = validateStagingConfig(duplicate, VALID_APP_URL);
+  assert.ok(duplicateOutcome.errors.some((error) => /exactly one .*D1 binding, named "DB"/i.test(error)));
+});

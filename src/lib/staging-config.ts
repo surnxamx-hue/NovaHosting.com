@@ -1,5 +1,6 @@
-export const STAGING_WORKER_NAME = 'nova-stg';
+export const STAGING_WORKER_NAME = 'nova-hosting-stg';
 export const STAGING_DATABASE_NAME = 'nova-hosting-stg';
+export const STAGING_DATABASE_ID = 'c736292f-95c3-48c9-bcdd-afa891c416f8';
 export const PLACEHOLDER_DATABASE_ID = '00000000-0000-0000-0000-000000000000';
 
 const PLACEHOLDER_PATTERN = /[<>]|\{\{|\}\}/;
@@ -117,9 +118,6 @@ export function validateStagingConfig(
 ): StagingValidationOutcome {
   const errors: string[] = [];
 
-  const productionBinding = firstD1Binding(config.d1_databases);
-  const productionId = typeof productionBinding?.database_id === 'string' ? productionBinding.database_id : '';
-
   const environments = asObject(config.env);
   const staging = environments ? asObject(environments.staging) : undefined;
 
@@ -149,8 +147,8 @@ export function validateStagingConfig(
     errors.push('env.staging D1 database_id is missing.');
   } else if (databaseId === PLACEHOLDER_DATABASE_ID) {
     errors.push('env.staging D1 database_id is a placeholder; create the staging D1 database and set its real id before deploying.');
-  } else if (productionId && databaseId === productionId) {
-    errors.push('env.staging D1 database_id must not equal the production D1 database_id.');
+  } else if (databaseId !== STAGING_DATABASE_ID) {
+    errors.push(`env.staging D1 database_id must equal the approved Staging D1 database id "${STAGING_DATABASE_ID}".`);
   }
 
   errors.push(...validateAppUrl(appUrl, STAGING_WORKER_NAME));

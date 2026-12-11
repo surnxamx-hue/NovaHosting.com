@@ -1,0 +1,132 @@
+name: Activate Verified Staging Worker Version
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_staging:
+        description: "Type staging to confirm activation target"
+        required: true
+        default: ""
+        type: string
+      version_id:
+        description: "Exact version ID saved by the successful upload-and-verify run"
+        required: true
+        type: string
+      upload_run_id:
+        description: "GitHub Actions run ID of the successful Upload and Verify Staging Worker Version workflow"
+        required: true
+        type: string
+
+concurrency:
+  group: cloudflare-worker-staging-activation
+  cancel-in-progress: false
+
+jobs:
+  activate-staging:
+    name: Verify, Activate & Verify Staging Worker
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: staging
+    permissions:
+      contents: read
+      actions: read
+
+    steps:
+      - name: Confirm staging target and version ID
+        env:
+          CONFIRM_STAGING: ${{ github.event.inputs.confirm_staging }}
+          VERSION_ID: ${{ github.event.inputs.version_id }}
+          UPLOAD_RUN_ID: ${{ github.event.inputs.upload_run_id }}
+          CURRENT_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          if [ "$CONFIRM_STAGING" != "staging" ]; then
+            echo "Refusing activation: confirm_staging must be exactly 'staging'"
+            exit 1
+          fi
+          if [ "$CURRENT_REF" != "refs/heads/staging" ]; then
+            echo "Refusing activation: ref must be refs/heads/staging (got $CURRENT_REF)"
+            exit 1
+          fi
+          if ! [[ "$VERSION_ID" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]; then
+            echo "Refusing activation: version_id must be a UUID"
+            exit 1
+          fi
+          if ! [[ "$UPLOAD_RUN_ID" =~ ^[0-9]+$ ]]; then
+            echo "Refusing activation: upload_run_id must be a numeric GitHub Actions run ID"
+            exit 1
+          fi
+
+      - name: Verify successful upload-and-verify run provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPLOAD_RUN_ID: ${{ github.event.inputs.upload_run_id }}
+          VERSION_ID: ${{ github.event.inputs.version_id }}
+        run: |
+          set -euo pipefail
+          RUN_JSON="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$UPLOAD_RUN_ID")"
+          echo "$RUN_JSON" | jq -e '
+            .path == ".github/workflows/deploy-staging.yml" and
+            .head_branch == "staging" and
+            .event == "workflow_dispatch" and
+            .status == "completed" and
+            .conclusion == "success" and
+            .repository.full_name == env.GITHUB_REPOSITORY
+          ' >/dev/null || {
+            echo "Refusing activation: upload run is not a successful Staging upload-and-verify run from this repository."
+            exit 1
+          }
+
+      - name: Download verified version ID artifact from upload run
+        uses: actions/download-artifact@v4
+        with:
+          name: verified-staging-version-${{ github.event.inputs.upload_run_id }}
+          path: ${{ runner.temp }}/verified-upload
+          repository: ${{ github.repository }}
+          run-id: ${{ github.event.inputs.upload_run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Match supplied version ID to verified upload artifact
+        env:
+          VERSION_ID: ${{ github.event.inputs.version_id }}
+        run: |
+          set -euo pipefail
+          VERIFIED_VERSION_ID="$(cat "$RUNNER_TEMP/verified-upload/verified-staging-version.txt")"
+          if [ "$VERIFIED_VERSION_ID" != "$VERSION_ID" ]; then
+            echo "Refusing activation: supplied version ID does not match the version verified by the successful upload run."
+            exit 1
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm install --legacy-peer-deps
+
+      - name: Verify exact uploaded version before activation
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_STAGING }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          VERSION_ID: ${{ github.event.inputs.version_id }}
+        run: npx tsx scripts/verify-staging-worker-binding.ts "$VERSION_ID"
+
+      - name: Activate verified Staging Worker version
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_STAGING }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          VERSION_ID: ${{ github.event.inputs.version_id }}
+        run: |
+          set -euo pipefail
+          npx wrangler versions deploy "$VERSION_ID@100%" --env staging --yes
+
+      - name: Verify active Staging Worker binding after activation
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_STAGING }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx tsx scripts/verify-staging-worker-binding.ts

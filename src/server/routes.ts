@@ -86,6 +86,21 @@ async function logActivity(
   `).run(userId, actorEmail, action, targetType, targetId, ip, detail);
 }
 
+async function logPlanActivitySafely(
+  userId: number,
+  actorEmail: string,
+  action: 'admin.plan_created' | 'admin.plan_updated',
+  targetId: string,
+  ip: string,
+  detail: string
+): Promise<void> {
+  try {
+    await logActivity(userId, actorEmail, action, 'hosting_plan', targetId, ip, detail);
+  } catch (error) {
+    console.warn('[admin.plans] Activity log write failed; plan mutation succeeded.', error);
+  }
+}
+
 async function runAtomic(
   d1Statements: Array<{ sql: string; params: unknown[] }>,
   operation: () => Promise<void>,
@@ -4842,7 +4857,7 @@ export function createApiRouter(): express.Router {
       }
       throw error;
     }
-    await logActivity(req.user!.id, req.user!.email, 'admin.plan_created', 'hosting_plan', cleanSlug, getClientIp(req), `Created plan ${name}`);
+    await logPlanActivitySafely(req.user!.id, req.user!.email, 'admin.plan_created', cleanSlug, getClientIp(req), `Created plan ${name}`);
     res.status(201).json({ ok: true, id: insertedId });
   });
 
@@ -4951,7 +4966,7 @@ export function createApiRouter(): express.Router {
       }
       throw error;
     }
-    await logActivity(req.user!.id, req.user!.email, 'admin.plan_updated', 'hosting_plan', String(planId), getClientIp(req), `Updated plan ${planId} quotas & pricing`);
+    await logPlanActivitySafely(req.user!.id, req.user!.email, 'admin.plan_updated', String(planId), getClientIp(req), `Updated plan ${planId} quotas & pricing`);
     res.json({ ok: true });
   });
 

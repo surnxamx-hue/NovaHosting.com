@@ -137,6 +137,21 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: npx tsx scripts/verify-staging-worker-binding.ts "${{ steps.upload.outputs.version_id }}"
 
+      - name: Save verified version ID artifact
+        env:
+          VERSION_ID: ${{ steps.upload.outputs.version_id }}
+        run: |
+          set -euo pipefail
+          printf '%s\\n' "$VERSION_ID" > "$RUNNER_TEMP/verified-staging-version.txt"
+
+      - name: Publish verified version ID artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: verified-staging-version-${{ github.run_id }}
+          path: ${{ runner.temp }}/verified-staging-version.txt
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Publish verified version ID
         env:
           VERSION_ID: ${{ steps.upload.outputs.version_id }}

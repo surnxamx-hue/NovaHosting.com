@@ -9,7 +9,11 @@ on:
         default: ""
         type: string
       version_id:
-        description: "Exact version ID reported by the upload-and-verify workflow"
+        description: "Exact version ID saved by the successful upload-and-verify run"
+        required: true
+        type: string
+      upload_run_id:
+        description: "GitHub Actions run ID of the successful Upload and Verify Staging Worker Version workflow"
         required: true
         type: string
 
@@ -25,12 +29,14 @@ jobs:
     environment: staging
     permissions:
       contents: read
+      actions: read
 
     steps:
       - name: Confirm staging target and version ID
         env:
           CONFIRM_STAGING: ${{ github.event.inputs.confirm_staging }}
           VERSION_ID: ${{ github.event.inputs.version_id }}
+          UPLOAD_RUN_ID: ${{ github.event.inputs.upload_run_id }}
           CURRENT_REF: ${{ github.ref }}
         run: |
           set -euo pipefail
@@ -44,6 +50,50 @@ jobs:
           fi
           if ! [[ "$VERSION_ID" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]; then
             echo "Refusing activation: version_id must be a UUID"
+            exit 1
+          fi
+          if ! [[ "$UPLOAD_RUN_ID" =~ ^[0-9]+$ ]]; then
+            echo "Refusing activation: upload_run_id must be a numeric GitHub Actions run ID"
+            exit 1
+          fi
+
+      - name: Verify successful upload-and-verify run provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPLOAD_RUN_ID: ${{ github.event.inputs.upload_run_id }}
+          VERSION_ID: ${{ github.event.inputs.version_id }}
+        run: |
+          set -euo pipefail
+          RUN_JSON="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$UPLOAD_RUN_ID")"
+          echo "$RUN_JSON" | jq -e '
+            .path == ".github/workflows/deploy-staging.yml" and
+            .head_branch == "staging" and
+            .event == "workflow_dispatch" and
+            .status == "completed" and
+            .conclusion == "success" and
+            .repository.full_name == env.GITHUB_REPOSITORY
+          ' >/dev/null || {
+            echo "Refusing activation: upload run is not a successful Staging upload-and-verify run from this repository."
+            exit 1
+          }
+
+      - name: Download verified version ID artifact from upload run
+        uses: actions/download-artifact@v4
+        with:
+          name: verified-staging-version-${{ github.event.inputs.upload_run_id }}
+          path: ${{ runner.temp }}/verified-upload
+          repository: ${{ github.repository }}
+          run-id: ${{ github.event.inputs.upload_run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Match supplied version ID to verified upload artifact
+        env:
+          VERSION_ID: ${{ github.event.inputs.version_id }}
+        run: |
+          set -euo pipefail
+          VERIFIED_VERSION_ID="$(cat "$RUNNER_TEMP/verified-upload/verified-staging-version.txt")"
+          if [ "$VERIFIED_VERSION_ID" != "$VERSION_ID" ]; then
+            echo "Refusing activation: supplied version ID does not match the version verified by the successful upload run."
             exit 1
           fi
 

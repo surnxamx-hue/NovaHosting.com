@@ -89,11 +89,11 @@ jobs:
             url.pathname !== '/' ||
             url.search ||
             url.hash ||
-            !/^[a-f0-9]+-nova-hosting-stg\.[a-z0-9-]+\.workers\.dev$/.test(hostname)
+            !/^[a-f0-9]+-nova-hosting-stg\.somwang4874\.workers\.dev$/.test(hostname)
           ) {
-            throw new Error('Cloudflare returned a Worker Preview URL outside the approved Staging workers.dev host pattern.');
+            throw new Error('Cloudflare returned a Worker Preview URL outside the pinned Staging Cloudflare account host pattern.');
           }
-          console.log('PASS Worker Preview URL is HTTPS on the approved Staging workers.dev host pattern.');
+          console.log('PASS Worker Preview URL is HTTPS on the pinned Staging Cloudflare account host pattern.');
           NODE
 
           # Verify the exact uploaded version before sending any HTTP request.

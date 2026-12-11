@@ -4883,17 +4883,36 @@ export function createApiRouter(): express.Router {
       return;
     }
 
+    const suppliedNumbers = [diskMb, bandwidthMb, maxWebsites, maxDatabases, maxDomains, maxSubdomains, monthlyPriceThb, annualPriceThb];
+    if (suppliedNumbers.some((value) => value !== undefined && typeof value !== 'number')) {
+      res.status(400).json({ error: 'Plan quotas and prices must be numbers.' });
+      return;
+    }
+    const suppliedPositiveLimits = [
+      ['diskMb', diskMb, 1, 1048576],
+      ['bandwidthMb', bandwidthMb, 1, 1048576],
+      ['maxWebsites', maxWebsites, 1, 10000],
+      ['maxDatabases', maxDatabases, 1, 10000],
+      ['maxDomains', maxDomains, 1, 10000],
+      ['maxSubdomains', maxSubdomains, 1, 10000],
+    ] as const;
+    const invalidSuppliedPositive = suppliedPositiveLimits.find(([, value, min, max]) =>
+      value !== undefined && (!Number.isSafeInteger(value) || value < min || value > max)
+    );
+    const invalidSuppliedPrice = [monthlyPriceThb, annualPriceThb].some((value) =>
+      value !== undefined && (!Number.isSafeInteger(value) || value < 0 || value > 1_000_000_000)
+    );
+    if (invalidSuppliedPositive || invalidSuppliedPrice) {
+      res.status(400).json({ error: 'Plan quotas must be whole numbers within supported limits and prices must be non-negative whole THB amounts.' });
+      return;
+    }
+
     const existing = await db.prepare('SELECT * FROM hosting_plans WHERE id = ?').get(planId) as Record<string, unknown> | undefined;
     if (!existing) {
       res.status(404).json({ error: 'Hosting plan not found.' });
       return;
     }
 
-    const suppliedNumbers = [diskMb, bandwidthMb, maxWebsites, maxDatabases, maxDomains, maxSubdomains, monthlyPriceThb, annualPriceThb];
-    if (suppliedNumbers.some((value) => value !== undefined && typeof value !== 'number')) {
-      res.status(400).json({ error: 'Plan quotas and prices must be numbers.' });
-      return;
-    }
     const disk = diskMb ?? Number(existing.disk_mb);
     const bandwidth = bandwidthMb ?? Number(existing.bandwidth_mb);
     const websites = maxWebsites ?? Number(existing.max_websites);

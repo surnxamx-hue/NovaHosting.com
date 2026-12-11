@@ -26,6 +26,9 @@ jobs:
       - name: Install dependencies
         run: npm install --legacy-peer-deps
 
+      - name: Build Worker static assets
+        run: npm run build
+
       - name: Upload non-activating Staging Worker test version
         id: worker-preview
         env:

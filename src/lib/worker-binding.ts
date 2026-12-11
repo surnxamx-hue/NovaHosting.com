@@ -9,12 +9,25 @@ export function getD1BindingDatabaseId(
   bindingName = 'DB',
 ): string | undefined {
   if (!Array.isArray(bindings)) return undefined;
-  const binding = bindings.find((entry) =>
+
+  // Fail closed on every entry claiming the expected binding name. A malformed
+  // duplicate must not disappear merely because its type is missing or wrong.
+  const namedBindings = bindings.filter((entry) =>
     entry && typeof entry === 'object' && (entry as WorkerBinding).name === bindingName,
-  ) as WorkerBinding | undefined;
-  if (!binding || binding.type !== 'd1' || typeof binding.database_id !== 'string') {
+  ) as WorkerBinding[];
+  if (namedBindings.length !== 1) return undefined;
+
+  const binding = namedBindings[0];
+  if (binding.type !== 'd1' || typeof binding.database_id !== 'string') {
     return undefined;
   }
+
+  // Also reject any other D1 binding, regardless of its name.
+  const d1Bindings = bindings.filter((entry) =>
+    entry && typeof entry === 'object' && (entry as WorkerBinding).type === 'd1',
+  );
+  if (d1Bindings.length !== 1) return undefined;
+
   return binding.database_id;
 }
 

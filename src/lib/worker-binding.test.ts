@@ -26,9 +26,30 @@ test('fails closed when DB binding is missing or has the wrong type', () => {
   ], STAGING_ID).length, 1);
 });
 
-test('ignores unrelated D1 bindings', () => {
+test('rejects any additional D1 binding, including one pointing to Production', () => {
   assert.equal(validateWorkerD1Binding([
     { name: 'OTHER_DB', type: 'd1', database_id: PRODUCTION_ID },
     { name: 'DB', type: 'd1', database_id: STAGING_ID },
-  ], STAGING_ID).length, 0);
+  ], STAGING_ID).length, 1);
+});
+
+test('fails closed when duplicate DB bindings are returned', () => {
+  assert.equal(validateWorkerD1Binding([
+    { name: 'DB', type: 'd1', database_id: STAGING_ID },
+    { name: 'DB', type: 'd1', database_id: PRODUCTION_ID },
+  ], STAGING_ID).length, 1);
+});
+
+test('fails closed when a malformed duplicate DB entry has no type', () => {
+  assert.equal(validateWorkerD1Binding([
+    { name: 'DB', type: 'd1', database_id: STAGING_ID },
+    { name: 'DB', database_id: PRODUCTION_ID },
+  ], STAGING_ID).length, 1);
+});
+
+test('fails closed when a malformed duplicate DB entry has the wrong type', () => {
+  assert.equal(validateWorkerD1Binding([
+    { name: 'DB', type: 'd1', database_id: STAGING_ID },
+    { name: 'DB', type: 'kv_namespace', namespace_id: 'production-resource' },
+  ], STAGING_ID).length, 1);
 });

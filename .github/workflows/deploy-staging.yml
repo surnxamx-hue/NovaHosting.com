@@ -32,17 +32,17 @@ jobs:
           [ "$CONFIRM_STAGING" = "staging" ] || { echo "Refusing: confirm_staging must be exactly staging"; exit 1; }
           [ "$CURRENT_REF" = "refs/heads/staging" ] || { echo "Refusing: workflow must run from refs/heads/staging"; exit 1; }
 
-      - name: Checkout
-        uses: actions/checkout@v4
+      - name: Checkout (actions/checkout v4.2.2)
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - name: Setup Node.js (actions/setup-node v4.4.0)
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: "24"
           cache: npm
 
       - name: Install dependencies
-        run: npm install --legacy-peer-deps
+        run: npm ci
 
       - name: Typecheck
         run: npm run lint
@@ -150,7 +150,10 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_STAGING }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID_STAGING }}
-        run: npx tsx scripts/verify-staging-worker-binding.ts "${{ steps.upload.outputs.version_id }}"
+          VERSION_ID: ${{ steps.upload.outputs.version_id }}
+        run: |
+          set -euo pipefail
+          npx tsx scripts/verify-staging-worker-binding.ts "$VERSION_ID"
 
       - name: Save verified Version ID artifact
         env:
@@ -159,8 +162,8 @@ jobs:
           set -euo pipefail
           printf '%s\n' "$VERSION_ID" > "$RUNNER_TEMP/verified-staging-version.txt"
 
-      - name: Publish verified Version ID artifact
-        uses: actions/upload-artifact@v4
+      - name: Publish verified Version ID artifact (actions/upload-artifact v4.6.2)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: verified-staging-version-${{ github.run_id }}
           path: ${{ runner.temp }}/verified-staging-version.txt
@@ -172,10 +175,20 @@ jobs:
           VERSION_ID: ${{ steps.upload.outputs.version_id }}
         run: |
           {
-            echo "## Staging version uploaded and verified"
-            echo
-            echo "- Worker: `nova-hosting-stg`"
-            echo "- Version ID: `$VERSION_ID`"
-            echo "- Activation: **not performed**"
-            echo "- Migrations: **not performed**"
+            printf '%s\n' \
+              "## Staging version uploaded and verified" \
+              "" \
+              "- Worker: nova-hosting-stg" \
+              "- Version ID: $VERSION_ID" \
+              "- Activation: not performed" \
+              "- Migrations: not performed"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Cleanup temporary Staging files
+        if: always()
+        shell: bash
+        run: |
+          rm -f \
+            "$RUNNER_TEMP/staging-runtime-secrets.json" \
+            "$RUNNER_TEMP/wrangler-version-upload.jsonl" \
+            "$RUNNER_TEMP/verified-staging-version.txt"

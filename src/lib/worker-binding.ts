@@ -9,14 +9,25 @@ export function getD1BindingDatabaseId(
   bindingName = 'DB',
 ): string | undefined {
   if (!Array.isArray(bindings)) return undefined;
-  const d1Bindings = bindings.filter((entry) =>
-    entry && typeof entry === 'object' && (entry as WorkerBinding).type === 'd1',
+
+  // Count every entry claiming the expected name before validating its shape.
+  // This prevents malformed duplicates from being silently filtered out.
+  const namedBindings = bindings.filter((entry) =>
+    entry && typeof entry === 'object' && (entry as WorkerBinding).name === bindingName,
   ) as WorkerBinding[];
-  if (d1Bindings.length !== 1) return undefined;
-  const binding = d1Bindings[0];
-  if (binding.name !== bindingName || typeof binding.database_id !== 'string') {
+  if (namedBindings.length !== 1) return undefined;
+
+  const binding = namedBindings[0];
+  if (binding.type !== 'd1' || typeof binding.database_id !== 'string') {
     return undefined;
   }
+
+  // A Worker must have exactly one D1 binding, and it must be the named DB.
+  const d1Bindings = bindings.filter((entry) =>
+    entry && typeof entry === 'object' && (entry as WorkerBinding).type === 'd1',
+  );
+  if (d1Bindings.length !== 1) return undefined;
+
   return binding.database_id;
 }
 

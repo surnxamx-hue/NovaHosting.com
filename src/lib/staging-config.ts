@@ -132,6 +132,17 @@ export function validateStagingConfig(
     collectPlaceholderErrors(stagingVars, 'env.staging.vars', errors);
   }
 
+  const rootD1Bindings = Array.isArray(config.d1_databases) ? config.d1_databases : [];
+  const rootBinding = rootD1Bindings.length === 1
+    ? asObject(rootD1Bindings[0]) as D1BindingConfig | undefined
+    : undefined;
+  const rootDatabaseId = typeof rootBinding?.database_id === 'string' ? rootBinding.database_id : '';
+  if (!rootBinding || rootBinding.binding !== 'DB' || !rootDatabaseId) {
+    errors.push('Root configuration must define exactly one valid Production D1 binding named "DB" with a database_id.');
+  } else if (rootDatabaseId === STAGING_DATABASE_ID) {
+    errors.push('Root Production D1 binding must use a different database_id from the approved Staging D1 database.');
+  }
+
   const rawD1Bindings = Array.isArray(staging.d1_databases) ? staging.d1_databases : [];
   const onlyD1Binding = rawD1Bindings.length === 1 ? asObject(rawD1Bindings[0]) as D1BindingConfig | undefined : undefined;
   if (!onlyD1Binding || onlyD1Binding.binding !== 'DB') {

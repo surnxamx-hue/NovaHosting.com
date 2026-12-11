@@ -1,4 +1,11 @@
 import { validateWorkerD1Binding } from '../src/lib/worker-binding';
+import {
+  buildScriptSettingsUrl,
+  buildWorkerVersionUrl,
+  cloudflareRequestSucceeded,
+  getScriptSettingsBindings,
+  getWorkerVersionBindings,
+} from '../src/lib/cloudflare-worker-api';
 
 const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
 const apiToken = process.env.CLOUDFLARE_API_TOKEN;
@@ -10,11 +17,9 @@ if (!accountId || !apiToken) {
   throw new Error('Cloudflare staging verification credentials are missing.');
 }
 
-// When a version ID is supplied, inspect the uploaded version (not the live
-// Worker settings) so an unsafe version is rejected before it receives traffic.
 const endpoint = versionId
-  ? `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/workers/workers/${encodeURIComponent(workerName)}/versions/${encodeURIComponent(versionId)}`
-  : `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/workers/scripts/${encodeURIComponent(workerName)}/settings`;
+  ? buildWorkerVersionUrl(accountId, workerName, versionId)
+  : buildScriptSettingsUrl(accountId, workerName);
 
 const response = await fetch(endpoint, {
   headers: { Authorization: `Bearer ${apiToken}` },
@@ -25,16 +30,16 @@ if (!response.ok) {
   throw new Error(`Unable to verify ${target} (HTTP ${response.status}).`);
 }
 
-const payload = await response.json() as {
-  success?: boolean;
-  result?: { bindings?: unknown };
-};
-
-if (payload.success !== true) {
+const payload: unknown = await response.json();
+if (!cloudflareRequestSucceeded(payload)) {
   throw new Error('Cloudflare did not confirm Staging Worker configuration.');
 }
 
-const errors = validateWorkerD1Binding(payload.result?.bindings, expectedDatabaseId);
+const bindings = versionId
+  ? getWorkerVersionBindings(payload)
+  : getScriptSettingsBindings(payload);
+const errors = validateWorkerD1Binding(bindings, expectedDatabaseId);
+
 if (errors.length > 0) {
   for (const error of errors) console.error(error);
   const target = versionId ? 'uploaded version' : 'active Worker';

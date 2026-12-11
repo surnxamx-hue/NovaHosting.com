@@ -142,7 +142,7 @@ jobs:
           VERSION_ID: ${{ steps.upload.outputs.version_id }}
         run: |
           set -euo pipefail
-          printf '%s\\n' "$VERSION_ID" > "$RUNNER_TEMP/verified-staging-version.txt"
+          printf '%s\n' "$VERSION_ID" > "$RUNNER_TEMP/verified-staging-version.txt"
 
       - name: Publish verified version ID artifact
         uses: actions/upload-artifact@v4

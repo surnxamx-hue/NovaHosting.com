@@ -1,5 +1,6 @@
 export const STAGING_WORKER_NAME = 'nova-hosting-stg';
 export const STAGING_DATABASE_NAME = 'nova-hosting-stg';
+export const STAGING_DATABASE_ID = 'c736292f-95c3-48c9-bcdd-afa891c416f8';
 export const PLACEHOLDER_DATABASE_ID = '00000000-0000-0000-0000-000000000000';
 
 const PLACEHOLDER_PATTERN = /[<>]|\{\{|\}\}/;
@@ -29,10 +30,6 @@ function asObject(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
-function firstD1Binding(value: unknown): D1BindingConfig | undefined {
-  if (!Array.isArray(value) || value.length === 0) return undefined;
-  return asObject(value[0]) as D1BindingConfig | undefined;
-}
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -117,9 +114,6 @@ export function validateStagingConfig(
 ): StagingValidationOutcome {
   const errors: string[] = [];
 
-  const productionBinding = firstD1Binding(config.d1_databases);
-  const productionId = typeof productionBinding?.database_id === 'string' ? productionBinding.database_id : '';
-
   const environments = asObject(config.env);
   const staging = environments ? asObject(environments.staging) : undefined;
 
@@ -138,19 +132,24 @@ export function validateStagingConfig(
     collectPlaceholderErrors(stagingVars, 'env.staging.vars', errors);
   }
 
-  const stagingBinding = firstD1Binding(staging.d1_databases);
+  const rawD1Bindings = Array.isArray(staging.d1_databases) ? staging.d1_databases : [];
+  const onlyD1Binding = rawD1Bindings.length === 1 ? asObject(rawD1Bindings[0]) as D1BindingConfig | undefined : undefined;
+  if (!onlyD1Binding || onlyD1Binding.binding !== 'DB') {
+    errors.push('env.staging must define exactly one valid D1 binding, named "DB", and no other D1 bindings.');
+  }
+  const stagingBinding = onlyD1Binding?.binding === 'DB' ? onlyD1Binding : undefined;
   const databaseName = typeof stagingBinding?.database_name === 'string' ? stagingBinding.database_name : '';
   const databaseId = typeof stagingBinding?.database_id === 'string' ? stagingBinding.database_id : '';
 
   if (databaseName !== STAGING_DATABASE_NAME) {
-    errors.push(`env.staging D1 database_name must be "${STAGING_DATABASE_NAME}" (got ${JSON.stringify(databaseName)}).`);
+    errors.push(`env.staging D1 binding "DB" database_name must be "${STAGING_DATABASE_NAME}" (got ${JSON.stringify(databaseName)}).`);
   }
   if (!databaseId) {
-    errors.push('env.staging D1 database_id is missing.');
+    errors.push('env.staging D1 binding "DB" database_id is missing.');
   } else if (databaseId === PLACEHOLDER_DATABASE_ID) {
-    errors.push('env.staging D1 database_id is a placeholder; create the staging D1 database and set its real id before deploying.');
-  } else if (productionId && databaseId === productionId) {
-    errors.push('env.staging D1 database_id must not equal the production D1 database_id.');
+    errors.push('env.staging D1 binding "DB" database_id is a placeholder; create the staging D1 database and set its real id before deploying.');
+  } else if (databaseId !== STAGING_DATABASE_ID) {
+    errors.push(`env.staging D1 binding "DB" database_id must equal the approved Staging D1 database id "${STAGING_DATABASE_ID}".`);
   }
 
   errors.push(...validateAppUrl(appUrl, STAGING_WORKER_NAME));

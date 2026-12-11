@@ -70,6 +70,33 @@ jobs:
             exit 1
           fi
 
+          # Never forward Cloudflare Access credentials to an unexpected host.
+          node --input-type=module <<'NODE'
+          const raw = process.env.PREVIEW_URL;
+          let url;
+          try {
+            url = new URL(raw);
+          } catch {
+            throw new Error('Cloudflare returned an invalid Worker Preview URL.');
+          }
+          const hostname = url.hostname.toLowerCase();
+          if (
+            url.protocol !== 'https:' ||
+            url.username ||
+            url.password ||
+            url.port ||
+            url.pathname !== '/' ||
+            url.search ||
+            url.hash ||
+            !/^[a-f0-9]+-nova-hosting-stg\\.[a-z0-9-]+\\.workers\\.dev$/.test(hostname)
+          ) {
+            throw new Error('Cloudflare returned a Worker Preview URL outside the approved Staging workers.dev host pattern.');
+          }
+          console.log('PASS Worker Preview URL is HTTPS on the approved Staging workers.dev host pattern.');
+          NODE
+        env:
+          PREVIEW_URL: ${PREVIEW_URL}
+
           # Verify the exact uploaded version before sending any HTTP request.
           npx tsx scripts/verify-staging-worker-binding.ts "$VERSION_ID"
           echo "url=$PREVIEW_URL" >> "$GITHUB_OUTPUT"

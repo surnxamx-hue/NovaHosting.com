@@ -71,6 +71,7 @@ jobs:
           fi
 
           # Never forward Cloudflare Access credentials to an unexpected host.
+          export PREVIEW_URL
           node --input-type=module <<'NODE'
           const raw = process.env.PREVIEW_URL;
           let url;
@@ -88,14 +89,12 @@ jobs:
             url.pathname !== '/' ||
             url.search ||
             url.hash ||
-            !/^[a-f0-9]+-nova-hosting-stg\\.[a-z0-9-]+\\.workers\\.dev$/.test(hostname)
+            !/^[a-f0-9]+-nova-hosting-stg\.[a-z0-9-]+\.workers\.dev$/.test(hostname)
           ) {
             throw new Error('Cloudflare returned a Worker Preview URL outside the approved Staging workers.dev host pattern.');
           }
           console.log('PASS Worker Preview URL is HTTPS on the approved Staging workers.dev host pattern.');
           NODE
-        env:
-          PREVIEW_URL: ${PREVIEW_URL}
 
           # Verify the exact uploaded version before sending any HTTP request.
           npx tsx scripts/verify-staging-worker-binding.ts "$VERSION_ID"

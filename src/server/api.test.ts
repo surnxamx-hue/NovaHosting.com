@@ -315,6 +315,30 @@ test('Super Admin bootstrap fails closed, cannot take over an account, and succe
     assert.equal(savedPlan.max_subdomains, 6);
     assert.equal(savedPlan.monthly_price_thb, 99);
 
+    const partialUpdate = await api('PATCH', `/admin/plans/${createdPlanId}`, {
+      token: String(claimed.json.token),
+      body: { monthlyPriceThb: 149 },
+    });
+    assert.equal(partialUpdate.status, 200, JSON.stringify(partialUpdate.json));
+    const afterPartialUpdate = await api('GET', '/admin/plans', { token: String(claimed.json.token) });
+    const partiallyUpdatedPlan = (afterPartialUpdate.json.plans as Array<Record<string, unknown>>).find((plan) => Number(plan.id) === createdPlanId);
+    assert.ok(partiallyUpdatedPlan);
+    assert.equal(partiallyUpdatedPlan.name, 'API Test Plan Updated');
+    assert.equal(partiallyUpdatedPlan.disk_mb, 4096);
+    assert.equal(partiallyUpdatedPlan.monthly_price_thb, 149);
+
+    const duplicateSlugUpdate = await api('PATCH', `/admin/plans/${createdPlanId}`, {
+      token: String(claimed.json.token),
+      body: { slug: 'starter' },
+    });
+    assert.equal(duplicateSlugUpdate.status, 409);
+
+    const invalidPlanTypes = await api('POST', '/admin/plans', {
+      token: String(claimed.json.token),
+      body: { slug: 123, name: 'Invalid Plan' },
+    });
+    assert.equal(invalidPlanTypes.status, 400);
+
 
     const secondClaim = await api('POST', '/auth/claim-admin', {
       body: {

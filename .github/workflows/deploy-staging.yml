@@ -104,7 +104,6 @@ jobs:
             echo "Staging S3 credentials absent; object-storage features remain unavailable."
           fi
           SECRETS_FILE="$RUNNER_TEMP/staging-runtime-secrets.json"
-          chmod 600 "$RUNNER_TEMP"
           jq -n \
             --arg admin "$ADMIN_PASSCODE_STAGING" \
             --arg session "$NOVA_SESSION_SECRET_STAGING" \

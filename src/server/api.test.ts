@@ -301,6 +301,18 @@ test('Super Admin bootstrap fails closed, cannot take over an account, and succe
     });
     assert.equal(createdPlan.status, 201, JSON.stringify(createdPlan.json));
     const createdPlanId = Number(createdPlan.json.id);
+
+    const customerToken = String(regular.json.token);
+    assert.equal((await api('GET', '/admin/plans', { token: customerToken })).status, 403);
+    assert.equal((await api('POST', '/admin/plans', {
+      token: customerToken,
+      body: { slug: 'customer-forbidden-' + runId, name: 'Customer Must Not Create' },
+    })).status, 403);
+    assert.equal((await api('PATCH', `/admin/plans/${createdPlanId}`, {
+      token: customerToken,
+      body: { monthlyPriceThb: 1 },
+    })).status, 403);
+
     const updatedPlan = await api('PATCH', `/admin/plans/${createdPlanId}`, {
       token: String(claimed.json.token),
       body: { name: 'API Test Plan Updated', slug: 'api-test-updated-' + runId, tierType: 'free', diskMb: 4096, bandwidthMb: 40960, maxWebsites: 3, maxDatabases: 3, maxDomains: 3, maxSubdomains: 6, monthlyPriceThb: 99, annualPriceThb: 990 },
@@ -338,6 +350,35 @@ test('Super Admin bootstrap fails closed, cannot take over an account, and succe
       body: { slug: 123, name: 'Invalid Plan' },
     });
     assert.equal(invalidPlanTypes.status, 400);
+
+    db.exec(`
+      CREATE TRIGGER fail_plan_activity_logs
+      BEFORE INSERT ON activity_logs
+      WHEN NEW.action IN ('admin.plan_created', 'admin.plan_updated')
+      BEGIN
+        SELECT RAISE(FAIL, 'forced plan activity log failure');
+      END;
+    `);
+    try {
+      const logFailureCreate = await api('POST', '/admin/plans', {
+        token: String(claimed.json.token),
+        body: { slug: 'log-failure-' + runId, name: 'Plan Survives Log Failure' },
+      });
+      assert.equal(logFailureCreate.status, 201, JSON.stringify(logFailureCreate.json));
+      const logFailurePlanId = Number(logFailureCreate.json.id);
+      const createdDespiteLogFailure = db.prepare('SELECT name FROM hosting_plans WHERE id = ?').get(logFailurePlanId) as { name: string } | undefined;
+      assert.equal(createdDespiteLogFailure?.name, 'Plan Survives Log Failure');
+
+      const logFailureUpdate = await api('PATCH', `/admin/plans/${logFailurePlanId}`, {
+        token: String(claimed.json.token),
+        body: { name: 'Updated Despite Log Failure' },
+      });
+      assert.equal(logFailureUpdate.status, 200, JSON.stringify(logFailureUpdate.json));
+      const updatedDespiteLogFailure = db.prepare('SELECT name FROM hosting_plans WHERE id = ?').get(logFailurePlanId) as { name: string } | undefined;
+      assert.equal(updatedDespiteLogFailure?.name, 'Updated Despite Log Failure');
+    } finally {
+      db.exec('DROP TRIGGER IF EXISTS fail_plan_activity_logs');
+    }
 
 
     const secondClaim = await api('POST', '/auth/claim-admin', {

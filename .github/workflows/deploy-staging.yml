@@ -84,8 +84,11 @@ jobs:
               exit 1
             fi
           done
+          trimmed_session=$(printf '%s' "$NOVA_SESSION_SECRET_STAGING" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+          [ "$NOVA_SESSION_SECRET_STAGING" = "$trimmed_session" ] || { echo "NOVA_SESSION_SECRET_STAGING must not contain leading or trailing whitespace"; exit 1; }
           secret_bytes=$(printf '%s' "$NOVA_SESSION_SECRET_STAGING" | wc -c | tr -d ' ')
           [ "$secret_bytes" -ge 32 ] || { echo "NOVA_SESSION_SECRET_STAGING must be at least 32 bytes"; exit 1; }
+          case "$STAGING_SUPABASE_S3_ENDPOINT" in https://*) ;; *) echo "Staging S3 endpoint must use HTTPS"; exit 1 ;; esac
           [ "$STAGING_SUPABASE_S3_ENDPOINT" != "$PRODUCTION_SUPABASE_S3_ENDPOINT" ] || {
             echo "Staging S3 endpoint must be different from the Production endpoint"
             exit 1
@@ -103,6 +106,7 @@ jobs:
           else
             echo "Staging S3 credentials absent; object-storage features remain unavailable."
           fi
+          umask 077
           SECRETS_FILE="$RUNNER_TEMP/staging-runtime-secrets.json"
           jq -n \
             --arg admin "$ADMIN_PASSCODE_STAGING" \

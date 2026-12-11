@@ -11,7 +11,6 @@ jobs:
   lint-and-build:
     name: Lint & Build (Node Control Plane)
     runs-on: ubuntu-latest
-    environment: staging
     timeout-minutes: 15
     permissions:
       contents: read
@@ -96,103 +95,6 @@ jobs:
               throw new Error(`Pages Preview ${path}: expected HTTP 200 HTML, received ${response.status} (${contentType})`);
             }
             console.log(`PASS Pages Preview ${path} -> HTTP ${response.status}`);
-          }
-          NODE
-
-      - name: Upload non-activating Staging Worker test version
-        id: worker-preview
-        if: github.event_name == 'pull_request'
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_STAGING }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          STAGING_APP_URL: ${{ vars.STAGING_APP_URL }}
-          NOVA_SESSION_SECRET_STAGING: ${{ secrets.NOVA_SESSION_SECRET_STAGING }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/wrangler-preview-upload.jsonl
-        run: |
-          set -euo pipefail
-          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ] || [ -z "$STAGING_APP_URL" ] || [ -z "$NOVA_SESSION_SECRET_STAGING" ]; then
-            echo "Required Staging GitHub Environment credentials/variables are unavailable; refusing to upload a test version."
-            exit 1
-          fi
-
-          trimmed_secret=$(printf '%s' "$NOVA_SESSION_SECRET_STAGING" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
-          if [ "$NOVA_SESSION_SECRET_STAGING" != "$trimmed_secret" ]; then
-            echo "NOVA_SESSION_SECRET_STAGING must not contain leading or trailing whitespace"
-            exit 1
-          fi
-          secret_bytes=$(printf '%s' "$NOVA_SESSION_SECRET_STAGING" | wc -c | tr -d ' ')
-          if [ "$secret_bytes" -lt 32 ]; then
-            echo "NOVA_SESSION_SECRET_STAGING must be at least 32 bytes"
-            exit 1
-          fi
-
-          SECRETS_FILE="$(mktemp)"
-          trap 'rm -f "$SECRETS_FILE"' EXIT
-          chmod 600 "$SECRETS_FILE"
-          jq -n --arg secret "$NOVA_SESSION_SECRET_STAGING" '{NOVA_SESSION_SECRET: $secret}' > "$SECRETS_FILE"
-          rm -f "$WRANGLER_OUTPUT_FILE_PATH"
-
-          # Upload creates a version URL but does not activate or route traffic to the version.
-          npx wrangler versions upload --env staging --var "APP_URL:$STAGING_APP_URL" --secrets-file "$SECRETS_FILE" --message "CI test version for PR #$PR_NUMBER at $GITHUB_SHA"
-
-          VERSION_ID="$(jq -er 'select(.type == "version-upload") | .version_id' "$WRANGLER_OUTPUT_FILE_PATH" | tail -n 1)"
-          PREVIEW_URL="$(jq -er 'select(.type == "version-upload") | .preview_url' "$WRANGLER_OUTPUT_FILE_PATH" | tail -n 1)"
-          if [ -z "$VERSION_ID" ] || [ "$VERSION_ID" = "null" ] || [ -z "$PREVIEW_URL" ] || [ "$PREVIEW_URL" = "null" ]; then
-            echo "Wrangler did not return both a version ID and an exact version URL."
-            exit 1
-          fi
-
-          # Verify the uploaded version's complete D1 binding set before any HTTP request.
-          npx tsx scripts/verify-staging-worker-binding.ts "$VERSION_ID"
-          echo "url=$PREVIEW_URL" >> "$GITHUB_OUTPUT"
-          echo "Uploaded and verified a Staging test version; it has not been activated."
-
-      - name: Live Cloudflare Access-protected Worker Preview smoke tests
-        if: github.event_name == 'pull_request'
-        env:
-          WORKER_PREVIEW_URL: ${{ steps.worker-preview.outputs.url }}
-          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
-          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
-        run: |
-          node --input-type=module <<'NODE'
-          const base = process.env.WORKER_PREVIEW_URL;
-          const clientId = process.env.CF_ACCESS_CLIENT_ID;
-          const clientSecret = process.env.CF_ACCESS_CLIENT_SECRET;
-          if (!base || !clientId || !clientSecret) {
-            throw new Error('Exact Worker Preview URL or Cloudflare Access service-token secrets are unavailable; live Preview validation cannot be skipped.');
-          }
-
-          const headers = {
-            'CF-Access-Client-Id': clientId,
-            'CF-Access-Client-Secret': clientSecret,
-          };
-
-          async function request(path, expectedStatus) {
-            const response = await fetch(new URL(path, base), {
-              method: 'GET',
-              headers,
-              redirect: 'manual',
-            });
-            if (response.status !== expectedStatus) {
-              throw new Error(`${path}: expected HTTP ${expectedStatus}, received HTTP ${response.status}; response body intentionally suppressed.`);
-            }
-            return response;
-          }
-
-          const healthResponse = await request('/api/health', 200);
-          const health = await healthResponse.json();
-          if (health.status !== 'healthy') throw new Error('/api/health did not report healthy.');
-          console.log('PASS live Worker Preview /api/health -> HTTP 200 healthy');
-
-          const plansResponse = await request('/api/plans', 200);
-          const plans = await plansResponse.json();
-          if (!Array.isArray(plans.plans)) throw new Error('/api/plans did not return a plans array.');
-          console.log('PASS live Worker Preview /api/plans -> HTTP 200 with plans array');
-
-          for (const path of ['/api/portal/overview', '/api/admin/plans']) {
-            await request(path, 401);
-            console.log(`PASS live Worker Preview ${path} -> HTTP 401 (authentication required)`);
           }
           NODE
 

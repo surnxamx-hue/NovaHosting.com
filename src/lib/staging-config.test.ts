@@ -68,6 +68,13 @@ test('validateStagingConfig accepts the staging environment with a valid APP_URL
   assert.equal(outcome.result?.databaseId, 'c736292f-95c3-48c9-bcdd-afa891c416f8');
 });
 
+test('validateStagingConfig rejects a root Production D1 binding that reuses the Staging D1 id', () => {
+  const config = stagingConfig('c736292f-95c3-48c9-bcdd-afa891c416f8');
+  config.d1_databases[0].database_id = 'c736292f-95c3-48c9-bcdd-afa891c416f8';
+  const outcome = validateStagingConfig(config, VALID_APP_URL);
+  assert.ok(outcome.errors.some((error) => /Root Production D1 binding must use a different database_id/i.test(error)), outcome.errors.join('; '));
+});
+
 test('validateStagingConfig rejects a placeholder staging D1 database id', () => {
   const outcome = validateStagingConfig(
     stagingConfig('00000000-0000-0000-0000-000000000000'),

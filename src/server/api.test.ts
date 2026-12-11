@@ -275,6 +275,111 @@ test('Super Admin bootstrap fails closed, cannot take over an account, and succe
     assert.notEqual(adminId, existingUserId);
     assert.deepEqual((claimed.json.user as { roles: string[] }).roles, ['super_admin']);
     assert.equal((await api('GET', '/admin/overview', { token: String(claimed.json.token) })).status, 200);
+    const plans = await api('GET', '/admin/plans', { token: String(claimed.json.token) });
+    assert.equal(plans.status, 200);
+    assert.ok(Array.isArray(plans.json.plans));
+    assert.equal((await api('GET', '/admin/plans')).status, 401);
+    const invalidPlan = await api('POST', '/admin/plans', {
+      token: String(claimed.json.token),
+      body: { slug: 'invalid-plan-' + runId, name: 'Invalid Plan', diskMb: -1, bandwidthMb: 1024, maxWebsites: 1, maxDatabases: 1, maxDomains: 1, maxSubdomains: 1, monthlyPriceThb: 0, annualPriceThb: 0 },
+    });
+    assert.equal(invalidPlan.status, 400);
+    const invalidPlanUpdate = await api('PATCH', '/admin/plans/999999', {
+      token: String(claimed.json.token),
+      body: { diskMb: 1024, bandwidthMb: 1024, maxWebsites: 1, maxDatabases: 1, maxDomains: 1, maxSubdomains: 1, monthlyPriceThb: -1, annualPriceThb: 0 },
+    });
+    assert.equal(invalidPlanUpdate.status, 400);
+    const missingPlanUpdate = await api('PATCH', '/admin/plans/999999', {
+      token: String(claimed.json.token),
+      body: { diskMb: 1024, bandwidthMb: 1024, maxWebsites: 1, maxDatabases: 1, maxDomains: 1, maxSubdomains: 1, monthlyPriceThb: 0, annualPriceThb: 0 },
+    });
+    assert.equal(missingPlanUpdate.status, 404);
+
+    const createdPlan = await api('POST', '/admin/plans', {
+      token: String(claimed.json.token),
+      body: { slug: 'api-test-' + runId, name: 'API Test Plan', tierType: 'premium', diskMb: 2048, bandwidthMb: 20480, maxWebsites: 2, maxDatabases: 2, maxDomains: 2, maxSubdomains: 4, monthlyPriceThb: 199, annualPriceThb: 1990 },
+    });
+    assert.equal(createdPlan.status, 201, JSON.stringify(createdPlan.json));
+    const createdPlanId = Number(createdPlan.json.id);
+
+    const customerToken = String(regular.json.token);
+    assert.equal((await api('GET', '/admin/plans', { token: customerToken })).status, 403);
+    assert.equal((await api('POST', '/admin/plans', {
+      token: customerToken,
+      body: { slug: 'customer-forbidden-' + runId, name: 'Customer Must Not Create' },
+    })).status, 403);
+    assert.equal((await api('PATCH', `/admin/plans/${createdPlanId}`, {
+      token: customerToken,
+      body: { monthlyPriceThb: 1 },
+    })).status, 403);
+
+    const updatedPlan = await api('PATCH', `/admin/plans/${createdPlanId}`, {
+      token: String(claimed.json.token),
+      body: { name: 'API Test Plan Updated', slug: 'api-test-updated-' + runId, tierType: 'free', diskMb: 4096, bandwidthMb: 40960, maxWebsites: 3, maxDatabases: 3, maxDomains: 3, maxSubdomains: 6, monthlyPriceThb: 99, annualPriceThb: 990 },
+    });
+    assert.equal(updatedPlan.status, 200, JSON.stringify(updatedPlan.json));
+    const listedPlans = await api('GET', '/admin/plans', { token: String(claimed.json.token) });
+    const savedPlan = (listedPlans.json.plans as Array<Record<string, unknown>>).find((plan) => Number(plan.id) === createdPlanId);
+    assert.ok(savedPlan);
+    assert.equal(savedPlan.name, 'API Test Plan Updated');
+    assert.equal(savedPlan.slug, 'api-test-updated-' + runId);
+    assert.equal(savedPlan.tier_type, 'free');
+    assert.equal(savedPlan.max_subdomains, 6);
+    assert.equal(savedPlan.monthly_price_thb, 99);
+
+    const partialUpdate = await api('PATCH', `/admin/plans/${createdPlanId}`, {
+      token: String(claimed.json.token),
+      body: { monthlyPriceThb: 149 },
+    });
+    assert.equal(partialUpdate.status, 200, JSON.stringify(partialUpdate.json));
+    const afterPartialUpdate = await api('GET', '/admin/plans', { token: String(claimed.json.token) });
+    const partiallyUpdatedPlan = (afterPartialUpdate.json.plans as Array<Record<string, unknown>>).find((plan) => Number(plan.id) === createdPlanId);
+    assert.ok(partiallyUpdatedPlan);
+    assert.equal(partiallyUpdatedPlan.name, 'API Test Plan Updated');
+    assert.equal(partiallyUpdatedPlan.disk_mb, 4096);
+    assert.equal(partiallyUpdatedPlan.monthly_price_thb, 149);
+
+    const duplicateSlugUpdate = await api('PATCH', `/admin/plans/${createdPlanId}`, {
+      token: String(claimed.json.token),
+      body: { slug: 'starter' },
+    });
+    assert.equal(duplicateSlugUpdate.status, 409);
+
+    const invalidPlanTypes = await api('POST', '/admin/plans', {
+      token: String(claimed.json.token),
+      body: { slug: 123, name: 'Invalid Plan' },
+    });
+    assert.equal(invalidPlanTypes.status, 400);
+
+    db.exec(`
+      CREATE TRIGGER fail_plan_activity_logs
+      BEFORE INSERT ON activity_logs
+      WHEN NEW.action IN ('admin.plan_created', 'admin.plan_updated')
+      BEGIN
+        SELECT RAISE(FAIL, 'forced plan activity log failure');
+      END;
+    `);
+    try {
+      const logFailureCreate = await api('POST', '/admin/plans', {
+        token: String(claimed.json.token),
+        body: { slug: 'log-failure-' + runId, name: 'Plan Survives Log Failure' },
+      });
+      assert.equal(logFailureCreate.status, 201, JSON.stringify(logFailureCreate.json));
+      const logFailurePlanId = Number(logFailureCreate.json.id);
+      const createdDespiteLogFailure = db.prepare('SELECT name FROM hosting_plans WHERE id = ?').get(logFailurePlanId) as { name: string } | undefined;
+      assert.equal(createdDespiteLogFailure?.name, 'Plan Survives Log Failure');
+
+      const logFailureUpdate = await api('PATCH', `/admin/plans/${logFailurePlanId}`, {
+        token: String(claimed.json.token),
+        body: { name: 'Updated Despite Log Failure' },
+      });
+      assert.equal(logFailureUpdate.status, 200, JSON.stringify(logFailureUpdate.json));
+      const updatedDespiteLogFailure = db.prepare('SELECT name FROM hosting_plans WHERE id = ?').get(logFailurePlanId) as { name: string } | undefined;
+      assert.equal(updatedDespiteLogFailure?.name, 'Updated Despite Log Failure');
+    } finally {
+      db.exec('DROP TRIGGER IF EXISTS fail_plan_activity_logs');
+    }
+
 
     const secondClaim = await api('POST', '/auth/claim-admin', {
       body: {

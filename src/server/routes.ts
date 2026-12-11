@@ -86,6 +86,21 @@ async function logActivity(
   `).run(userId, actorEmail, action, targetType, targetId, ip, detail);
 }
 
+async function logPlanActivitySafely(
+  userId: number,
+  actorEmail: string,
+  action: 'admin.plan_created' | 'admin.plan_updated',
+  targetId: string,
+  ip: string,
+  detail: string
+): Promise<void> {
+  try {
+    await logActivity(userId, actorEmail, action, 'hosting_plan', targetId, ip, detail);
+  } catch (error) {
+    console.warn('[admin.plans] Activity log write failed; plan mutation succeeded.', error);
+  }
+}
+
 async function runAtomic(
   d1Statements: Array<{ sql: string; params: unknown[] }>,
   operation: () => Promise<void>,
@@ -4733,7 +4748,14 @@ export function createApiRouter(): express.Router {
   });
 
   router.get('/admin/plans', requireAuth, requireRole('admin', 'super_admin'), async (_req, res) => {
-    const plans = await db.prepare('SELECT * FROM hosting_plans ORDER BY created_at DESC, id DESC').all();
+    const plans = await db.prepare(`
+      SELECT id, slug, name, tagline, tier_type, disk_mb, bandwidth_mb,
+             max_websites, max_databases, max_domains, max_subdomains,
+             monthly_price_thb, annual_price_thb, php_version, is_active,
+             created_at
+      FROM hosting_plans
+      ORDER BY monthly_price_thb ASC, name ASC
+    `).all();
     res.json({ plans });
   });
 
@@ -4753,11 +4775,56 @@ export function createApiRouter(): express.Router {
       annualPriceThb?: number;
       phpVersion?: string;
     };
-    const cleanSlug = (slug || '').trim().toLowerCase().replace(/[^a-z0-9-]/g, '');
-    if (!cleanSlug || !name?.trim()) {
+    if (typeof slug !== 'string' || typeof name !== 'string' || !slug.trim() || !name.trim()) {
       res.status(400).json({ error: 'Plan slug and name are required.' });
       return;
     }
+    if ((tagline !== undefined && typeof tagline !== 'string') || (phpVersion !== undefined && typeof phpVersion !== 'string')) {
+      res.status(400).json({ error: 'Plan tagline and PHP version must be strings.' });
+      return;
+    }
+    const cleanSlug = slug.trim().toLowerCase().replace(/[^a-z0-9-]/g, '');
+    if (!cleanSlug) {
+      res.status(400).json({ error: 'Plan slug must contain letters, numbers, or hyphens.' });
+      return;
+    }
+    if (tierType !== undefined && tierType !== 'free' && tierType !== 'premium') {
+      res.status(400).json({ error: 'tierType must be free or premium.' });
+      return;
+    }
+    const suppliedNumbers = [diskMb, bandwidthMb, maxWebsites, maxDatabases, maxDomains, maxSubdomains, monthlyPriceThb, annualPriceThb];
+    if (suppliedNumbers.some((value) => value !== undefined && typeof value !== 'number')) {
+      res.status(400).json({ error: 'Plan quotas and prices must be numbers.' });
+      return;
+    }
+    const values = {
+      diskMb: diskMb ?? 1024,
+      bandwidthMb: bandwidthMb ?? 10240,
+      maxWebsites: maxWebsites ?? 1,
+      maxDatabases: maxDatabases ?? 1,
+      maxDomains: maxDomains ?? 1,
+      maxSubdomains: maxSubdomains ?? 2,
+      monthlyPriceThb: monthlyPriceThb ?? 0,
+      annualPriceThb: annualPriceThb ?? 0,
+    };
+    const positiveLimits = [
+      ['diskMb', values.diskMb, 1, 1048576],
+      ['bandwidthMb', values.bandwidthMb, 1, 1048576],
+      ['maxWebsites', values.maxWebsites, 1, 10000],
+      ['maxDatabases', values.maxDatabases, 1, 10000],
+      ['maxDomains', values.maxDomains, 1, 10000],
+      ['maxSubdomains', values.maxSubdomains, 1, 10000],
+    ] as const;
+    const invalidPositive = positiveLimits.find(([, value, min, max]) => !Number.isSafeInteger(value) || value < min || value > max);
+    const invalidPrice = [values.monthlyPriceThb, values.annualPriceThb].some((value) =>
+      !Number.isSafeInteger(value) || value < 0 || value > 1_000_000_000
+    );
+    if (invalidPositive || invalidPrice) {
+      res.status(400).json({ error: 'Plan quotas must be whole numbers within supported limits and prices must be non-negative whole THB amounts.' });
+      return;
+    }
+
+    let insertedId: number;
     try {
       const ins = await db.prepare(`
         INSERT INTO hosting_plans (
@@ -4770,50 +4837,136 @@ export function createApiRouter(): express.Router {
         name.trim(),
         tagline?.trim() || 'Managed Multi-Node Hosting',
         tierType === 'free' ? 'free' : 'premium',
-        Number(diskMb || 1024),
-        Number(bandwidthMb || 10240),
-        Number(maxWebsites || 1),
-        Number(maxDatabases || 1),
-        Number(maxDomains || 1),
-        Number(maxSubdomains || 2),
-        Number(monthlyPriceThb || 0),
-        Number(annualPriceThb || 0),
-        phpVersion || '8.2'
+        values.diskMb,
+        values.bandwidthMb,
+        values.maxWebsites,
+        values.maxDatabases,
+        values.maxDomains,
+        values.maxSubdomains,
+        values.monthlyPriceThb,
+        values.annualPriceThb,
+        phpVersion?.trim() || '8.2'
       );
-      await logActivity(req.user!.id, req.user!.email, 'admin.plan_created', 'hosting_plan', cleanSlug, getClientIp(req), `Created plan ${name}`);
-      res.status(201).json({ ok: true, id: Number(ins.lastInsertRowid) });
-    } catch {
-      res.status(409).json({ error: 'Plan slug already exists.' });
+      insertedId = Number(ins.lastInsertRowid);
+    } catch (error) {
+      const dbError = error as { code?: unknown; message?: unknown };
+      const message = typeof dbError.message === 'string' ? dbError.message : '';
+      if (dbError.code === '23505' || dbError.code === 'SQLITE_CONSTRAINT_UNIQUE' || /unique constraint|duplicate key/i.test(message)) {
+        res.status(409).json({ error: 'Plan slug already exists.' });
+        return;
+      }
+      throw error;
     }
+    await logPlanActivitySafely(req.user!.id, req.user!.email, 'admin.plan_created', cleanSlug, getClientIp(req), `Created plan ${name}`);
+    res.status(201).json({ ok: true, id: insertedId });
   });
 
   router.patch('/admin/plans/:id', requireAuth, requireRole('admin', 'super_admin'), async (req: AuthedRequest, res) => {
     const planId = Number(req.params.id);
-    const { diskMb, bandwidthMb, maxWebsites, maxDatabases, maxDomains, monthlyPriceThb, annualPriceThb } = req.body as {
+    if (!Number.isSafeInteger(planId) || planId < 1) {
+      res.status(400).json({ error: 'A valid plan ID is required.' });
+      return;
+    }
+    const { name, slug, tierType, diskMb, bandwidthMb, maxWebsites, maxDatabases, maxDomains, maxSubdomains, monthlyPriceThb, annualPriceThb } = req.body as {
+      name?: string;
+      slug?: string;
+      tierType?: 'free' | 'premium';
       diskMb?: number;
       bandwidthMb?: number;
       maxWebsites?: number;
       maxDatabases?: number;
       maxDomains?: number;
+      maxSubdomains?: number;
       monthlyPriceThb?: number;
       annualPriceThb?: number;
     };
-    await db.prepare(`
-      UPDATE hosting_plans
-      SET disk_mb = ?, bandwidth_mb = ?, max_websites = ?, max_databases = ?, max_domains = ?,
-          monthly_price_thb = ?, annual_price_thb = ?
-      WHERE id = ?
-    `).run(
-      Number(diskMb),
-      Number(bandwidthMb),
-      Number(maxWebsites),
-      Number(maxDatabases),
-      Number(maxDomains),
-      Number(monthlyPriceThb),
-      Number(annualPriceThb),
-      planId
+    if (name !== undefined && (typeof name !== 'string' || !name.trim())) {
+      res.status(400).json({ error: 'Plan name must be a non-empty string.' });
+      return;
+    }
+    if (slug !== undefined && typeof slug !== 'string') {
+      res.status(400).json({ error: 'Plan slug must be a string.' });
+      return;
+    }
+    const cleanSlug = typeof slug === 'string' ? slug.trim().toLowerCase().replace(/[^a-z0-9-]/g, '') : undefined;
+    if (slug !== undefined && (!cleanSlug || cleanSlug !== slug.trim().toLowerCase())) {
+      res.status(400).json({ error: 'Plan slug must contain only letters, numbers, and hyphens.' });
+      return;
+    }
+    if (tierType !== undefined && tierType !== 'free' && tierType !== 'premium') {
+      res.status(400).json({ error: 'tierType must be free or premium.' });
+      return;
+    }
+
+    const suppliedNumbers = [diskMb, bandwidthMb, maxWebsites, maxDatabases, maxDomains, maxSubdomains, monthlyPriceThb, annualPriceThb];
+    if (suppliedNumbers.some((value) => value !== undefined && typeof value !== 'number')) {
+      res.status(400).json({ error: 'Plan quotas and prices must be numbers.' });
+      return;
+    }
+    const suppliedPositiveLimits = [
+      ['diskMb', diskMb, 1, 1048576],
+      ['bandwidthMb', bandwidthMb, 1, 1048576],
+      ['maxWebsites', maxWebsites, 1, 10000],
+      ['maxDatabases', maxDatabases, 1, 10000],
+      ['maxDomains', maxDomains, 1, 10000],
+      ['maxSubdomains', maxSubdomains, 1, 10000],
+    ] as const;
+    const invalidSuppliedPositive = suppliedPositiveLimits.find(([, value, min, max]) =>
+      value !== undefined && (!Number.isSafeInteger(value) || value < min || value > max)
     );
-    await logActivity(req.user!.id, req.user!.email, 'admin.plan_updated', 'hosting_plan', String(planId), getClientIp(req), `Updated plan ${planId} quotas & pricing`);
+    const invalidSuppliedPrice = [monthlyPriceThb, annualPriceThb].some((value) =>
+      value !== undefined && (!Number.isSafeInteger(value) || value < 0 || value > 1_000_000_000)
+    );
+    if (invalidSuppliedPositive || invalidSuppliedPrice) {
+      res.status(400).json({ error: 'Plan quotas must be whole numbers within supported limits and prices must be non-negative whole THB amounts.' });
+      return;
+    }
+
+    const existing = await db.prepare('SELECT * FROM hosting_plans WHERE id = ?').get(planId) as Record<string, unknown> | undefined;
+    if (!existing) {
+      res.status(404).json({ error: 'Hosting plan not found.' });
+      return;
+    }
+
+    const disk = diskMb ?? Number(existing.disk_mb);
+    const bandwidth = bandwidthMb ?? Number(existing.bandwidth_mb);
+    const websites = maxWebsites ?? Number(existing.max_websites);
+    const databases = maxDatabases ?? Number(existing.max_databases);
+    const domains = maxDomains ?? Number(existing.max_domains);
+    const subdomains = maxSubdomains ?? Number(existing.max_subdomains);
+    const monthly = monthlyPriceThb ?? Number(existing.monthly_price_thb);
+    const annual = annualPriceThb ?? Number(existing.annual_price_thb);
+    if (
+      ![disk, bandwidth, websites, databases, domains, subdomains, monthly, annual].every(Number.isSafeInteger) ||
+      disk < 1 || disk > 1048576 || bandwidth < 1 || bandwidth > 1048576 ||
+      websites < 1 || websites > 10000 || databases < 1 || databases > 10000 ||
+      domains < 1 || domains > 10000 || subdomains < 1 || subdomains > 10000 ||
+      monthly < 0 || monthly > 1_000_000_000 || annual < 0 || annual > 1_000_000_000
+    ) {
+      res.status(400).json({ error: 'Plan quotas must be whole numbers within supported limits and prices must be non-negative whole THB amounts.' });
+      return;
+    }
+
+    try {
+      await db.prepare(`
+        UPDATE hosting_plans
+        SET name = COALESCE(?, name),
+            slug = COALESCE(?, slug),
+            tier_type = COALESCE(?, tier_type),
+            disk_mb = ?, bandwidth_mb = ?, max_websites = ?, max_databases = ?, max_domains = ?,
+            max_subdomains = ?, monthly_price_thb = ?, annual_price_thb = ?
+        WHERE id = ?
+      `).run(name?.trim() || null, cleanSlug || null, tierType || null, disk, bandwidth, websites, databases, domains, subdomains, monthly, annual, planId);
+    } catch (error) {
+      const dbError = error as { code?: unknown; message?: unknown };
+      const message = typeof dbError.message === 'string' ? dbError.message : '';
+      if (dbError.code === '23505' || dbError.code === 'SQLITE_CONSTRAINT_UNIQUE' || /unique constraint|duplicate key/i.test(message)) {
+        res.status(409).json({ error: 'Plan slug already exists.' });
+        return;
+      }
+      throw error;
+    }
+    await logPlanActivitySafely(req.user!.id, req.user!.email, 'admin.plan_updated', String(planId), getClientIp(req), `Updated plan ${planId} quotas & pricing`);
     res.json({ ok: true });
   });
 

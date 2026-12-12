@@ -211,3 +211,63 @@ test('staging-worker-preview.yml has no workflow/job-level secret environment an
   const scripts = steps.map((step: any) => typeof step.run === 'string' ? step.run : '').join('\n');
   assert.doesNotMatch(scripts, /^\s*(?:npx\s+)?wrangler\s+(?:versions\s+deploy|deploy|rollback|d1\s+migrations\s+apply)\b/im);
 });
+
+
+const productionWorkerWorkflowPath = path.join(repoRoot, '.github', 'workflows', 'deploy-worker.yml');
+
+function loadProductionWorkerWorkflow(): any {
+  return parse(fs.readFileSync(productionWorkerWorkflowPath, 'utf8'));
+}
+
+test('deploy-worker.yml preserves the existing push and workflow_dispatch triggers', () => {
+  const triggers = getTriggers(loadProductionWorkerWorkflow());
+  assert.ok(triggers, 'workflow must define triggers');
+  assert.deepEqual(Object.keys(triggers), ['push', 'workflow_dispatch']);
+  assert.deepEqual(triggers.push.branches, ['main', 'master']);
+});
+
+test('deploy-worker.yml permits the deploy job only on main or master refs, including workflow_dispatch', () => {
+  const doc = loadProductionWorkerWorkflow();
+  assert.equal(
+    doc.jobs?.deploy?.if,
+    "${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' }}",
+  );
+  assert.match(doc.jobs.deploy.if, /refs\/heads\/main/);
+  assert.match(doc.jobs.deploy.if, /refs\/heads\/master/);
+  assert.equal(doc.jobs.deploy.environment, 'production');
+});
+
+test('deploy-worker.yml pins every external action to its verified release commit', () => {
+  const steps = getSteps(loadProductionWorkerWorkflow());
+  const actionSteps = steps.filter((step: any) => typeof step.uses === 'string');
+
+  assert.equal(actionSteps.length, 3, 'expected exactly three external actions');
+  for (const step of actionSteps) {
+    assert.match(step.uses, /^[^@]+@[a-f0-9]{40}$/,
+      `action must use a full immutable commit SHA: ${step.uses}`);
+  }
+
+  assert.equal(
+    actionSteps.find((step: any) => String(step.uses).startsWith('actions/checkout@'))?.uses,
+    'actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683',
+  );
+  assert.equal(
+    actionSteps.find((step: any) => String(step.uses).startsWith('actions/setup-node@'))?.uses,
+    'actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020',
+  );
+  assert.equal(
+    actionSteps.find((step: any) => String(step.uses).startsWith('cloudflare/wrangler-action@'))?.uses,
+    'cloudflare/wrangler-action@da0e0dfe58b7a431659754fdf3f186c529afbe65',
+  );
+});
+
+test('deploy-worker.yml retains the existing Cloudflare Worker deploy action and command', () => {
+  const steps = getSteps(loadProductionWorkerWorkflow());
+  const deploy = steps.find((step: any) =>
+    typeof step.uses === 'string' && step.uses.startsWith('cloudflare/wrangler-action@'),
+  );
+  assert.ok(deploy, 'expected the Cloudflare Wrangler action');
+  assert.equal(deploy.with?.command, 'deploy');
+  assert.equal(deploy.with?.apiToken, '${{ secrets.CLOUDFLARE_API_TOKEN }}');
+  assert.equal(deploy.with?.accountId, '${{ secrets.CLOUDFLARE_ACCOUNT_ID }}');
+});

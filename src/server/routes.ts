@@ -725,7 +725,8 @@ export function createApiRouter(): express.Router {
       (routePath === '/portal/domains' && method === 'POST') ||
       (/^\\/portal\\/domains\\/\\d+\\/verify$/.test(routePath) && method === 'POST') ||
       (/^\\/portal\\/domains\\/\\d+$/.test(routePath) && method === 'DELETE') ||
-      (routePath.startsWith('/portal/dns/') && isWrite);
+      (routePath.startsWith('/portal/dns/') && isWrite) ||
+      routePath.startsWith('/portal/dns/') && routePath.endsWith('/propagate');
 
     if (dnsProvisioningRoute) {
       return requireRuntimeFeature(

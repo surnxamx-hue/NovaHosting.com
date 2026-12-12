@@ -1077,6 +1077,7 @@ test('runtime feature flags fail closed before database or external work on ever
     { flag: 'DNS_PROVISIONING_ENABLED', method: 'POST', path: '/portal/dns/1' },
     { flag: 'DNS_PROVISIONING_ENABLED', method: 'PATCH', path: '/portal/dns/record/1' },
     { flag: 'DNS_PROVISIONING_ENABLED', method: 'DELETE', path: '/portal/dns/record/1' },
+    { flag: 'DNS_PROVISIONING_ENABLED', method: 'GET', path: '/portal/dns/1/propagate' },
     { flag: 'NODE_AGENT_ENABLED', method: 'POST', path: '/agent/heartbeat' },
     { flag: 'NODE_AGENT_ENABLED', method: 'POST', path: '/admin/nodes' },
     { flag: 'NODE_AGENT_ENABLED', method: 'POST', path: '/admin/nodes/1/agent-credential/rotate' },

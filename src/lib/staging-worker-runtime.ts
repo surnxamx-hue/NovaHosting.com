@@ -1,13 +1,13 @@
 function asRecord(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 }
-function getResult(payload: unknown): Record<string, unknown> | undefined {
+function getResult(payload: unknown): unknown {
   const envelope = asRecord(payload);
   if (!envelope || envelope.success !== true) return undefined;
-  return asRecord(envelope.result);
+  return envelope.result;
 }
 export function validateStagingSubdomainResponse(payload: unknown): string[] {
-  const result = getResult(payload);
+  const result = asRecord(getResult(payload));
   if (!result || typeof result.enabled !== 'boolean' || typeof result.previews_enabled !== 'boolean') {
     return ['Cloudflare subdomain GET response is missing enabled/previews_enabled fields.'];
   }
@@ -41,7 +41,7 @@ export function validateStagingZonesResponse(payload: unknown): { errors: string
 }
 export function validateStagingRoutesResponse(payload: unknown, workerName = 'nova-hosting-stg'): string[] {
   const result = getResult(payload);
-  if (!result || !Array.isArray(result)) return ['Cloudflare Worker Routes GET response is missing result array.'];
+  if (!Array.isArray(result)) return ['Cloudflare Worker Routes GET response is missing result array.'];
   const errors: string[] = [];
   for (const item of result) {
     const route = asRecord(item);

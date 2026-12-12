@@ -100,6 +100,24 @@ export function resolveStagingConfig(config, overrides = []) {
   };
 }
 
+
+export function validateStagingAppUrl(rawAppUrl) {
+  if (typeof rawAppUrl !== 'string' || rawAppUrl.trim() === '') return ['Resolved APP_URL is required.'];
+  const value = rawAppUrl.trim();
+  if (!/^https:\/\//i.test(value)) return ['Resolved APP_URL must use HTTPS.'];
+  const authority = value.slice(8).split(/[/?#]/, 1)[0];
+  if (!authority || authority.includes('@') || authority.includes(':')) return ['Resolved APP_URL must not contain credentials or an explicit port.'];
+  let url;
+  try { url = new URL(value); } catch { return ['Resolved APP_URL must be an absolute HTTPS URL.']; }
+  if (url.protocol !== 'https:' || url.username || url.password || url.port) return ['Resolved APP_URL must use HTTPS without credentials or an explicit port.'];
+  if (url.pathname !== '/' || url.search || url.hash) return ['Resolved APP_URL must not contain a path, query, or fragment.'];
+  const host = url.hostname.toLowerCase();
+  if (!/^nova-hosting-stg\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.workers\.dev$/.test(host)) {
+    return ['Resolved APP_URL hostname must match nova-hosting-stg.<account>.workers.dev.'];
+  }
+  return [];
+}
+
 export function validateStagingUpload({ config, environment, overrides = [] }) {
   const errors = [];
   if (environment !== 'staging') errors.push('Upload must explicitly use --env staging.');
@@ -129,6 +147,7 @@ export function validateStagingUpload({ config, environment, overrides = [] }) {
   for (const flag of STAGING_EXPECTED.disabledFlags) {
     if (vars[flag] !== 'false') errors.push(`Resolved ${flag} must be the string "false".`);
   }
+  errors.push(...validateStagingAppUrl(vars.APP_URL));
   return errors;
 }
 

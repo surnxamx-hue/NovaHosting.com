@@ -48,3 +48,33 @@ test('parses JSONC comments and trailing commas before applying Staging resoluti
   const parsed = parseJsonc('{\n // top-level comment\n "env": {"staging": {"vars": {"flag": "false",},},},\n}');
   assert.equal(parsed.env.staging.vars.flag, 'false');
 });
+
+test('APP_URL accepts only the approved HTTPS staging Worker hostname', () => {
+  for (const value of ['https://nova-hosting-stg.somwang4874.workers.dev']) {
+    const c = good();
+    c.env.staging.vars.APP_URL = value;
+    assert.deepEqual(check(c), []);
+  }
+});
+test('APP_URL rejects HTTP, credentials, ports, path, query, fragment, and wrong hostname', () => {
+  for (const value of [
+    'http://nova-hosting-stg.somwang4874.workers.dev',
+    'https://user:pass@nova-hosting-stg.somwang4874.workers.dev',
+    'https://nova-hosting-stg.somwang4874.workers.dev:8443',
+    'https://nova-hosting-stg.somwang4874.workers.dev/path',
+    'https://nova-hosting-stg.somwang4874.workers.dev/?x=1',
+    'https://nova-hosting-stg.somwang4874.workers.dev/#fragment',
+    'https://example.com',
+  ]) {
+    const c = good();
+    c.env.staging.vars.APP_URL = value;
+    assert.ok(check(c).some(x => /APP_URL/.test(x)), value);
+  }
+});
+test('APP_URL rejects missing value and explicit default HTTPS port', () => {
+  const missing = good();
+  assert.ok(check(missing).some(x => /APP_URL/.test(x)));
+  const explicitPort = good();
+  explicitPort.env.staging.vars.APP_URL = 'https://nova-hosting-stg.somwang4874.workers.dev:443';
+  assert.ok(check(explicitPort).some(x => /APP_URL/.test(x)));
+});

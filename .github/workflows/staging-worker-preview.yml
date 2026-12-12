@@ -61,6 +61,11 @@ jobs:
       - name: Build Worker static assets
         run: npm run build
 
+      - name: Validate Staging configuration
+        env:
+          STAGING_APP_URL: ${{ vars.STAGING_APP_URL }}
+        run: npx tsx scripts/validate-staging-config.ts
+
       - name: Static Staging upload guard (pre-upload only)
         env:
           STAGING_APP_URL: ${{ vars.STAGING_APP_URL }}

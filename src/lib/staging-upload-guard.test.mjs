@@ -21,6 +21,7 @@ const good = () => ({
       SUPABASE_S3_BUCKET: 'nova-hosting-files-stg',
       PAYMENTS_ENABLED: 'false',
       DNS_PROVISIONING_ENABLED: 'false',
+      HOSTING_PROVISIONING_ENABLED: 'false',
       NODE_AGENT_ENABLED: 'false',
     },
     d1_databases: [{ binding: 'DB', database_name: 'nova-hosting-stg', database_id: 'c736292f-95c3-48c9-bcdd-afa891c416f8' }],
@@ -37,8 +38,8 @@ test('fails when D1 name or ID is not the approved Staging target', () => { cons
 test('fails when bucket is Production or missing', () => { for (const value of ['nova-hosting-files', undefined]) { const c = good(); if (value === undefined) delete (c).env.staging.vars.SUPABASE_S3_BUCKET; else (c).env.staging.vars.SUPABASE_S3_BUCKET = value; assert.ok(check(c).some(x => /BUCKET/.test(x))); } });
 test('fails when endpoint is Production or any non-approved endpoint', () => { for (const value of ['https://ekybszkrnywlzljkwzdi.storage.supabase.co/storage/v1/s3', 'https://wrong.storage.supabase.co/storage/v1/s3']) { const c = good(); (c).env.staging.vars.SUPABASE_S3_ENDPOINT = value; assert.ok(check(c).some(x => /ENDPOINT/.test(x))); } });
 test('fails when region is wrong', () => { const c = good(); (c).env.staging.vars.SUPABASE_S3_REGION = 'us-east-1'; assert.ok(check(c).some(x => /REGION/.test(x))); });
-test('fails each unsafe feature flag', () => { for (const flag of ['PAYMENTS_ENABLED', 'DNS_PROVISIONING_ENABLED', 'NODE_AGENT_ENABLED']) { const c = good(); (c).env.staging.vars[flag] = 'true'; assert.ok(check(c).some(x => x.includes(flag))); } });
-test('fails if feature flags are missing or boolean instead of string false', () => { for (const value of [undefined, false]) { const c = good(); if (value === undefined) delete (c).env.staging.vars.PAYMENTS_ENABLED; else (c).env.staging.vars.PAYMENTS_ENABLED = value; assert.ok(check(c).some(x => /PAYMENTS_ENABLED/.test(x))); } });
+test('fails each unsafe feature flag', () => { for (const flag of ['PAYMENTS_ENABLED', 'DNS_PROVISIONING_ENABLED', 'HOSTING_PROVISIONING_ENABLED', 'NODE_AGENT_ENABLED']) { const c = good(); (c).env.staging.vars[flag] = 'true'; assert.ok(check(c).some(x => x.includes(flag))); } });
+test('fails if each feature flag is missing or boolean instead of string false', () => { for (const flag of ['PAYMENTS_ENABLED', 'DNS_PROVISIONING_ENABLED', 'HOSTING_PROVISIONING_ENABLED', 'NODE_AGENT_ENABLED']) { for (const value of [undefined, false]) { const c = good(); if (value === undefined) delete (c).env.staging.vars[flag]; else (c).env.staging.vars[flag] = value; assert.ok(check(c).some(x => x.includes(flag))); } } });
 test('CLI --var overrides are applied last and cannot silently redirect to Production', () => assert.ok(check(good(), 'staging', ['SUPABASE_S3_ENDPOINT:https://ekybszkrnywlzljkwzdi.storage.supabase.co/storage/v1/s3']).some(x => /ENDPOINT/.test(x))));
 test('rejects a non-staging env selector', () => assert.ok(check(good(), 'production').some(x => /--env staging/.test(x))));
 

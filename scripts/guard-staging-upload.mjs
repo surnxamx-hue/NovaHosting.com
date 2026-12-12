@@ -10,7 +10,7 @@ export const STAGING_EXPECTED = Object.freeze({
   stagingProjectRef: 'yplqkaoyrontgfqbkhud',
   region: 'ap-northeast-1',
   bucket: 'nova-hosting-files-stg',
-  disabledFlags: ['PAYMENTS_ENABLED', 'DNS_PROVISIONING_ENABLED', 'NODE_AGENT_ENABLED'],
+  disabledFlags: ['PAYMENTS_ENABLED', 'DNS_PROVISIONING_ENABLED', 'HOSTING_PROVISIONING_ENABLED', 'NODE_AGENT_ENABLED'],
 });
 
 function stripJsonComments(source) {

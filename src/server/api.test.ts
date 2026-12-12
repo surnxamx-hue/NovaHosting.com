@@ -14,6 +14,10 @@ process.env.NOVA_DB_PATH = path.join(testTempRoot, 'nova_test.db');
 process.env.NOVA_TENANTS_ROOT = path.join(testTempRoot, 'tenants');
 process.env.NOVA_BACKUPS_ROOT = path.join(testTempRoot, 'backups');
 process.env.NOVA_CERTS_ROOT = path.join(testTempRoot, 'certs');
+process.env.PAYMENTS_ENABLED = 'true';
+process.env.DNS_PROVISIONING_ENABLED = 'true';
+process.env.HOSTING_PROVISIONING_ENABLED = 'true';
+process.env.NODE_AGENT_ENABLED = 'true';
 
 const {
   db,
@@ -1055,3 +1059,62 @@ test('Unified cluster storage pool, vRAM allocation, and package-free hosting pr
 });
 
 
+
+
+test('runtime feature flags fail closed before database or external work on every protected route', async () => {
+  const flags = ['PAYMENTS_ENABLED', 'DNS_PROVISIONING_ENABLED', 'HOSTING_PROVISIONING_ENABLED', 'NODE_AGENT_ENABLED'] as const;
+  const routeCases: Array<{ flag: typeof flags[number]; method: string; path: string }> = [
+    { flag: 'PAYMENTS_ENABLED', method: 'POST', path: '/billing/webhook' },
+    { flag: 'PAYMENTS_ENABLED', method: 'POST', path: '/portal/billing/checkout' },
+    { flag: 'PAYMENTS_ENABLED', method: 'POST', path: '/portal/billing/subscriptions/1/toggle-renew' },
+    { flag: 'PAYMENTS_ENABLED', method: 'POST', path: '/portal/billing/subscriptions/1/cancel' },
+    { flag: 'PAYMENTS_ENABLED', method: 'POST', path: '/admin/billing/run-renewals' },
+    { flag: 'PAYMENTS_ENABLED', method: 'POST', path: '/admin/payments/1/refund' },
+    { flag: 'HOSTING_PROVISIONING_ENABLED', method: 'POST', path: '/portal/hosting' },
+    { flag: 'HOSTING_PROVISIONING_ENABLED', method: 'POST', path: '/portal/billing/checkout' },
+    { flag: 'DNS_PROVISIONING_ENABLED', method: 'POST', path: '/portal/domains' },
+    { flag: 'DNS_PROVISIONING_ENABLED', method: 'POST', path: '/portal/domains/1/verify' },
+    { flag: 'DNS_PROVISIONING_ENABLED', method: 'POST', path: '/portal/dns/1' },
+    { flag: 'DNS_PROVISIONING_ENABLED', method: 'PATCH', path: '/portal/dns/record/1' },
+    { flag: 'DNS_PROVISIONING_ENABLED', method: 'DELETE', path: '/portal/dns/record/1' },
+    { flag: 'NODE_AGENT_ENABLED', method: 'POST', path: '/agent/heartbeat' },
+    { flag: 'NODE_AGENT_ENABLED', method: 'POST', path: '/admin/nodes' },
+    { flag: 'NODE_AGENT_ENABLED', method: 'POST', path: '/admin/nodes/1/agent-credential/rotate' },
+    { flag: 'NODE_AGENT_ENABLED', method: 'DELETE', path: '/admin/nodes/1/agent-credential' },
+    { flag: 'NODE_AGENT_ENABLED', method: 'POST', path: '/admin/nodes/1/service-restart' },
+  ];
+  const states: Array<string | undefined> = [undefined, 'false', 'true', 'enabled'];
+  for (const route of routeCases) {
+    for (const state of states) {
+      for (const flag of flags) process.env[flag] = 'true';
+      if (state === undefined) delete process.env[route.flag]; else process.env[route.flag] = state;
+      const result = await api(route.method, route.path, { ...(route.method === 'GET' ? {} : { body: {} }) });
+      if (state === 'true') {
+        assert.notEqual(result.status, 503, `${route.method} ${route.path} should pass its enabled feature gate`);
+      } else {
+        assert.equal(result.status, 503, `${route.method} ${route.path} must fail closed for ${String(state)}`);
+        assert.equal(result.json.code, 'FEATURE_DISABLED');
+        assert.equal(result.json.feature, route.flag);
+        assert.equal(typeof result.json.error, 'string');
+      }
+    }
+  }
+  // Domain deletion and propagation lookup are deliberately not provisioning-gated.
+  for (const flag of flags) delete process.env[flag];
+  const user = await api('POST', '/auth/register', { body: { email: `unguarded-domain-${runId}@example.test`, password: 'UnguardedRoute1!', fullName: 'Unguarded Route Test' } });
+  assert.equal(user.status, 201);
+  const token = String(user.json.token);
+  createdUserIds.push((user.json.user as { id: number }).id);
+  for (const [method, routePath] of [['DELETE', '/portal/domains/999999'], ['GET', '/portal/dns/999999/propagate']] as const) {
+    const result = await api(method, routePath, { token });
+    assert.notEqual(result.status, 503, `${method} ${routePath} must reach its normal handler when DNS provisioning is disabled`);
+    assert.notEqual(result.json.code, 'FEATURE_DISABLED');
+  }
+  assert.equal((await api('GET', '/portal/billing')).status, 401);
+  assert.equal((await api('GET', '/portal/dns/1')).status, 401);
+  assert.equal((await api('GET', '/health')).status, 200);
+  process.env.PAYMENTS_ENABLED = 'true';
+  process.env.DNS_PROVISIONING_ENABLED = 'true';
+  process.env.HOSTING_PROVISIONING_ENABLED = 'true';
+  process.env.NODE_AGENT_ENABLED = 'true';
+});

@@ -48,4 +48,4 @@ if (errors.length > 0) {
   for (const error of errors) console.error(error);
   throw new Error('Refusing to continue: uploaded version has unsafe Staging D1, Storage, or safety-flag bindings.');
 }
-console.log('PASS: uploaded Staging Worker version has the approved D1, Supabase Storage, and disabled safety flags; activation was not performed.');
+console.log('PASS: uploaded Staging Worker version has the approved D1, Supabase Storage, and all four disabled safety flags; activation was not performed.');

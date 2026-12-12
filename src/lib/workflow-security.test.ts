@@ -137,3 +137,77 @@ test('P1: Report step avoids shell backtick command substitution', () => {
   assert.match(String(report.run), /\$VERSION_ID/);
   assert.match(String(report.run), /GITHUB_STEP_SUMMARY/);
 });
+
+const previewWorkflowPath = path.join(repoRoot, '.github', 'workflows', 'staging-worker-preview.yml');
+
+function loadPreviewWorkflow(): any {
+  const raw = fs.readFileSync(previewWorkflowPath, 'utf8');
+  return parse(raw);
+}
+
+test('staging-worker-preview.yml is manual-only and has no hidden automatic triggers', () => {
+  const doc = loadPreviewWorkflow();
+  const triggers = getTriggers(doc);
+  assert.ok(triggers, 'workflow must define an on: trigger');
+  assert.deepEqual(Object.keys(triggers), ['workflow_dispatch']);
+  assert.deepEqual(Object.keys(triggers.workflow_dispatch.inputs), ['confirm_staging']);
+  assert.equal(triggers.workflow_dispatch.inputs.confirm_staging.type, 'string');
+  assert.equal(triggers.workflow_dispatch.inputs.confirm_staging.required, true);
+});
+
+test('staging-worker-preview.yml validates Staging confirmation as the first step before checkout', () => {
+  const doc = loadPreviewWorkflow();
+  const jobs = Object.values(doc?.jobs ?? {}) as any[];
+  assert.ok(jobs.length > 0, 'workflow must define a job');
+  const steps = jobs.flatMap((job: any) => Array.isArray(job?.steps) ? job.steps : []);
+  const confirmationIndex = steps.findIndex((step: any) => step?.name === 'Confirm Staging branch and target');
+  assert.ok(confirmationIndex >= 0, 'Staging confirmation step must exist');
+  assert.equal(confirmationIndex, 0, 'Staging confirmation must remain the first step');
+  const confirmation = steps[confirmationIndex];
+  assert.equal(confirmation.env.CONFIRM_STAGING, '${{ github.event.inputs.confirm_staging }}');
+  assert.equal(confirmation.env.CURRENT_REF, '${{ github.ref }}');
+  assert.match(String(confirmation.run), /"\$CONFIRM_STAGING"\s*=\s*"staging"/);
+  assert.match(String(confirmation.run), /"\$CURRENT_REF"\s*=\s*"refs\/heads\/staging"/);
+
+  const checkoutIndex = steps.findIndex((step: any) =>
+    typeof step?.uses === 'string' && step.uses.startsWith('actions/checkout@'),
+  );
+  assert.ok(checkoutIndex >= 0, 'actions/checkout step must exist');
+  assert.ok(checkoutIndex > confirmationIndex, 'checkout must occur after confirmation');
+});
+
+test('staging-worker-preview.yml pins every external action to a full commit SHA with a version comment', () => {
+  const doc = loadPreviewWorkflow();
+  const steps = (Object.values(doc?.jobs ?? {}) as any[])
+    .flatMap((job: any) => Array.isArray(job?.steps) ? job.steps : []);
+  const actionSteps = steps.filter((step: any) => typeof step.uses === 'string');
+
+  assert.ok(actionSteps.length > 0, 'expected external action steps');
+  for (const step of actionSteps) {
+    assert.match(step.uses, /^[^@]+@[a-f0-9]{40}$/,
+      `action must use an immutable 40-character commit SHA, not a floating tag: ${step.uses}`);
+    assert.match(String(step.name ?? ''), /v\d+\.\d+\.\d+/,
+      `action step name must document its release version: ${step.name}`);
+  }
+
+  assert.equal(
+    actionSteps.find((step: any) => String(step.uses).startsWith('actions/checkout@'))?.uses,
+    'actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683',
+  );
+  assert.equal(
+    actionSteps.find((step: any) => String(step.uses).startsWith('actions/setup-node@'))?.uses,
+    'actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020',
+  );
+});
+
+test('staging-worker-preview.yml has no workflow/job-level secret environment and no activation/deploy/migration commands', () => {
+  const doc = loadPreviewWorkflow();
+  assert.equal(doc.env, undefined, 'workflow-level env must not be present');
+  for (const [jobName, job] of Object.entries(doc.jobs ?? {}) as [string, any][]) {
+    assert.equal(job.env, undefined, `job-level env must not be present: ${jobName}`);
+  }
+  const steps = (Object.values(doc.jobs ?? {}) as any[])
+    .flatMap((job: any) => Array.isArray(job?.steps) ? job.steps : []);
+  const scripts = steps.map((step: any) => typeof step.run === 'string' ? step.run : '').join('\n');
+  assert.doesNotMatch(scripts, /^\s*(?:npx\s+)?wrangler\s+(?:versions\s+deploy|deploy|rollback|d1\s+migrations\s+apply)\b/im);
+});

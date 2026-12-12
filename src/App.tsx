@@ -4,6 +4,7 @@ import type { StoragePoolSummary, ToastMessage, User } from './types';
 import { type Locale, t } from './i18n/translations';
 import { ToastStack } from './components/ToastStack';
 import { PublicSite } from './components/PublicSite';
+import './gonova-orbit.css';
 import { AuthView } from './components/AuthView';
 import { CustomerPortal } from './components/CustomerPortal';
 import { AdminPortal } from './components/AdminPortal';
@@ -15,14 +16,7 @@ export default function App() {
   const [authMode, setAuthMode] = useState<'login' | 'register' | 'admin'>('login');
   const [user, setUser] = useState<User | null>(null);
   const [storagePool, setStoragePool] = useState<StoragePoolSummary | null>(null);
-  const [isDark, setIsDark] = useState(() => {
-    try {
-      const saved = window.localStorage.getItem('nova_theme');
-      return saved ? saved === 'dark' : true;
-    } catch {
-      return true;
-    }
-  });
+  const isDark = true;
   const [lang, setLang] = useState<Locale>(() => {
     try {
       const saved = window.localStorage.getItem('nova_lang');
@@ -36,10 +30,9 @@ export default function App() {
 
   useEffect(() => {
     const root = document.documentElement;
-    if (isDark) root.classList.add('dark');
-    else root.classList.remove('dark');
+    root.classList.add('dark');
     try {
-      window.localStorage.setItem('nova_theme', isDark ? 'dark' : 'light');
+      window.localStorage.setItem('nova_theme', 'dark');
     } catch {
       // ignore storage failure
     }
@@ -124,7 +117,7 @@ export default function App() {
           user={user}
           isDark={isDark}
           lang={lang}
-          onToggleTheme={() => setIsDark((d) => !d)}
+          onToggleTheme={() => {}}
           onToggleLang={toggleLang}
           onOpenAuth={(mode) => {
             setAuthMode(mode);
@@ -157,7 +150,7 @@ export default function App() {
           isDark={isDark}
           lang={lang}
           initialTab={customerInitialTab}
-          onToggleTheme={() => setIsDark((d) => !d)}
+          onToggleTheme={() => {}}
           onToggleLang={toggleLang}
           onSwitchAdmin={
             user.roles.some((r) => ['admin', 'super_admin', 'support'].includes(r))
@@ -175,7 +168,7 @@ export default function App() {
           user={user}
           isDark={isDark}
           lang={lang}
-          onToggleTheme={() => setIsDark((d) => !d)}
+          onToggleTheme={() => {}}
           onToggleLang={toggleLang}
           onSwitchCustomer={() => setView('customer')}
           onOpenPublic={() => setView('public')}

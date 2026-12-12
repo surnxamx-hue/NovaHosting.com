@@ -1092,7 +1092,9 @@ test('runtime feature flags fail closed before database or external work on ever
       if (state === undefined) delete process.env[route.flag];
       else process.env[route.flag] = state;
 
-      const result = await api(route.method, route.path, { body: {} });
+      const result = await api(route.method, route.path, {
+        ...(route.method === 'GET' ? {} : { body: {} }),
+      });
       if (state === 'true') {
         assert.notEqual(result.status, 503, `${route.method} ${route.path} should pass its enabled feature gate`);
       } else {

@@ -11,20 +11,6 @@ jobs:
   lint-and-build:
     name: Lint & Build (Node Control Plane)
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: nova-test
-          POSTGRES_DB: nova
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres -d nova"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
     timeout-minutes: 15
     permissions:
       contents: read
@@ -48,11 +34,6 @@ jobs:
 
       - name: Test
         run: npm test
-        env:
-          NOVA_TEST_PGHOST: 127.0.0.1
-          NOVA_TEST_PGPORT: 5432
-          NOVA_TEST_PGUSER: postgres
-          NOVA_TEST_PGPASSWORD: nova-test
 
       - name: Build
         run: npm run build

@@ -104,6 +104,7 @@ export function resolveStagingConfig(config, overrides = []) {
 export function validateStagingAppUrl(rawAppUrl) {
   if (typeof rawAppUrl !== 'string' || rawAppUrl.trim() === '') return ['Resolved APP_URL is required.'];
   const value = rawAppUrl.trim();
+  if (rawAppUrl !== value) return ['Resolved APP_URL must not contain surrounding whitespace.'];
   if (!/^https:\/\//i.test(value)) return ['Resolved APP_URL must use HTTPS.'];
   const authority = value.slice(8).split(/[/?#]/, 1)[0];
   if (!authority || authority.includes('@') || authority.includes(':')) return ['Resolved APP_URL must not contain credentials or an explicit port.'];

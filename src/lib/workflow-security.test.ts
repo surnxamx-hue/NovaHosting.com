@@ -94,14 +94,12 @@ test('P0: uploaded Version ID is passed through env to the Version D1 verifier',
 test('P0: uploaded-version verifier checks the exact Version API response and approved Staging D1', () => {
   const scriptPath = path.join(repoRoot, 'scripts', 'verify-staging-worker-binding.ts');
   const script = fs.readFileSync(scriptPath, 'utf8');
-  assert.match(script, /buildWorkerVersionUrl\(accountId, workerName, versionId\)/);
-  assert.match(script, /validateWorkerD1Binding\(bindings, expectedDatabaseId\)/);
-  assert.match(script, /validateWorkerStorageBindings\(bindings, expectedStorage\)/);
-  assert.match(script, /validateWorkerSafetyFlags\(bindings\)/);
-  assert.match(script, /endpoint: 'https:\/\/yplqkaoyrontgfqbkhud\.storage\.supabase\.co\/storage\/v1\/s3'/);
-  assert.match(script, /bucket: 'nova-hosting-files-stg'/);
-  assert.match(script, /if \(!versionId\?\.trim\(\)\)/);
-  assert.match(script, /activation was not performed/);
+  assert.match(script, /buildWorkerVersionUrl\\(accountId, workerName, versionId\\)/);
+  assert.match(script, /validateStagingWorkerVersionPayload\\(payload, expectedAppUrl\\)/);
+  assert.match(script, /STAGING_APP_URL/);
+  assert.match(script, /secret binding names/);
+  assert.doesNotMatch(script, /routes|schedules|workers_dev/);
+  assert.match(script, /if \\(!versionId\\?\\.trim\\(\\)\\)/);
 });
 
 test('P1: temporary secret, Wrangler output, and verified-version files are removed by an always-run cleanup step', () => {

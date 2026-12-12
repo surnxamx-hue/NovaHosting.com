@@ -26,7 +26,7 @@ let totalPages = 1;
 let zonesScanned = 0;
 do {
   const zonesPayload = await get(`/zones?account.id=${encodeURIComponent(accountId)}&per_page=50&page=${page}`);
-  const zones = validateStagingZonesResponse(zonesPayload);
+  const zones = validateStagingZonesResponse(zonesPayload, page);
   errors.push(...zones.errors);
   if (zones.errors.length || !zones.zones || zones.totalPages === undefined) break;
   totalPages = zones.totalPages;

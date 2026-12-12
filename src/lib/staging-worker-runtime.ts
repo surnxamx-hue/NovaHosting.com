@@ -22,11 +22,17 @@ export function validateStagingSchedulesResponse(payload: unknown): string[] {
   if (result.schedules.length !== 0) return ['Staging Worker must have no Cron schedules.'];
   return [];
 }
-export function validateStagingZonesResponse(payload: unknown): { errors: string[]; zones?: Array<{ id: string }>; totalPages?: number } {
+export function validateStagingZonesResponse(payload: unknown, expectedPage = 1): { errors: string[]; zones?: Array<{ id: string }>; totalPages?: number } {
   const envelope = asRecord(payload);
   const result = getResult(payload);
   const info = asRecord(envelope?.result_info);
-  if (!envelope || !result || !Array.isArray(envelope.result) || !info || !Number.isInteger(info.total_pages) || (info.total_pages as number) < 0) {
+  if (!envelope || !result || !Array.isArray(envelope.result) || !info ||
+      !Number.isInteger(info.page) || info.page !== expectedPage ||
+      !Number.isInteger(info.per_page) || (info.per_page as number) < 1 ||
+      !Number.isInteger(info.count) || info.count !== envelope.result.length ||
+      !Number.isInteger(info.total_count) || (info.total_count as number) < envelope.result.length ||
+      !Number.isInteger(info.total_pages) || (info.total_pages as number) < 0 ||
+      ((info.total_pages as number) === 0 && info.total_count !== 0)) {
     return { errors: ['Cloudflare Zones GET response is missing result array or pagination metadata.'] };
   }
   const zones: Array<{ id: string }> = [];

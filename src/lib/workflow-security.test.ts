@@ -179,7 +179,7 @@ test('staging-worker-preview.yml pins every external action to a full commit SHA
   for (const step of actionSteps) {
     assert.match(step.uses, /^[^@]+@[a-f0-9]{40}$/,
       `action must use an immutable 40-character commit SHA, not a floating tag: ${step.uses}`);
-    assert.match(String(step.name ?? ''), /v\\d+\\.\\d+\\.\\d+/,
+    assert.match(String(step.name ?? ''), /v\d+\.\d+\.\d+/,
       `action step name must document its release version: ${step.name}`);
   }
 

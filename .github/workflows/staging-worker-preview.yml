@@ -57,13 +57,34 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_STAGING }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           STAGING_APP_URL: ${{ vars.STAGING_APP_URL }}
+          STAGING_SUPABASE_S3_ENDPOINT: ${{ vars.STAGING_SUPABASE_S3_ENDPOINT }}
+          STAGING_SUPABASE_S3_REGION: ${{ vars.STAGING_SUPABASE_S3_REGION }}
+          STAGING_SUPABASE_S3_BUCKET: ${{ vars.STAGING_SUPABASE_S3_BUCKET }}
           NOVA_SESSION_SECRET_STAGING: ${{ secrets.NOVA_SESSION_SECRET_STAGING }}
-          PR_NUMBER: trusted-staging-push
+          SUPABASE_S3_ACCESS_KEY_ID_STAGING: ${{ secrets.SUPABASE_S3_ACCESS_KEY_ID_STAGING }}
+          SUPABASE_S3_SECRET_ACCESS_KEY_STAGING: ${{ secrets.SUPABASE_S3_SECRET_ACCESS_KEY_STAGING }}
           WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/wrangler-preview-upload.jsonl
         run: |
           set -euo pipefail
           if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ] || [ -z "$STAGING_APP_URL" ] || [ -z "$NOVA_SESSION_SECRET_STAGING" ]; then
             echo "Required Staging GitHub Environment credentials/variables are unavailable; refusing to upload a test version."
+            exit 1
+          fi
+
+          [ "$STAGING_SUPABASE_S3_ENDPOINT" = "https://yplqkaoyrontgfqbkhud.storage.supabase.co/storage/v1/s3" ] || {
+            echo "STAGING_SUPABASE_S3_ENDPOINT must match the approved Staging Supabase project."
+            exit 1
+          }
+          [ "$STAGING_SUPABASE_S3_REGION" = "ap-northeast-1" ] || {
+            echo "STAGING_SUPABASE_S3_REGION must match the approved Staging region."
+            exit 1
+          }
+          [ "$STAGING_SUPABASE_S3_BUCKET" = "nova-hosting-files-stg" ] || {
+            echo "STAGING_SUPABASE_S3_BUCKET must match the approved Staging bucket."
+            exit 1
+          }
+          if [ -z "$SUPABASE_S3_ACCESS_KEY_ID_STAGING" ] || [ -z "$SUPABASE_S3_SECRET_ACCESS_KEY_STAGING" ]; then
+            echo "Both Staging Supabase S3 secret names must be configured; refusing an upload without Storage credentials."
             exit 1
           fi
 
@@ -81,10 +102,13 @@ jobs:
           SECRETS_FILE="$(mktemp)"
           trap 'rm -f "$SECRETS_FILE"' EXIT
           chmod 600 "$SECRETS_FILE"
-          jq -n --arg secret "$NOVA_SESSION_SECRET_STAGING" '{NOVA_SESSION_SECRET: $secret}' > "$SECRETS_FILE"
+          jq -n \
+            --arg session "$NOVA_SESSION_SECRET_STAGING" \
+            --arg s3_access "$SUPABASE_S3_ACCESS_KEY_ID_STAGING" \
+            --arg s3_secret "$SUPABASE_S3_SECRET_ACCESS_KEY_STAGING" \
+            '{NOVA_SESSION_SECRET: $session, SUPABASE_S3_ACCESS_KEY_ID: $s3_access, SUPABASE_S3_SECRET_ACCESS_KEY: $s3_secret}' > "$SECRETS_FILE"
           rm -f "$WRANGLER_OUTPUT_FILE_PATH"
 
-          # This workflow runs only after code reaches the protected Staging branch.
           # Upload creates a version URL but does not activate or route traffic to it.
           npx wrangler versions upload --env staging --var "APP_URL:$STAGING_APP_URL" --secrets-file "$SECRETS_FILE" --message "CI non-activating Staging test version at $GITHUB_SHA"
 
@@ -114,14 +138,13 @@ jobs:
             url.pathname !== '/' ||
             url.search ||
             url.hash ||
-            !/^[a-f0-9]+-nova-hosting-stg\.somwang4874\.workers\.dev$/.test(hostname)
+            !/^[a-f0-9]+-nova-hosting-stg\\.somwang4874\\.workers\\.dev$/.test(hostname)
           ) {
             throw new Error('Cloudflare returned a Worker Preview URL outside the pinned Staging Cloudflare account host pattern.');
           }
           console.log('PASS Worker Preview URL is HTTPS on the pinned Staging Cloudflare account host pattern.');
           NODE
 
-          # Verify the exact uploaded version before sending any HTTP request.
           npx tsx scripts/verify-staging-worker-binding.ts "$VERSION_ID"
           echo "url=$PREVIEW_URL" >> "$GITHUB_OUTPUT"
           echo "Uploaded and verified a Staging test version; it has not been activated."

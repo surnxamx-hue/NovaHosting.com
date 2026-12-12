@@ -77,6 +77,7 @@ test('APP_URL rejects HTTP, credentials, ports, path, query, fragment, and wrong
 });
 test('APP_URL rejects missing value and explicit default HTTPS port', () => {
   const missing = good();
+  delete missing.env.staging.vars.APP_URL;
   assert.ok(check(missing).some(x => /APP_URL/.test(x)));
   const explicitPort = good();
   explicitPort.env.staging.vars.APP_URL = 'https://nova-hosting-stg.somwang4874.workers.dev:443';

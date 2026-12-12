@@ -8,7 +8,7 @@ const EXPECTED_PLAIN_TEXT = Object.freeze({
   SUPABASE_S3_ENDPOINT: 'https://yplqkaoyrontgfqbkhud.storage.supabase.co/storage/v1/s3',
   SUPABASE_S3_REGION: 'ap-northeast-1',
   SUPABASE_S3_BUCKET: 'nova-hosting-files-stg',
-  PAYMENTS_ENABLED: 'false', DNS_PROVISIONING_ENABLED: 'false', NODE_AGENT_ENABLED: 'false',
+  PAYMENTS_ENABLED: 'false', HOSTING_PROVISIONING_ENABLED: 'false', DNS_PROVISIONING_ENABLED: 'false', NODE_AGENT_ENABLED: 'false',
 });
 const ALLOWED_BINDING_TYPES = new Map<string, string>([
   ['DB', 'd1'], ['ASSETS', 'assets'], ['APP_URL', 'plain_text'],

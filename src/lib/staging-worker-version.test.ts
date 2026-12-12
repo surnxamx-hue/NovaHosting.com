@@ -10,6 +10,7 @@ const baseBindings = (): VersionBinding[] => [
  {name:'SUPABASE_S3_REGION',type:'plain_text',text:'ap-northeast-1'},
  {name:'SUPABASE_S3_BUCKET',type:'plain_text',text:'nova-hosting-files-stg'},
  {name:'PAYMENTS_ENABLED',type:'plain_text',text:'false'},
+ {name:'HOSTING_PROVISIONING_ENABLED',type:'plain_text',text:'false'},
  {name:'DNS_PROVISIONING_ENABLED',type:'plain_text',text:'false'},
  {name:'NODE_AGENT_ENABLED',type:'plain_text',text:'false'},
  {name:'NOVA_SESSION_SECRET',type:'secret_text'},

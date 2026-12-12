@@ -33,6 +33,7 @@
       "SUPABASE_S3_REGION": "ap-northeast-1",
       "SUPABASE_S3_BUCKET": "nova-hosting-files-stg",
       "PAYMENTS_ENABLED": "false",
+      "HOSTING_PROVISIONING_ENABLED": "false",
       "DNS_PROVISIONING_ENABLED": "false",
       "NODE_AGENT_ENABLED": "false",
       "NOVA_PREVIEW_ENVIRONMENT": "true"
@@ -57,6 +58,7 @@
         // APP_URL is supplied at deploy time from the STAGING_APP_URL repository/environment variable
         // (see .github/workflows/deploy-staging.yml). It must never be committed as a placeholder.
         "PAYMENTS_ENABLED": "false",
+        "HOSTING_PROVISIONING_ENABLED": "false",
         "DNS_PROVISIONING_ENABLED": "false",
         "NODE_AGENT_ENABLED": "false"
       },

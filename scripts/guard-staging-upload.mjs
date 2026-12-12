@@ -10,7 +10,7 @@ export const STAGING_EXPECTED = Object.freeze({
   stagingProjectRef: 'yplqkaoyrontgfqbkhud',
   region: 'ap-northeast-1',
   bucket: 'nova-hosting-files-stg',
-  disabledFlags: ['PAYMENTS_ENABLED', 'DNS_PROVISIONING_ENABLED', 'NODE_AGENT_ENABLED'],
+  disabledFlags: ['PAYMENTS_ENABLED', 'HOSTING_PROVISIONING_ENABLED', 'DNS_PROVISIONING_ENABLED', 'NODE_AGENT_ENABLED'],
 });
 
 function stripJsonComments(source) {
@@ -133,7 +133,7 @@ const ALLOWED_RESOLVED_CONFIG_KEYS = new Set([
 ]);
 const ALLOWED_PLAIN_TEXT_VARS = new Set([
   'APP_URL', 'SUPABASE_S3_ENDPOINT', 'SUPABASE_S3_REGION', 'SUPABASE_S3_BUCKET',
-  'PAYMENTS_ENABLED', 'DNS_PROVISIONING_ENABLED', 'NODE_AGENT_ENABLED',
+  'PAYMENTS_ENABLED', 'HOSTING_PROVISIONING_ENABLED', 'DNS_PROVISIONING_ENABLED', 'NODE_AGENT_ENABLED',
 ]);
 const DISALLOWED_BINDING_CONFIG_KEYS = [
   'r2_buckets', 'kv_namespaces', 'services', 'durable_objects', 'queues', 'ai',

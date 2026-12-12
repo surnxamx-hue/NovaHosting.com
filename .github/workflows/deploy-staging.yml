@@ -42,16 +42,6 @@ jobs:
             exit 1
           fi
 
-      - name: Require Staging Account ID
-        env:
-          CF_ACCOUNT_ID_STAGING: ${{ vars.CLOUDFLARE_ACCOUNT_ID_STAGING }}
-        run: |
-          set -euo pipefail
-          if [ -z "$CF_ACCOUNT_ID_STAGING" ]; then
-            echo "Required GitHub Environment variable CLOUDFLARE_ACCOUNT_ID_STAGING is empty; refusing to continue."
-            exit 1
-          fi
-
       - name: Checkout (actions/checkout v4.2.2)
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
 

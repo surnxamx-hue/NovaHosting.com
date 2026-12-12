@@ -92,7 +92,7 @@ test('P0: uploaded Version ID is passed through env to the Version D1 verifier',
 });
 
 test('P0: uploaded-version verifier checks the exact Version API response and approved Staging D1', () => {
-  const scripts = steps.map((step: any) => typeof step.run === 'string' ? step.run : '').join('\n');
+  const scriptPath = path.join(repoRoot, 'scripts', 'verify-staging-worker-binding.ts');
   const script = fs.readFileSync(scriptPath, 'utf8');
   assert.match(script, /buildWorkerVersionUrl\(accountId, workerName, versionId\)/);
   assert.match(script, /validateWorkerD1Binding\(getWorkerVersionBindings\(payload\), expectedDatabaseId\)/);

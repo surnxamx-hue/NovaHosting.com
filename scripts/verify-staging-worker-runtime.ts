@@ -8,13 +8,13 @@ async function get(path: string): Promise<unknown> {
     method: 'GET',
     headers: { Authorization: `Bearer ${apiToken}`, Accept: 'application/json' },
   });
-  if (!response.ok) throw new Error(`Cloudflare GET ${path} failed with HTTP ${response.status}; refusing to continue.`);
+  if (!response.ok) {\n    const domainStatusErrors = path.includes('/workers/domains') ? validateStagingWorkerDomainsHttpStatus(response.status) : [];\n    throw new Error(domainStatusErrors[0] ?? `Cloudflare GET ${path} failed with HTTP ${response.status}; refusing to continue.`);\n  }
   const payload: unknown = await response.json();
   const envelope = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload as Record<string, unknown> : undefined;
   if (!envelope || envelope.success !== true) throw new Error(`Cloudflare GET ${path} did not return success:true; refusing to continue.`);
   return payload;
 }
-const { validateStagingSubdomainResponse, validateStagingSchedulesResponse, validateStagingWorkerDomainsResponse, validateStagingZonesResponse, validateStagingRoutesResponse, validateStagingRouteCoverage } =
+const { validateStagingSubdomainResponse, validateStagingSchedulesResponse, validateStagingWorkerDomainsResponse, validateStagingWorkerDomainsHttpStatus, validateStagingZonesResponse, validateStagingRoutesResponse, validateStagingRouteCoverage } =
   await import('../src/lib/staging-worker-runtime');
 const errors: string[] = [];
 const subdomainPath = `/accounts/${encodeURIComponent(accountId)}/workers/scripts/${encodeURIComponent(workerName)}/subdomain`;

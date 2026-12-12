@@ -100,6 +100,9 @@ test('P0: Staging runtime verifier uses GET-only Cloudflare subdomain, schedule,
   assert.match(script, /\/schedules/);
   assert.match(script, /\/zones/);
   assert.match(script, /workers\/routes/);
+  assert.ok(script.includes('/workers/domains?per_page=50&page='));
+  assert.match(script, /validateStagingWorkerDomainsResponse/);
+  assert.match(script, /validateStagingWorkerDomainsHttpStatus/);
   assert.doesNotMatch(script, /method: 'POST'|method: 'PUT'|method: 'PATCH'|method: 'DELETE'/);
   assert.match(script, /refusing to continue/);
 });

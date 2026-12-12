@@ -14,13 +14,26 @@ async function get(path: string): Promise<unknown> {
   if (!envelope || envelope.success !== true) throw new Error(`Cloudflare GET ${path} did not return success:true; refusing to continue.`);
   return payload;
 }
-const { validateStagingSubdomainResponse, validateStagingSchedulesResponse, validateStagingZonesResponse, validateStagingRoutesResponse, validateStagingRouteCoverage } =
+const { validateStagingSubdomainResponse, validateStagingSchedulesResponse, validateStagingWorkerDomainsResponse, validateStagingZonesResponse, validateStagingRoutesResponse, validateStagingRouteCoverage } =
   await import('../src/lib/staging-worker-runtime');
 const errors: string[] = [];
 const subdomainPath = `/accounts/${encodeURIComponent(accountId)}/workers/scripts/${encodeURIComponent(workerName)}/subdomain`;
 const schedulesPath = `/accounts/${encodeURIComponent(accountId)}/workers/scripts/${encodeURIComponent(workerName)}/schedules`;
 errors.push(...validateStagingSubdomainResponse(await get(subdomainPath)));
 errors.push(...validateStagingSchedulesResponse(await get(schedulesPath)));
+let domainPage = 1;
+let domainTotalPages = 1;
+let customDomainsScanned = 0;
+do {
+  const domainsPath = `/accounts/${encodeURIComponent(accountId)}/workers/domains?per_page=50&page=${domainPage}`;
+  const domains = validateStagingWorkerDomainsResponse(await get(domainsPath), domainPage, workerName);
+  errors.push(...domains.errors);
+  if (domains.errors.length || domains.totalPages === undefined) break;
+  domainTotalPages = domains.totalPages;
+  if (domainTotalPages > 100) throw new Error('Cloudflare returned more than 100 Worker Domains pages; refusing incomplete custom-domain verification.');
+  customDomainsScanned += domains.matchingDomains === undefined ? 0 : domains.matchingDomains;
+  domainPage += 1;
+} while (domainPage <= domainTotalPages);
 let page = 1;
 let totalPages = 1;
 let zonesScanned = 0;
@@ -42,6 +55,6 @@ do {
 } while (page <= totalPages);
 if (errors.length) {
   for (const error of errors) console.error(error);
-  throw new Error('Refusing to continue: Staging workers.dev, Preview URL, schedules, or routes do not match policy.');
+  throw new Error('Refusing to continue: Staging workers.dev, Preview URL, schedules, Custom Domains, or routes do not match policy.');
 }
-console.log(`PASS: GET-only Cloudflare runtime policy verified (workers.dev disabled, Preview URLs enabled, no schedules, no matching Worker routes; zones scanned: ${zonesScanned}).`);
+console.log(`PASS: GET-only Cloudflare runtime policy verified (workers.dev disabled, Preview URLs enabled, no schedules, no matching Custom Domains, no matching Worker routes; custom domains scanned across all pages, matching: ${customDomainsScanned}; zones scanned: ${zonesScanned}).`);

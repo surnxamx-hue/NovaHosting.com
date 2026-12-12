@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
  validateStagingSubdomainResponse, validateStagingSchedulesResponse,
- validateStagingZonesResponse, validateStagingRoutesResponse, validateStagingRouteCoverage,\n validateStagingWorkerDomainsResponse, validateStagingWorkerDomainsHttpStatus,
+ validateStagingZonesResponse, validateStagingRoutesResponse, validateStagingRouteCoverage,
+ validateStagingWorkerDomainsResponse, validateStagingWorkerDomainsHttpStatus,
 } from './staging-worker-runtime';
 test('accepts workers.dev disabled while Preview URLs remain enabled',()=>{
  assert.deepEqual(validateStagingSubdomainResponse({success:true,result:{enabled:false,previews_enabled:true}}),[]);

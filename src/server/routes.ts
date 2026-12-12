@@ -18,6 +18,7 @@ import {
   getServerSecret,
 } from './db';
 import { getRuntimeVariable } from './d1-runtime';
+import { isRuntimeFeatureEnabled, requireRuntimeFeature } from './runtime-feature-flags';
 import {
   deleteObjectPrefix,
   copyTenantPath,
@@ -691,6 +692,61 @@ async function provisionHostingAccount(params: {
 
 export function createApiRouter(): express.Router {
   const router = express.Router();
+
+  // Fail closed before authentication, database access, or external side effects.
+  router.use((req, res, next) => {
+    const method = req.method.toUpperCase();
+    const routePath = req.path;
+    const isWrite = !['GET', 'HEAD', 'OPTIONS'].includes(method);
+    const paymentRoute =
+      routePath === '/billing/webhook' ||
+      (routePath.startsWith('/portal/billing/') && isWrite) ||
+      (routePath.startsWith('/admin/billing/') && isWrite) ||
+      (routePath.startsWith('/admin/payments/') && isWrite);
+
+    if (paymentRoute) {
+      return requireRuntimeFeature(
+        'PAYMENTS_ENABLED',
+        'Payment processing is disabled by the runtime feature flag.',
+      )(req, res, () => {
+        // Checkout also provisions a hosting account and therefore needs DNS provisioning.
+        if (routePath === '/portal/billing/checkout') {
+          return requireRuntimeFeature(
+            'DNS_PROVISIONING_ENABLED',
+            'DNS and hosting provisioning are disabled by the runtime feature flag.',
+          )(req, res, next);
+        }
+        next();
+      });
+    }
+
+    const dnsProvisioningRoute =
+      (routePath === '/portal/hosting' && method === 'POST') ||
+      (routePath === '/portal/domains' && method === 'POST') ||
+      (/^\\/portal\\/domains\\/\\d+\\/verify$/.test(routePath) && method === 'POST') ||
+      (/^\\/portal\\/domains\\/\\d+$/.test(routePath) && method === 'DELETE') ||
+      (routePath.startsWith('/portal/dns/') && isWrite);
+
+    if (dnsProvisioningRoute) {
+      return requireRuntimeFeature(
+        'DNS_PROVISIONING_ENABLED',
+        'DNS and hosting provisioning are disabled by the runtime feature flag.',
+      )(req, res, next);
+    }
+
+    const nodeAgentManagementRoute =
+      (routePath === '/admin/nodes' && method === 'POST') ||
+      /^\\/admin\\/nodes\\/\\d+\\/(?:agent-credential(?:\\/rotate)?|service-restart)$/.test(routePath);
+
+    if (routePath.startsWith('/agent/') || nodeAgentManagementRoute) {
+      return requireRuntimeFeature(
+        'NODE_AGENT_ENABLED',
+        'Node Agent operations are disabled by the runtime feature flag.',
+      )(req, res, next);
+    }
+
+    next();
+  });
 
   // ========================
   // 1. PUBLIC ENDPOINTS

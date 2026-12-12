@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
  validateStagingSubdomainResponse, validateStagingSchedulesResponse,
  validateStagingZonesResponse, validateStagingRoutesResponse, validateStagingRouteCoverage,\n validateStagingWorkerDomainsResponse, validateStagingWorkerDomainsHttpStatus,
@@ -91,4 +92,13 @@ test('Worker Domains API: malformed, unknown, and non-success schemas fail close
  assert.ok(validateStagingWorkerDomainsResponse({success:true,result:{not:'an array'},result_info:{page:1,per_page:50,count:0,total_count:0,total_pages:0}}).errors.length>0);
  assert.ok(validateStagingWorkerDomainsResponse(workerDomainsPage([{service:'nova-hosting-stg'}],1,1)).errors.length>0);
  assert.ok(validateStagingWorkerDomainsResponse(workerDomainsPage([{...workerDomain(),enabled:'true'}],1,1)).errors.length>0);
+});
+
+test('runtime verifier scans account-level Worker Domains with GET only and fails closed',()=>{
+ const script=readFileSync(new URL('../../scripts/verify-staging-worker-runtime.ts',import.meta.url),'utf8');
+ assert.match(script,/workers\\/domains\\?per_page=50&page=/);
+ assert.match(script,/validateStagingWorkerDomainsResponse/);
+ assert.match(script,/validateStagingWorkerDomainsHttpStatus/);
+ assert.match(script,/method: 'GET'/);
+ assert.doesNotMatch(script,/method: 'POST'|method: 'PUT'|method: 'PATCH'|method: 'DELETE'/);
 });

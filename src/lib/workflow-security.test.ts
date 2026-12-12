@@ -92,7 +92,7 @@ test('P0: uploaded Version ID is passed through env to the Version D1 verifier',
 });
 
 test('P0: uploaded-version verifier checks the exact Version API response and approved Staging D1', () => {
-  const scriptPath = path.join(repoRoot, 'scripts', 'verify-staging-worker-binding.ts');
+  const scripts = steps.map((step: any) => typeof step.run === 'string' ? step.run : '').join('\n');
   const script = fs.readFileSync(scriptPath, 'utf8');
   assert.match(script, /buildWorkerVersionUrl\(accountId, workerName, versionId\)/);
   assert.match(script, /validateWorkerD1Binding\(getWorkerVersionBindings\(payload\), expectedDatabaseId\)/);
@@ -163,8 +163,8 @@ test('staging-worker-preview.yml validates Staging confirmation as the first ste
   assert.equal(steps[0]?.name, 'Confirm Staging branch and target');
   assert.equal(steps[0].env.CONFIRM_STAGING, '${{ github.event.inputs.confirm_staging }}');
   assert.equal(steps[0].env.CURRENT_REF, '${{ github.ref }}');
-  assert.match(String(steps[0].run), /"\\$CONFIRM_STAGING"\\s*=\\s*"staging"/);
-  assert.match(String(steps[0].run), /"\\$CURRENT_REF"\\s*=\\s*"refs\\/heads\\/staging"/);
+  assert.match(String(steps[0].run), /"\$CONFIRM_STAGING"\s*=\s*"staging"/);
+  assert.match(String(steps[0].run), /"\$CURRENT_REF"\s*=\s*"refs\/heads\/staging"/);
   assert.ok(steps.findIndex((step: any) => step.name === 'Checkout trusted Staging branch') > 0,
     'checkout must occur after confirmation');
 });
@@ -177,6 +177,6 @@ test('staging-worker-preview.yml has no workflow/job-level secret environment an
   }
   const steps = (Object.values(doc.jobs ?? {}) as any[])
     .flatMap((job: any) => Array.isArray(job?.steps) ? job.steps : []);
-  const scripts = steps.map((step: any) => typeof step.run === 'string' ? step.run : '').join('\\n');
-  assert.doesNotMatch(scripts, /wrangler\\s+(?:versions\\s+deploy|deploy(?!\\s+--dry-run)|d1\\s+migrations\\s+apply)|\\brollback\\b|\\bactivate\\b/i);
+  const scripts = steps.map((step: any) => typeof step.run === 'string' ? step.run : '').join('\n');
+  assert.doesNotMatch(scripts, /wrangler\s+(?:versions\s+deploy|deploy(?!\s+--dry-run)|d1\s+migrations\s+apply)|\brollback\b|\bactivate\b/i);
 });

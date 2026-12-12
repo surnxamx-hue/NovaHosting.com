@@ -17,7 +17,7 @@ export function validateStagingSubdomainResponse(payload: unknown): string[] {
   return errors;
 }
 export function validateStagingSchedulesResponse(payload: unknown): string[] {
-  const result = getResult(payload);
+  const result = asRecord(getResult(payload));
   if (!result || !Array.isArray(result.schedules)) return ['Cloudflare schedules GET response is missing result.schedules array.'];
   if (result.schedules.length !== 0) return ['Staging Worker must have no Cron schedules.'];
   return [];

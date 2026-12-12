@@ -91,6 +91,18 @@ test('P0: uploaded Version ID is passed through env to the Version D1 verifier',
   assert.equal(steps[uploadIndex].env.STAGING_APP_URL, '${{ vars.STAGING_APP_URL }}');
 });
 
+test('P0: Staging runtime verifier uses GET-only Cloudflare subdomain, schedule, zone, and route endpoints', () => {
+  const scriptPath = path.join(repoRoot, 'scripts', 'verify-staging-worker-runtime.ts');
+  const script = fs.readFileSync(scriptPath, 'utf8');
+  assert.match(script, /method: 'GET'/);
+  assert.match(script, /workers\/scripts/);
+  assert.match(script, /\/subdomain/);
+  assert.match(script, /\/schedules/);
+  assert.match(script, /\/zones/);
+  assert.match(script, /workers\/routes/);
+  assert.doesNotMatch(script, /method: 'POST'|method: 'PUT'|method: 'PATCH'|method: 'DELETE'/);
+  assert.match(script, /refusing to continue/);
+});
 test('P0: uploaded-version verifier checks the exact Version API response and approved Staging D1', () => {
   const scriptPath = path.join(repoRoot, 'scripts', 'verify-staging-worker-binding.ts');
   const script = fs.readFileSync(scriptPath, 'utf8');

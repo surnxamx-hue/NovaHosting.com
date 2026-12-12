@@ -95,7 +95,10 @@ test('P0: uploaded-version verifier checks the exact Version API response and ap
   const scriptPath = path.join(repoRoot, 'scripts', 'verify-staging-worker-binding.ts');
   const script = fs.readFileSync(scriptPath, 'utf8');
   assert.match(script, /buildWorkerVersionUrl\(accountId, workerName, versionId\)/);
-  assert.match(script, /validateWorkerD1Binding\(getWorkerVersionBindings\(payload\), expectedDatabaseId\)/);
+  assert.match(script, /validateWorkerD1Binding\(bindings, expectedDatabaseId\)/);
+  assert.match(script, /validateWorkerStorageBindings\(bindings, expectedStorage\)/);
+  assert.match(script, /endpoint: 'https:\/\/yplqkaoyrontgfqbkhud\.storage\.supabase\.co\/storage\/v1\/s3'/);
+  assert.match(script, /bucket: 'nova-hosting-files-stg'/);
   assert.match(script, /if \(!versionId\?\.trim\(\)\)/);
   assert.match(script, /activation was not performed/);
 });
@@ -198,6 +201,19 @@ test('staging-worker-preview.yml pins every external action to a full commit SHA
     actionSteps.find((step: any) => String(step.uses).startsWith('actions/setup-node@'))?.uses,
     'actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020',
   );
+});
+
+test('staging-worker-preview.yml passes the approved Staging S3 secret names into the uploaded Worker Version', () => {
+  const doc = loadPreviewWorkflow();
+  const steps = (Object.values(doc?.jobs ?? {}) as any[])
+    .flatMap((job: any) => Array.isArray(job?.steps) ? job.steps : []);
+  const upload = steps.find((step: any) => step?.id === 'worker-preview');
+  assert.ok(upload, 'expected the Worker Version upload step');
+  assert.equal(upload.env.SUPABASE_S3_ACCESS_KEY_ID_STAGING, '${{ secrets.SUPABASE_S3_ACCESS_KEY_ID_STAGING }}');
+  assert.equal(upload.env.SUPABASE_S3_SECRET_ACCESS_KEY_STAGING, '${{ secrets.SUPABASE_S3_SECRET_ACCESS_KEY_STAGING }}');
+  assert.match(String(upload.run), /SUPABASE_S3_ACCESS_KEY_ID: \$s3_access/);
+  assert.match(String(upload.run), /SUPABASE_S3_SECRET_ACCESS_KEY: \$s3_secret/);
+  assert.match(String(upload.run), /Both Staging Supabase S3 secret names must be configured/);
 });
 
 test('staging-worker-preview.yml has no workflow/job-level secret environment and no activation/deploy/migration commands', () => {

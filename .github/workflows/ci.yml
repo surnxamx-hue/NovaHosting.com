@@ -50,6 +50,8 @@ jobs:
           const expected = {
             databaseName: 'nova-hosting-stg',
             databaseId: 'c736292f-95c3-48c9-bcdd-afa891c416f8',
+            endpoint: 'https://yplqkaoyrontgfqbkhud.storage.supabase.co/storage/v1/s3',
+            region: 'ap-northeast-1',
             bucket: 'nova-hosting-files-stg',
           };
 
@@ -62,10 +64,17 @@ jobs:
             ) {
               throw new Error(`${label} must bind only to the Staging D1 database.`);
             }
-            if (target?.vars?.SUPABASE_S3_BUCKET !== expected.bucket) {
-              throw new Error(`${label} must use the Staging object-storage bucket.`);
+            const vars = target?.vars ?? {};
+            for (const [key, value] of [
+              ['SUPABASE_S3_ENDPOINT', expected.endpoint],
+              ['SUPABASE_S3_REGION', expected.region],
+              ['SUPABASE_S3_BUCKET', expected.bucket],
+            ]) {
+              if (vars[key] !== value) {
+                throw new Error(`${label} must use the approved Staging Storage ${key}.`);
+              }
             }
-            console.log(`PASS ${label} targets Staging D1 and Storage`);
+            console.log(`PASS ${label} targets Staging D1 and the isolated Supabase Storage project`);
           }
 
           assertStagingTarget('Wrangler staging environment', config.env?.staging);

@@ -1,4 +1,5 @@
 import { validateWorkerD1Binding } from '../src/lib/worker-binding';
+import { validateWorkerStorageBindings } from '../src/lib/worker-storage-binding';
 import {
   buildWorkerVersionUrl,
   cloudflareRequestSucceeded,
@@ -9,6 +10,11 @@ const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
 const apiToken = process.env.CLOUDFLARE_API_TOKEN;
 const workerName = 'nova-hosting-stg';
 const expectedDatabaseId = 'c736292f-95c3-48c9-bcdd-afa891c416f8';
+const expectedStorage = {
+  endpoint: 'https://yplqkaoyrontgfqbkhud.storage.supabase.co/storage/v1/s3',
+  region: 'ap-northeast-1',
+  bucket: 'nova-hosting-files-stg',
+};
 const versionId = process.argv[2];
 
 if (!accountId || !apiToken) {
@@ -31,9 +37,13 @@ if (!cloudflareRequestSucceeded(payload)) {
   throw new Error('Cloudflare did not confirm the uploaded Staging Worker version.');
 }
 
-const errors = validateWorkerD1Binding(getWorkerVersionBindings(payload), expectedDatabaseId);
+const bindings = getWorkerVersionBindings(payload);
+const errors = [
+  ...validateWorkerD1Binding(bindings, expectedDatabaseId),
+  ...validateWorkerStorageBindings(bindings, expectedStorage),
+];
 if (errors.length > 0) {
   for (const error of errors) console.error(error);
-  throw new Error('Refusing to continue: uploaded version DB binding is unsafe.');
+  throw new Error('Refusing to continue: uploaded version has unsafe Staging D1 or Storage bindings.');
 }
-console.log('PASS: uploaded Staging Worker version has exactly one approved Staging D1 binding; activation was not performed.');
+console.log('PASS: uploaded Staging Worker version has the approved D1 and Supabase Storage bindings; activation was not performed.');

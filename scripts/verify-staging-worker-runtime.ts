@@ -8,7 +8,10 @@ async function get(path: string): Promise<unknown> {
     method: 'GET',
     headers: { Authorization: `Bearer ${apiToken}`, Accept: 'application/json' },
   });
-  if (!response.ok) {\n    const domainStatusErrors = path.includes('/workers/domains') ? validateStagingWorkerDomainsHttpStatus(response.status) : [];\n    throw new Error(domainStatusErrors[0] ?? `Cloudflare GET ${path} failed with HTTP ${response.status}; refusing to continue.`);\n  }
+  if (!response.ok) {
+    const domainStatusErrors = path.includes('/workers/domains') ? validateStagingWorkerDomainsHttpStatus(response.status) : [];
+    throw new Error(domainStatusErrors[0] ?? `Cloudflare GET ${path} failed with HTTP ${response.status}; refusing to continue.`);
+  }
   const payload: unknown = await response.json();
   const envelope = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload as Record<string, unknown> : undefined;
   if (!envelope || envelope.success !== true) throw new Error(`Cloudflare GET ${path} did not return success:true; refusing to continue.`);

@@ -26,7 +26,7 @@ export function validateStagingZonesResponse(payload: unknown): { errors: string
   const envelope = asRecord(payload);
   const result = getResult(payload);
   const info = asRecord(envelope?.result_info);
-  if (!result || !Array.isArray(envelope?.result) || !info || !Number.isInteger(info.total_pages) || (info.total_pages as number) < 0) {
+  if (!envelope || !result || !Array.isArray(envelope.result) || !info || !Number.isInteger(info.total_pages) || (info.total_pages as number) < 0) {
     return { errors: ['Cloudflare Zones GET response is missing result array or pagination metadata.'] };
   }
   const zones: Array<{ id: string }> = [];

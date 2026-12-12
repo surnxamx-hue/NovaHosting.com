@@ -96,7 +96,7 @@ test('Worker Domains API: malformed, unknown, and non-success schemas fail close
 
 test('runtime verifier scans account-level Worker Domains with GET only and fails closed',()=>{
  const script=readFileSync(new URL('../../scripts/verify-staging-worker-runtime.ts',import.meta.url),'utf8');
- assert.match(script,/workers\\/domains\\?per_page=50&page=/);
+ assert.ok(script.includes('/workers/domains?per_page=50&page='));
  assert.match(script,/validateStagingWorkerDomainsResponse/);
  assert.match(script,/validateStagingWorkerDomainsHttpStatus/);
  assert.match(script,/method: 'GET'/);

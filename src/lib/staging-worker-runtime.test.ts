@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
  validateStagingSubdomainResponse, validateStagingSchedulesResponse,
- validateStagingZonesResponse, validateStagingRoutesResponse, validateStagingRouteCoverage,
+ validateStagingZonesResponse, validateStagingRoutesResponse, validateStagingRouteCoverage,\n validateStagingWorkerDomainsResponse, validateStagingWorkerDomainsHttpStatus,
 } from './staging-worker-runtime';
 test('accepts workers.dev disabled while Preview URLs remain enabled',()=>{
  assert.deepEqual(validateStagingSubdomainResponse({success:true,result:{enabled:false,previews_enabled:true}}),[]);

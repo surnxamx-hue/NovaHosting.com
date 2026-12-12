@@ -160,13 +160,20 @@ test('staging-worker-preview.yml validates Staging confirmation as the first ste
   const jobs = Object.values(doc?.jobs ?? {}) as any[];
   assert.ok(jobs.length > 0, 'workflow must define a job');
   const steps = jobs.flatMap((job: any) => Array.isArray(job?.steps) ? job.steps : []);
-  assert.equal(steps[0]?.name, 'Confirm Staging branch and target');
-  assert.equal(steps[0].env.CONFIRM_STAGING, '${{ github.event.inputs.confirm_staging }}');
-  assert.equal(steps[0].env.CURRENT_REF, '${{ github.ref }}');
-  assert.match(String(steps[0].run), /"\$CONFIRM_STAGING"\s*=\s*"staging"/);
-  assert.match(String(steps[0].run), /"\$CURRENT_REF"\s*=\s*"refs\/heads\/staging"/);
-  assert.ok(steps.findIndex((step: any) => step.name === 'Checkout trusted Staging branch') > 0,
-    'checkout must occur after confirmation');
+  const confirmationIndex = steps.findIndex((step: any) => step?.name === 'Confirm Staging branch and target');
+  assert.ok(confirmationIndex >= 0, 'Staging confirmation step must exist');
+  assert.equal(confirmationIndex, 0, 'Staging confirmation must remain the first step');
+  const confirmation = steps[confirmationIndex];
+  assert.equal(confirmation.env.CONFIRM_STAGING, '${{ github.event.inputs.confirm_staging }}');
+  assert.equal(confirmation.env.CURRENT_REF, '${{ github.ref }}');
+  assert.match(String(confirmation.run), /"\$CONFIRM_STAGING"\s*=\s*"staging"/);
+  assert.match(String(confirmation.run), /"\$CURRENT_REF"\s*=\s*"refs\/heads\/staging"/);
+
+  const checkoutIndex = steps.findIndex((step: any) =>
+    typeof step?.uses === 'string' && step.uses.startsWith('actions/checkout@'),
+  );
+  assert.ok(checkoutIndex >= 0, 'actions/checkout step must exist');
+  assert.ok(checkoutIndex > confirmationIndex, 'checkout must occur after confirmation');
 });
 
 test('staging-worker-preview.yml pins every external action to a full commit SHA with a version comment', () => {

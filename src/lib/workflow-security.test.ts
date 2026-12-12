@@ -169,6 +169,30 @@ test('staging-worker-preview.yml validates Staging confirmation as the first ste
     'checkout must occur after confirmation');
 });
 
+test('staging-worker-preview.yml pins every external action to a full commit SHA with a version comment', () => {
+  const doc = loadPreviewWorkflow();
+  const steps = (Object.values(doc?.jobs ?? {}) as any[])
+    .flatMap((job: any) => Array.isArray(job?.steps) ? job.steps : []);
+  const actionSteps = steps.filter((step: any) => typeof step.uses === 'string');
+
+  assert.ok(actionSteps.length > 0, 'expected external action steps');
+  for (const step of actionSteps) {
+    assert.match(step.uses, /^[^@]+@[a-f0-9]{40}$/,
+      `action must use an immutable 40-character commit SHA, not a floating tag: ${step.uses}`);
+    assert.match(String(step.name ?? ''), /v\\d+\\.\\d+\\.\\d+/,
+      `action step name must document its release version: ${step.name}`);
+  }
+
+  assert.equal(
+    actionSteps.find((step: any) => String(step.uses).startsWith('actions/checkout@'))?.uses,
+    'actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683',
+  );
+  assert.equal(
+    actionSteps.find((step: any) => String(step.uses).startsWith('actions/setup-node@'))?.uses,
+    'actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020',
+  );
+});
+
 test('staging-worker-preview.yml has no workflow/job-level secret environment and no activation/deploy/migration commands', () => {
   const doc = loadPreviewWorkflow();
   assert.equal(doc.env, undefined, 'workflow-level env must not be present');

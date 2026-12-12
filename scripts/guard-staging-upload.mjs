@@ -147,7 +147,7 @@ function readArgs(argv) {
 
 if (process.argv[1] && new URL(import.meta.url).pathname === process.argv[1]) {
   try {
-    const args = readArgs(process.argv.slice(2);
+    const args = readArgs(process.argv.slice(2));
     const config = parseJsonc(fs.readFileSync(args.configPath, 'utf8'));
     const errors = validateStagingUpload({ config, environment: args.environment, overrides: args.overrides });
     if (errors.length) {

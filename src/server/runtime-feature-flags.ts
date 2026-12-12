@@ -4,6 +4,7 @@ import { getRuntimeVariable } from './d1-runtime';
 export type RuntimeFeatureFlag =
   | 'PAYMENTS_ENABLED'
   | 'DNS_PROVISIONING_ENABLED'
+  | 'HOSTING_PROVISIONING_ENABLED'
   | 'NODE_AGENT_ENABLED';
 
 /**

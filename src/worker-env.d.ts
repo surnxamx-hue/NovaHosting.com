@@ -12,6 +12,7 @@ declare global {
       PAYMENT_WEBHOOK_SECRET?: string;
       PAYMENTS_ENABLED?: string;
       DNS_PROVISIONING_ENABLED?: string;
+      HOSTING_PROVISIONING_ENABLED?: string;
       NODE_AGENT_ENABLED?: string;
       SUPABASE_S3_ENDPOINT?: string;
       SUPABASE_S3_REGION?: string;

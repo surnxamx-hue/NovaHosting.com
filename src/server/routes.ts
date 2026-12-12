@@ -709,29 +709,33 @@ export function createApiRouter(): express.Router {
         'PAYMENTS_ENABLED',
         'Payment processing is disabled by the runtime feature flag.',
       )(req, res, () => {
-        // Checkout also provisions a hosting account and therefore needs DNS provisioning.
+        // Checkout provisions a hosting account and requires both independent capabilities.
         if (routePath === '/portal/billing/checkout') {
           return requireRuntimeFeature(
-            'DNS_PROVISIONING_ENABLED',
-            'DNS and hosting provisioning are disabled by the runtime feature flag.',
+            'HOSTING_PROVISIONING_ENABLED',
+            'Hosting provisioning is disabled by the runtime feature flag.',
           )(req, res, next);
         }
         next();
       });
     }
 
+    if (routePath === '/portal/hosting' && method === 'POST') {
+      return requireRuntimeFeature(
+        'HOSTING_PROVISIONING_ENABLED',
+        'Hosting provisioning is disabled by the runtime feature flag.',
+      )(req, res, next);
+    }
+
     const dnsProvisioningRoute =
-      (routePath === '/portal/hosting' && method === 'POST') ||
       (routePath === '/portal/domains' && method === 'POST') ||
       (/^\/portal\/domains\/\d+\/verify$/.test(routePath) && method === 'POST') ||
-      (/^\/portal\/domains\/\d+$/.test(routePath) && method === 'DELETE') ||
-      (routePath.startsWith('/portal/dns/') && isWrite) ||
-      routePath.startsWith('/portal/dns/') && routePath.endsWith('/propagate');
+      (routePath.startsWith('/portal/dns/') && isWrite);
 
     if (dnsProvisioningRoute) {
       return requireRuntimeFeature(
         'DNS_PROVISIONING_ENABLED',
-        'DNS and hosting provisioning are disabled by the runtime feature flag.',
+        'DNS provisioning is disabled by the runtime feature flag.',
       )(req, res, next);
     }
 

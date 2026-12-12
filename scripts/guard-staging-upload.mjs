@@ -106,7 +106,9 @@ export function validateStagingAppUrl(rawAppUrl) {
   const value = rawAppUrl.trim();
   if (rawAppUrl !== value) return ['Resolved APP_URL must not contain surrounding whitespace.'];
   if (!/^https:\/\//i.test(value)) return ['Resolved APP_URL must use HTTPS.'];
-  const authority = value.slice(8).split(/[/?#]/, 1)[0];
+  const afterScheme = value.slice(8);
+  if (afterScheme.includes('/')) return ['Resolved APP_URL must not contain a path.'];
+  const authority = afterScheme.split(/[?#]/, 1)[0];
   if (!authority || authority.includes('@') || authority.includes(':')) return ['Resolved APP_URL must not contain credentials or an explicit port.'];
   let url;
   try { url = new URL(value); } catch { return ['Resolved APP_URL must be an absolute HTTPS URL.']; }
@@ -149,7 +151,7 @@ function validateResolvedAllowlist(resolved) {
   for (const key of DISALLOWED_BINDING_CONFIG_KEYS) {
     if (Object.prototype.hasOwnProperty.call(resolved, key)) errors.push(`Resolved binding type/config "${key}" is not allowlisted for Staging.`);
   }
-  if (resolved.workers_dev !== false) errors.push('env.staging.workers_dev must be explicitly false; missing or true is blocked.');
+  if (resolved.workers_dev !== false) errors.push('Resolved Staging workers_dev must be false.');
   if (Object.prototype.hasOwnProperty.call(resolved, 'route')) errors.push('Staging must not define a Worker route.');
   if (Object.prototype.hasOwnProperty.call(resolved, 'routes')) errors.push('Staging must not define Worker routes.');
   if (Object.prototype.hasOwnProperty.call(resolved, 'triggers')) {
@@ -182,6 +184,7 @@ export function validateStagingUpload({ config, environment, overrides = [] }) {
 
   if (resolved.name !== STAGING_EXPECTED.workerName) errors.push('Resolved Worker name must be nova-hosting-stg.');
   errors.push(...validateResolvedAllowlist(resolved));
+  if (config?.env?.staging?.workers_dev !== false) errors.push('env.staging.workers_dev must be explicitly false; missing or true is blocked.');
 
   const databases = resolved.d1_databases;
   if (databases.length !== 1 || databases[0]?.binding !== 'DB') {

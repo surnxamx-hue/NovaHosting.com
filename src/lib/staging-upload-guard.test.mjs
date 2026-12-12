@@ -65,6 +65,7 @@ test('APP_URL rejects HTTP, credentials, ports, path, query, fragment, and wrong
     'https://user:pass@nova-hosting-stg.somwang4874.workers.dev',
     'https://nova-hosting-stg.somwang4874.workers.dev:8443',
     'https://nova-hosting-stg.somwang4874.workers.dev/path',
+    'https://nova-hosting-stg.somwang4874.workers.dev/',
     'https://nova-hosting-stg.somwang4874.workers.dev/?x=1',
     'https://nova-hosting-stg.somwang4874.workers.dev/#fragment',
     'https://example.com',
@@ -116,4 +117,11 @@ test('blocks unknown future Wrangler config keys and unexpected plain-text vars'
 test('requires the approved ASSETS binding and blocks unexpected assets binding names', () => {
   const c = good(); c.env.staging.assets.binding = 'OTHER';
   assert.ok(check(c).some(x => /ASSETS/.test(x)));
+});
+
+test('does not inherit workers_dev false from top-level config when env.staging omits it', () => {
+  const c = good();
+  c.workers_dev = false;
+  delete c.env.staging.workers_dev;
+  assert.ok(check(c).some(x => /env.staging.workers_dev must be explicitly false/.test(x)));
 });

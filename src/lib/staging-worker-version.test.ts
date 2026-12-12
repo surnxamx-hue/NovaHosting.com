@@ -31,7 +31,7 @@ test('rejects Production D1 and missing required bindings',()=>{
  assert.ok(validateStagingWorkerVersionPayload(payload(baseBindings().filter(x=>x.name!=='ASSETS')),appUrl).some(x=>/ASSETS/.test(x)));
 });
 test('rejects invalid or mismatched APP_URL',()=>{
- for(const value of ['http://nova-hosting-stg.somwang4874.workers.dev','https://user:pass@nova-hosting-stg.somwang4874.workers.dev','https://nova-hosting-stg.somwang4874.workers.dev:443','https://nova-hosting-stg.somwang4874.workers.dev/path','https://example.com']){
+ for(const value of ['http://nova-hosting-stg.somwang4874.workers.dev','https://user:pass@nova-hosting-stg.somwang4874.workers.dev','https://nova-hosting-stg.somwang4874.workers.dev:443','https://nova-hosting-stg.somwang4874.workers.dev/path','https://nova-hosting-stg.somwang4874.workers.dev/','https://example.com']){
   const b=baseBindings();b.find(x=>x.name==='APP_URL')!.text=value;assert.ok(validateStagingWorkerVersionPayload(payload(b),appUrl).some(x=>/APP_URL/.test(x)));
  }
 });

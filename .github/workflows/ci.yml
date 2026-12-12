@@ -174,7 +174,6 @@ jobs:
           php-version: "8.2"
           coverage: none
 
-    steps:
       - name: PHP lint all files
         run: |
           set -e

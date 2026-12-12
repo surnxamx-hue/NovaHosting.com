@@ -100,6 +100,81 @@ export function resolveStagingConfig(config, overrides = []) {
   };
 }
 
+
+export function validateStagingAppUrl(rawAppUrl) {
+  if (typeof rawAppUrl !== 'string' || rawAppUrl.trim() === '') return ['Resolved APP_URL is required.'];
+  const value = rawAppUrl.trim();
+  if (rawAppUrl !== value) return ['Resolved APP_URL must not contain surrounding whitespace.'];
+  if (!/^https:\/\//i.test(value)) return ['Resolved APP_URL must use HTTPS.'];
+  const afterScheme = value.slice(8);
+  if (afterScheme.includes('/')) return ['Resolved APP_URL must not contain a path.'];
+  const authority = afterScheme.split(/[?#]/, 1)[0];
+  if (!authority || authority.includes('@') || authority.includes(':')) return ['Resolved APP_URL must not contain credentials or an explicit port.'];
+  let url;
+  try { url = new URL(value); } catch { return ['Resolved APP_URL must be an absolute HTTPS URL.']; }
+  if (url.protocol !== 'https:' || url.username || url.password || url.port) return ['Resolved APP_URL must use HTTPS without credentials or an explicit port.'];
+  if (url.pathname !== '/' || url.search || url.hash) return ['Resolved APP_URL must not contain a path, query, or fragment.'];
+  const host = url.hostname.toLowerCase();
+  if (!/^nova-hosting-stg\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.workers\.dev$/.test(host)) {
+    return ['Resolved APP_URL hostname must match nova-hosting-stg.<account>.workers.dev.'];
+  }
+  return [];
+}
+
+
+const ALLOWED_RESOLVED_CONFIG_KEYS = new Set([
+  '$schema', 'name', 'account_id', 'main', 'compatibility_date', 'compatibility_flags',
+  'vars', 'assets', 'd1_databases', 'preview_urls', 'previews', 'env', 'workers_dev',
+  'route', 'routes', 'triggers', 'build', 'rules', 'placement', 'limits', 'observability',
+  'logpush', 'keep_vars', 'usage_model', 'minify', 'node_compat', 'send_metrics',
+  'upload_source_maps', 'find_additional_modules', 'jsx_factory', 'jsx_fragment', 'tsconfig',
+  'no_bundle', 'base_dir', 'legacy_env', 'define', 'alias', 'top_level_name', 'migrations',
+  'migration', 'dev', 'site', 'tail_consumers', 'logfwdr',
+]);
+const ALLOWED_PLAIN_TEXT_VARS = new Set([
+  'APP_URL', 'SUPABASE_S3_ENDPOINT', 'SUPABASE_S3_REGION', 'SUPABASE_S3_BUCKET',
+  'PAYMENTS_ENABLED', 'DNS_PROVISIONING_ENABLED', 'NODE_AGENT_ENABLED',
+]);
+const DISALLOWED_BINDING_CONFIG_KEYS = [
+  'r2_buckets', 'kv_namespaces', 'services', 'durable_objects', 'queues', 'ai',
+  'ai_search', 'ai_search_namespace', 'browser', 'hyperdrive', 'vectorize',
+  'analytics_engine_datasets', 'ratelimits', 'dispatch_namespaces', 'workflows',
+  'mtls_certificates', 'secrets_store_secrets', 'send_email', 'pipelines', 'unsafe',
+  'images', 'stream', 'assets_directory',
+];
+
+function validateResolvedAllowlist(resolved) {
+  const errors = [];
+  for (const key of Object.keys(resolved)) {
+    if (!ALLOWED_RESOLVED_CONFIG_KEYS.has(key)) errors.push(`Unsupported resolved Wrangler config key "${key}"; refusing unknown configuration.`);
+  }
+  for (const key of DISALLOWED_BINDING_CONFIG_KEYS) {
+    if (Object.prototype.hasOwnProperty.call(resolved, key)) errors.push(`Resolved binding type/config "${key}" is not allowlisted for Staging.`);
+  }
+  if (resolved.workers_dev !== false) errors.push('Resolved Staging workers_dev must be false.');
+  if (Object.prototype.hasOwnProperty.call(resolved, 'route')) errors.push('Staging must not define a Worker route.');
+  if (Object.prototype.hasOwnProperty.call(resolved, 'routes')) errors.push('Staging must not define Worker routes.');
+  if (Object.prototype.hasOwnProperty.call(resolved, 'triggers')) {
+    const triggers = resolved.triggers;
+    if (!triggers || typeof triggers !== 'object' || Array.isArray(triggers) || Object.keys(triggers).length > 0) {
+      errors.push('Staging must not define cron triggers or any unrecognized trigger configuration.');
+    }
+  }
+  const assets = resolved.assets;
+  if (!assets || typeof assets !== 'object' || Array.isArray(assets) || assets.binding !== 'ASSETS') {
+    errors.push('Staging must define exactly the approved ASSETS binding.');
+  }
+  const vars = resolved.vars;
+  if (!vars || typeof vars !== 'object' || Array.isArray(vars)) {
+    errors.push('Resolved Staging vars must be an object of allowlisted plain-text bindings.');
+  } else {
+    for (const name of Object.keys(vars)) {
+      if (!ALLOWED_PLAIN_TEXT_VARS.has(name)) errors.push(`Resolved plain-text binding "${name}" is not allowlisted for Staging.`);
+    }
+  }
+  return errors;
+}
+
 export function validateStagingUpload({ config, environment, overrides = [] }) {
   const errors = [];
   if (environment !== 'staging') errors.push('Upload must explicitly use --env staging.');
@@ -108,6 +183,8 @@ export function validateStagingUpload({ config, environment, overrides = [] }) {
   catch (error) { return [...errors, error instanceof Error ? error.message : 'Unable to resolve env.staging.']; }
 
   if (resolved.name !== STAGING_EXPECTED.workerName) errors.push('Resolved Worker name must be nova-hosting-stg.');
+  errors.push(...validateResolvedAllowlist(resolved));
+  if (config?.env?.staging?.workers_dev !== false) errors.push('env.staging.workers_dev must be explicitly false; missing or true is blocked.');
 
   const databases = resolved.d1_databases;
   if (databases.length !== 1 || databases[0]?.binding !== 'DB') {
@@ -129,6 +206,7 @@ export function validateStagingUpload({ config, environment, overrides = [] }) {
   for (const flag of STAGING_EXPECTED.disabledFlags) {
     if (vars[flag] !== 'false') errors.push(`Resolved ${flag} must be the string "false".`);
   }
+  errors.push(...validateStagingAppUrl(vars.APP_URL));
   return errors;
 }
 

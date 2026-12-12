@@ -61,6 +61,13 @@ jobs:
       - name: Build Worker static assets
         run: npm run build
 
+      - name: Static Staging upload guard (pre-upload only)
+        env:
+          STAGING_APP_URL: ${{ vars.STAGING_APP_URL }}
+        run: |
+          set -euo pipefail
+          node scripts/guard-staging-upload.mjs --env staging --config wrangler.jsonc --var "APP_URL:$STAGING_APP_URL"
+
       - name: Upload non-activating Staging Worker test version
         id: worker-preview
         env:

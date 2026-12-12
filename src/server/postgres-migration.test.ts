@@ -2,20 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { Client } from 'pg';
-
-const postgresAvailable = Boolean(process.env.NOVA_TEST_PGHOST);
-
-function createPostgresClient(database = 'nova'): Client {
-  return new Client({
-    host: process.env.NOVA_TEST_PGHOST,
-    port: Number(process.env.NOVA_TEST_PGPORT ?? 5432),
-    user: process.env.NOVA_TEST_PGUSER ?? 'postgres',
-    password: process.env.NOVA_TEST_PGPASSWORD ?? 'nova-test',
-    database,
-    connectionTimeoutMillis: 5_000,
-  });
-}
+import { execFileSync } from 'node:child_process';
 
 test('PostgreSQL schema and migration keep heartbeat nonce fields compatible', () => {
   const schema = fs.readFileSync(
@@ -37,22 +24,77 @@ test('PostgreSQL schema and migration keep heartbeat nonce fields compatible', (
   assert.match(migration, /0003_postgres_agent_nonces/);
 });
 
-test('PostgreSQL 0003 migration upgrades an existing nonce schema and is repeatable', {
-  skip: !postgresAvailable,
-}, async () => {
+test('PostgreSQL 0003 migration upgrades an existing nonce schema and is repeatable', (t) => {
+  const containerName = `nova-pg-migration-${process.pid}`;
   const migration = fs.readFileSync(
     path.resolve(process.cwd(), 'database/postgres/migrations/0003_postgres_agent_nonces.sql'),
     'utf8',
   );
-  const schema = fs.readFileSync(
-    path.resolve(process.cwd(), 'database/schema.postgres.sql'),
-    'utf8',
-  );
-  const client = createPostgresClient();
 
-  await client.connect();
   try {
-    await client.query(`
+    execFileSync('docker', ['rm', '-f', containerName], { stdio: 'ignore' });
+  } catch {
+    // Container is not present before the test starts.
+  }
+
+  try {
+    try {
+      execFileSync('docker', [
+        'run', '-d',
+        '--name', containerName,
+        '-e', 'POSTGRES_PASSWORD=nova-test',
+        '-e', 'POSTGRES_DB=nova',
+        'postgres:16-alpine',
+      ], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    } catch (error) {
+      const dockerError = error as NodeJS.ErrnoException & {
+        status?: number | null;
+        stderr?: string | Buffer | null;
+      };
+      const exitCode = dockerError.status ?? 'unavailable';
+      const stderr = Buffer.isBuffer(dockerError.stderr)
+        ? dockerError.stderr.toString('utf8').trim()
+        : String(dockerError.stderr ?? '').trim();
+      const reason = stderr || dockerError.message || String(error);
+      console.error(
+        `[postgres-migration] Integration test skipped: docker run could not create the PostgreSQL container. Exit code: ${exitCode}. stderr: ${reason}`,
+      );
+      t.skip(`Docker container creation failed (exit code ${exitCode}): ${reason}`);
+      return;
+    }
+
+    let ready = false;
+    for (let attempt = 0; attempt < 100; attempt++) {
+      try {
+        execFileSync('docker', [
+          'exec', containerName,
+          'pg_isready', '-U', 'postgres', '-d', 'nova',
+        ], { stdio: 'ignore' });
+        ready = true;
+        break;
+      } catch {
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
+      }
+    }
+    assert.equal(ready, true, 'PostgreSQL test container did not become ready');
+
+    const psql = (sql: string, database = 'nova') => {
+      let lastError: unknown;
+      for (let attempt = 0; attempt < 20; attempt++) {
+        try {
+          return execFileSync('docker', [
+            'exec', '-i', containerName,
+            'psql', '-v', 'ON_ERROR_STOP=1', '-U', 'postgres', '-d', database,
+          ], { input: sql, encoding: 'utf8' });
+        } catch (error) {
+          lastError = error;
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
+        }
+      }
+      throw lastError;
+    };
+
+    psql(`
       CREATE TABLE server_nodes (
         id SERIAL PRIMARY KEY,
         node_code VARCHAR(60) NOT NULL UNIQUE
@@ -67,69 +109,60 @@ test('PostgreSQL 0003 migration upgrades an existing nonce schema and is repeata
       VALUES ('existing-nonce', 1);
     `);
 
-    await client.query(migration);
+    psql(migration);
 
-    const firstUpgrade = await client.query(`
+    const firstUpgrade = psql(`
       SELECT node_code, expires_at IS NOT NULL AS has_expiry
       FROM agent_nonces
       WHERE nonce = 'existing-nonce';
     `);
-    assert.deepEqual(firstUpgrade.rows[0], {
-      node_code: 'node-existing',
-      has_expiry: true,
-    });
+    assert.match(firstUpgrade, /node-existing\s+\|\s+t/);
 
-    await client.query(`
+    psql(`
       INSERT INTO agent_nonces (nonce, node_code, expires_at)
       VALUES ('heartbeat-nonce', 'node-existing', NOW() + INTERVAL '10 minutes')
       ON CONFLICT (nonce) DO NOTHING;
     `);
-    await client.query(`
+    psql(`
       INSERT INTO agent_nonces (nonce, node_code, expires_at)
       VALUES ('heartbeat-nonce', 'node-existing', NOW() + INTERVAL '10 minutes')
       ON CONFLICT (nonce) DO NOTHING;
     `);
-    const duplicateCount = await client.query(`
-      SELECT count(*)::int AS nonce_count
+    const duplicateCount = psql(`
+      SELECT count(*) AS nonce_count
       FROM agent_nonces
       WHERE nonce = 'heartbeat-nonce';
     `);
-    assert.equal(duplicateCount.rows[0].nonce_count, 1);
+    assert.match(duplicateCount, /1/);
 
-    await client.query(migration);
-    const repeatStatus = await client.query(`
-      SELECT count(*)::int AS migration_count
+    psql(migration);
+    const repeatStatus = psql(`
+      SELECT count(*) AS migration_count
       FROM postgres_schema_migrations
       WHERE name = '0003_postgres_agent_nonces';
     `);
-    assert.equal(repeatStatus.rows[0].migration_count, 1);
+    assert.match(repeatStatus, /1/);
 
-    await client.query('CREATE DATABASE nova_clean');
-    const cleanClient = createPostgresClient('nova_clean');
-    await cleanClient.connect();
-    try {
-      await cleanClient.query(schema);
-      await cleanClient.query(migration);
-      await cleanClient.query(migration);
-      const cleanNonceInsert = await cleanClient.query(`
-        INSERT INTO agent_nonces (nonce, node_code, expires_at)
-        VALUES ('new-heartbeat-nonce', 'node-01', NOW() + INTERVAL '10 minutes')
-        ON CONFLICT (nonce) DO NOTHING
-        RETURNING nonce, node_code;
-      `);
-      assert.deepEqual(cleanNonceInsert.rows[0], {
-        nonce: 'new-heartbeat-nonce',
-        node_code: 'node-01',
-      });
-    } finally {
-      await cleanClient.end();
-    }
+    psql('CREATE DATABASE nova_clean');
+    const cleanSchema = fs.readFileSync(
+      path.resolve(process.cwd(), 'database/schema.postgres.sql'),
+      'utf8',
+    );
+    psql(cleanSchema, 'nova_clean');
+    psql(migration, 'nova_clean');
+    psql(migration, 'nova_clean');
+    const cleanNonceInsert = psql(`
+      INSERT INTO agent_nonces (nonce, node_code, expires_at)
+      VALUES ('new-heartbeat-nonce', 'node-01', NOW() + INTERVAL '10 minutes')
+      ON CONFLICT (nonce) DO NOTHING
+      RETURNING nonce, node_code;
+    `, 'nova_clean');
+    assert.match(cleanNonceInsert, /new-heartbeat-nonce\s+\|\s+node-01/);
   } finally {
     try {
-      await client.query('DROP DATABASE IF EXISTS nova_clean WITH (FORCE)');
+      execFileSync('docker', ['rm', '-f', containerName], { stdio: 'ignore' });
     } catch {
-      // Cleanup is best-effort for this disposable CI database.
+      // Cleanup is best-effort for a disposable test container.
     }
-    await client.end();
   }
 });

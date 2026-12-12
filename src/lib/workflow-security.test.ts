@@ -97,6 +97,7 @@ test('P0: uploaded-version verifier checks the exact Version API response and ap
   assert.match(script, /buildWorkerVersionUrl\(accountId, workerName, versionId\)/);
   assert.match(script, /validateWorkerD1Binding\(bindings, expectedDatabaseId\)/);
   assert.match(script, /validateWorkerStorageBindings\(bindings, expectedStorage\)/);
+  assert.match(script, /validateWorkerSafetyFlags\(bindings\)/);
   assert.match(script, /endpoint: 'https:\/\/yplqkaoyrontgfqbkhud\.storage\.supabase\.co\/storage\/v1\/s3'/);
   assert.match(script, /bucket: 'nova-hosting-files-stg'/);
   assert.match(script, /if \(!versionId\?\.trim\(\)\)/);

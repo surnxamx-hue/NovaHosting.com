@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
  validateStagingSubdomainResponse, validateStagingSchedulesResponse,
- validateStagingZonesResponse, validateStagingRoutesResponse,
+ validateStagingZonesResponse, validateStagingRoutesResponse, validateStagingRouteCoverage,
 } from './staging-worker-runtime';
 test('accepts workers.dev disabled while Preview URLs remain enabled',()=>{
  assert.deepEqual(validateStagingSubdomainResponse({success:true,result:{enabled:false,previews_enabled:true}}),[]);
@@ -30,4 +30,9 @@ test('requires route array and rejects routes targeting the Staging Worker',()=>
  assert.ok(validateStagingRoutesResponse({success:true,result:[{id:'r1',pattern:'example.com/*',script:'nova-hosting-stg'}]}).length>0);
  assert.ok(validateStagingRoutesResponse({success:true,result:[{id:'r1'}]}).length>0);
  assert.ok(validateStagingRoutesResponse({success:true,result:{not:'an array'}}).length>0);
+});
+
+test('fails closed when no zones exist because zone-scoped route state is unconfirmed',()=>{
+ assert.ok(validateStagingRouteCoverage([]).some(x=>/unconfirmed/.test(x)));
+ assert.deepEqual(validateStagingRouteCoverage([{id:'zone-1'}]),[]);
 });

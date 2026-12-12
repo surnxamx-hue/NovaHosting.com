@@ -14,7 +14,7 @@ async function get(path: string): Promise<unknown> {
   if (!envelope || envelope.success !== true) throw new Error(`Cloudflare GET ${path} did not return success:true; refusing to continue.`);
   return payload;
 }
-const { validateStagingSubdomainResponse, validateStagingSchedulesResponse, validateStagingZonesResponse, validateStagingRoutesResponse } =
+const { validateStagingSubdomainResponse, validateStagingSchedulesResponse, validateStagingZonesResponse, validateStagingRoutesResponse, validateStagingRouteCoverage } =
   await import('../src/lib/staging-worker-runtime');
 const errors: string[] = [];
 const subdomainPath = `/accounts/${encodeURIComponent(accountId)}/workers/scripts/${encodeURIComponent(workerName)}/subdomain`;
@@ -29,6 +29,8 @@ do {
   const zones = validateStagingZonesResponse(zonesPayload, page);
   errors.push(...zones.errors);
   if (zones.errors.length || !zones.zones || zones.totalPages === undefined) break;
+  errors.push(...validateStagingRouteCoverage(zones.zones));
+  if (errors.length) break;
   totalPages = zones.totalPages;
   if (totalPages > 100) throw new Error('Cloudflare returned more than 100 zone pages; refusing incomplete route verification.');
   for (const zone of zones.zones) {

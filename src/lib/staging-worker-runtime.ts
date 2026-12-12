@@ -63,3 +63,11 @@ export function validateStagingRoutesResponse(payload: unknown, workerName = 'no
   }
   return errors;
 }
+
+/** A zone-scoped Routes API cannot verify route absence when no zones are enumerable. */
+export function validateStagingRouteCoverage(zones: unknown): string[] {
+  if (!Array.isArray(zones) || zones.length === 0) {
+    return ['Staging route state is unconfirmed: Cloudflare returned no zones, so no zone-scoped Worker Routes GET could be performed.'];
+  }
+  return [];
+}

@@ -1,5 +1,5 @@
 import { validateWorkerD1Binding } from '../src/lib/worker-binding';
-import { validateWorkerStorageBindings } from '../src/lib/worker-storage-binding';
+import { validateWorkerSafetyFlags, validateWorkerStorageBindings } from '../src/lib/worker-storage-binding';
 import {
   buildWorkerVersionUrl,
   cloudflareRequestSucceeded,
@@ -26,6 +26,7 @@ if (!versionId?.trim()) {
 
 const endpoint = buildWorkerVersionUrl(accountId, workerName, versionId);
 const response = await fetch(endpoint, {
+  method: 'GET',
   headers: { Authorization: `Bearer ${apiToken}` },
 });
 if (!response.ok) {
@@ -41,9 +42,10 @@ const bindings = getWorkerVersionBindings(payload);
 const errors = [
   ...validateWorkerD1Binding(bindings, expectedDatabaseId),
   ...validateWorkerStorageBindings(bindings, expectedStorage),
+  ...validateWorkerSafetyFlags(bindings),
 ];
 if (errors.length > 0) {
   for (const error of errors) console.error(error);
-  throw new Error('Refusing to continue: uploaded version has unsafe Staging D1 or Storage bindings.');
+  throw new Error('Refusing to continue: uploaded version has unsafe Staging D1, Storage, or safety-flag bindings.');
 }
-console.log('PASS: uploaded Staging Worker version has the approved D1 and Supabase Storage bindings; activation was not performed.');
+console.log('PASS: uploaded Staging Worker version has the approved D1, Supabase Storage, and disabled safety flags; activation was not performed.');

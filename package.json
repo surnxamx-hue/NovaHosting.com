@@ -16,7 +16,7 @@
     "db:migrate:remote": "wrangler d1 migrations apply nova-hosting --remote",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "tsx --test src/lib/*.test.ts src/server/*.test.ts",
+    "test": "tsx --test src/lib/*.test.ts src/server/*.test.ts src/lib/*.test.mjs",
     "migrate:pg": "tsx scripts/migrate-postgres.ts"
   },
   "dependencies": {

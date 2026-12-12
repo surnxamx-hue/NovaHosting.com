@@ -46,3 +46,18 @@ export function validateWorkerStorageBindings(
   }
   return errors;
 }
+
+
+/** Validate safety feature flags returned by the uploaded Worker's Version API. */
+export function validateWorkerSafetyFlags(bindings: unknown): string[] {
+  const errors: string[] = [];
+  for (const name of ['PAYMENTS_ENABLED', 'DNS_PROVISIONING_ENABLED', 'NODE_AGENT_ENABLED']) {
+    const actual = getPlainTextBinding(bindings, name);
+    if (actual === undefined) {
+      errors.push(`Worker Version is missing exactly one valid plain-text safety flag named ${name}.`);
+    } else if (actual !== 'false') {
+      errors.push(`Worker Version safety flag ${name} must be false.`);
+    }
+  }
+  return errors;
+}

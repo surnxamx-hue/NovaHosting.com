@@ -27,7 +27,7 @@ test('requires complete zone pagination metadata and valid zone IDs',()=>{
  assert.ok(validateStagingZonesResponse({success:true,result:[],result_info:{page:1,per_page:50,count:0,total_count:2,total_pages:1}}).errors.length>0);
  assert.ok(validateStagingZonesResponse({success:true,result:[{id:'zone-1'}],result_info:{page:1,per_page:50,count:1,total_count:51,total_pages:1}}).errors.length>0);
  assert.ok(validateStagingZonesResponse({success:true,result:[{id:'zone-1'}],result_info:{page:1,per_page:50,count:1,total_count:1,total_pages:2}}).errors.length>0);
- assert.ok(validateStagingZonesResponse({success:true,result:[{id:'zone-1'}],result_info:{page:2,per_page:50,count:1,total_count:51,total_pages:2}},2).errors.length>0);
+ assert.deepEqual(validateStagingZonesResponse({success:true,result:[{id:'zone-1'}],result_info:{page:2,per_page:50,count:1,total_count:51,total_pages:2}},2).errors,[]);
 });
 test('requires route array and rejects routes targeting the Staging Worker',()=>{
  assert.deepEqual(validateStagingRoutesResponse({success:true,result:[]}),[]);

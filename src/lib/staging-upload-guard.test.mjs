@@ -45,6 +45,6 @@ test('rejects a non-staging env selector', () => assert.ok(check(good(), 'produc
 
 test('parses JSONC comments and trailing commas before applying Staging resolution', async () => {
   const { parseJsonc } = await import('../../scripts/guard-staging-upload.mjs');
-  const parsed = parseJsonc('{\\n // top-level comment\\n "env": {"staging": {"vars": {"flag": "false",},},},\\n}');
+  const parsed = parseJsonc('{\n // top-level comment\n "env": {"staging": {"vars": {"flag": "false",},},},\n}');
   assert.equal(parsed.env.staging.vars.flag, 'false');
 });

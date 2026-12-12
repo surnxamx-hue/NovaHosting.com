@@ -17,4 +17,4 @@ if (errors.length > 0) {
   for (const error of errors) console.error(error);
   throw new Error('Refusing to continue: uploaded Version bindings, APP_URL, or secret binding names are not approved.');
 }
-console.log('PASS: uploaded Version API bindings, APP_URL, and secret binding names match the Staging allowlist. Routes, schedules, and workers.dev are checked separately through their own GET endpoints.');
+console.log('PASS: uploaded Version API bindings, APP_URL, and secret binding names match the Staging allowlist.');

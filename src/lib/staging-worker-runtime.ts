@@ -96,12 +96,16 @@ export function validateStagingWorkerDomainsResponse(
       !Number.isInteger(info.per_page) || (info.per_page as number) < 1 ||
       !Number.isInteger(info.count) || info.count !== result.length ||
       !Number.isInteger(info.total_count) || (info.total_count as number) < 0 ||
-      !Number.isInteger(info.total_pages) || (info.total_pages as number) < 0) {
+      (info.total_pages !== undefined && (!Number.isInteger(info.total_pages) || (info.total_pages as number) < 0))) {
     return { errors: ['Cloudflare Worker Domains GET response is missing a valid result array or pagination metadata.'] };
   }
   const perPage = info.per_page as number;
   const totalCount = info.total_count as number;
-  const totalPages = info.total_pages as number;
+  // Cloudflare omits total_pages on some empty account-level results; the zero-count page is complete.
+  if (info.total_pages === undefined && (totalCount !== 0 || result.length !== 0 || info.count !== 0 || expectedPage !== 1)) {
+    return { errors: ['Cloudflare Worker Domains GET response omitted pagination metadata for a non-empty result.'] };
+  }
+  const totalPages = info.total_pages === undefined ? 0 : info.total_pages as number;
   const expectedTotalPages = totalCount === 0 ? 0 : Math.ceil(totalCount / perPage);
   const expectedPageCount = totalCount === 0
     ? 0

@@ -137,3 +137,46 @@ test('P1: Report step avoids shell backtick command substitution', () => {
   assert.match(String(report.run), /\$VERSION_ID/);
   assert.match(String(report.run), /GITHUB_STEP_SUMMARY/);
 });
+
+const previewWorkflowPath = path.join(repoRoot, '.github', 'workflows', 'staging-worker-preview.yml');
+
+function loadPreviewWorkflow(): any {
+  const raw = fs.readFileSync(previewWorkflowPath, 'utf8');
+  return parse(raw);
+}
+
+test('staging-worker-preview.yml is manual-only and has no hidden automatic triggers', () => {
+  const doc = loadPreviewWorkflow();
+  const triggers = getTriggers(doc);
+  assert.ok(triggers, 'workflow must define an on: trigger');
+  assert.deepEqual(Object.keys(triggers), ['workflow_dispatch']);
+  assert.deepEqual(Object.keys(triggers.workflow_dispatch.inputs), ['confirm_staging']);
+  assert.equal(triggers.workflow_dispatch.inputs.confirm_staging.type, 'string');
+  assert.equal(triggers.workflow_dispatch.inputs.confirm_staging.required, true);
+});
+
+test('staging-worker-preview.yml validates Staging confirmation as the first step before checkout', () => {
+  const doc = loadPreviewWorkflow();
+  const jobs = Object.values(doc?.jobs ?? {}) as any[];
+  assert.ok(jobs.length > 0, 'workflow must define a job');
+  const steps = jobs.flatMap((job: any) => Array.isArray(job?.steps) ? job.steps : []);
+  assert.equal(steps[0]?.name, 'Confirm Staging branch and target');
+  assert.equal(steps[0].env.CONFIRM_STAGING, '${{ github.event.inputs.confirm_staging }}');
+  assert.equal(steps[0].env.CURRENT_REF, '${{ github.ref }}');
+  assert.match(String(steps[0].run), /"\\$CONFIRM_STAGING"\\s*=\\s*"staging"/);
+  assert.match(String(steps[0].run), /"\\$CURRENT_REF"\\s*=\\s*"refs\\/heads\\/staging"/);
+  assert.ok(steps.findIndex((step: any) => step.name === 'Checkout trusted Staging branch') > 0,
+    'checkout must occur after confirmation');
+});
+
+test('staging-worker-preview.yml has no workflow/job-level secret environment and no activation/deploy/migration commands', () => {
+  const doc = loadPreviewWorkflow();
+  assert.equal(doc.env, undefined, 'workflow-level env must not be present');
+  for (const [jobName, job] of Object.entries(doc.jobs ?? {}) as [string, any][]) {
+    assert.equal(job.env, undefined, `job-level env must not be present: ${jobName}`);
+  }
+  const steps = (Object.values(doc.jobs ?? {}) as any[])
+    .flatMap((job: any) => Array.isArray(job?.steps) ? job.steps : []);
+  const scripts = steps.map((step: any) => typeof step.run === 'string' ? step.run : '').join('\\n');
+  assert.doesNotMatch(scripts, /wrangler\\s+(?:versions\\s+deploy|deploy(?!\\s+--dry-run)|d1\\s+migrations\\s+apply)|\\brollback\\b|\\bactivate\\b/i);
+});

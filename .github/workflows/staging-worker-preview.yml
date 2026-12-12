@@ -36,11 +36,11 @@ jobs:
             exit 1
           }
 
-      - name: Checkout trusted Staging branch
-        uses: actions/checkout@v4
+      - name: Checkout trusted Staging branch (actions/checkout v4.2.2)
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - name: Setup Node.js (actions/setup-node v4.4.0)
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: "24"
           cache: npm

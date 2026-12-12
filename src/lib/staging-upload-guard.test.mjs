@@ -41,3 +41,10 @@ test('fails each unsafe feature flag', () => { for (const flag of ['PAYMENTS_ENA
 test('fails if feature flags are missing or boolean instead of string false', () => { for (const value of [undefined, false]) { const c = good(); if (value === undefined) delete (c).env.staging.vars.PAYMENTS_ENABLED; else (c).env.staging.vars.PAYMENTS_ENABLED = value; assert.ok(check(c).some(x => /PAYMENTS_ENABLED/.test(x))); } });
 test('CLI --var overrides are applied last and cannot silently redirect to Production', () => assert.ok(check(good(), 'staging', ['SUPABASE_S3_ENDPOINT:https://ekybszkrnywlzljkwzdi.storage.supabase.co/storage/v1/s3']).some(x => /ENDPOINT/.test(x))));
 test('rejects a non-staging env selector', () => assert.ok(check(good(), 'production').some(x => /--env staging/.test(x))));
+
+
+test('parses JSONC comments and trailing commas before applying Staging resolution', async () => {
+  const { parseJsonc } = await import('../../scripts/guard-staging-upload.mjs');
+  const parsed = parseJsonc('{\\n // top-level comment\\n "env": {"staging": {"vars": {"flag": "false",},},},\\n}');
+  assert.equal(parsed.env.staging.vars.flag, 'false');
+});

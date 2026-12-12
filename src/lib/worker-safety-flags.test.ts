@@ -17,9 +17,12 @@ test('rejects each safety flag when true', () => {
   }
 });
 
-test('rejects missing, duplicate, and non-plain-text safety flags', () => {
+test('rejects missing, duplicate, non-plain-text, and unexpected-value safety flags', () => {
   assert.ok(validateWorkerSafetyFlags(safe().slice(1)).some(error => error.includes('PAYMENTS_ENABLED')));
   assert.ok(validateWorkerSafetyFlags([...safe(), safe()[0]]).some(error => error.includes('PAYMENTS_ENABLED')));
+  const unexpectedValue = safe();
+  unexpectedValue[1]!.text = 'off';
+  assert.ok(validateWorkerSafetyFlags(unexpectedValue).some(error => error.includes('DNS_PROVISIONING_ENABLED')));
   const wrongType = safe();
   (wrongType[0] as any).type = 'secret_text';
   assert.ok(validateWorkerSafetyFlags(wrongType).some(error => error.includes('PAYMENTS_ENABLED')));

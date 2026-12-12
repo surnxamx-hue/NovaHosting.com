@@ -56,7 +56,7 @@ export function validateWorkerSafetyFlags(bindings: unknown): string[] {
     if (actual === undefined) {
       errors.push(`Worker Version is missing exactly one valid plain-text safety flag named ${name}.`);
     } else if (actual !== 'false') {
-      errors.push(`Worker Version safety flag ${name} must be false.`);
+      errors.push(`Worker Version safety flag ${name} must be exactly the string false.`);
     }
   }
   return errors;

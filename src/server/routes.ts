@@ -18,7 +18,7 @@ import {
   getServerSecret,
 } from './db';
 import { getRuntimeVariable } from './d1-runtime';
-import { requireRuntimeFeature } from './runtime-feature-flags';
+import { isRuntimeFeatureEnabled, requireRuntimeFeature } from './runtime-feature-flags';
 import {
   deleteObjectPrefix,
   copyTenantPath,
@@ -723,8 +723,8 @@ export function createApiRouter(): express.Router {
     const dnsProvisioningRoute =
       (routePath === '/portal/hosting' && method === 'POST') ||
       (routePath === '/portal/domains' && method === 'POST') ||
-      (/^\/portal\/domains\/\d+\/verify$/.test(routePath) && method === 'POST') ||
-      (/^\/portal\/domains\/\d+$/.test(routePath) && method === 'DELETE') ||
+      (/^\\/portal\\/domains\\/\\d+\\/verify$/.test(routePath) && method === 'POST') ||
+      (/^\\/portal\\/domains\\/\\d+$/.test(routePath) && method === 'DELETE') ||
       (routePath.startsWith('/portal/dns/') && isWrite);
 
     if (dnsProvisioningRoute) {
@@ -736,7 +736,7 @@ export function createApiRouter(): express.Router {
 
     const nodeAgentManagementRoute =
       (routePath === '/admin/nodes' && method === 'POST') ||
-      /^\/admin\/nodes\/\d+\/(?:agent-credential(?:\/rotate)?|service-restart)$/.test(routePath);
+      /^\\/admin\\/nodes\\/\\d+\\/(?:agent-credential(?:\\/rotate)?|service-restart)$/.test(routePath);
 
     if (routePath.startsWith('/agent/') || nodeAgentManagementRoute) {
       return requireRuntimeFeature(

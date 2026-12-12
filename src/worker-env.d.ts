@@ -10,6 +10,9 @@ declare global {
       CLOUDFLARE_API_TOKEN?: string;
       NODE_AGENT_SHARED_SECRET?: string;
       PAYMENT_WEBHOOK_SECRET?: string;
+      PAYMENTS_ENABLED?: string;
+      DNS_PROVISIONING_ENABLED?: string;
+      NODE_AGENT_ENABLED?: string;
       SUPABASE_S3_ENDPOINT?: string;
       SUPABASE_S3_REGION?: string;
       SUPABASE_S3_BUCKET?: string;

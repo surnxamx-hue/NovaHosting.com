@@ -1,4 +1,9 @@
 import { validateWorkerD1Binding } from '../src/lib/worker-binding';
+import {
+  buildWorkerVersionUrl,
+  cloudflareRequestSucceeded,
+  getWorkerVersionBindings,
+} from '../src/lib/cloudflare-worker-api';
 
 const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
 const apiToken = process.env.CLOUDFLARE_API_TOKEN;
@@ -7,42 +12,28 @@ const expectedDatabaseId = 'c736292f-95c3-48c9-bcdd-afa891c416f8';
 const versionId = process.argv[2];
 
 if (!accountId || !apiToken) {
-  throw new Error('Cloudflare staging verification credentials are missing.');
+  throw new Error('Cloudflare Staging verification credentials are missing.');
+}
+if (!versionId?.trim()) {
+  throw new Error('An uploaded Staging Worker Version ID is required; active settings are never queried by this upload-only verifier.');
 }
 
-// When a version ID is supplied, inspect the uploaded version (not the live
-// Worker settings) so an unsafe version is rejected before it receives traffic.
-const endpoint = versionId
-  ? `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/workers/workers/${encodeURIComponent(workerName)}/versions/${encodeURIComponent(versionId)}`
-  : `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/workers/scripts/${encodeURIComponent(workerName)}/settings`;
-
+const endpoint = buildWorkerVersionUrl(accountId, workerName, versionId);
 const response = await fetch(endpoint, {
   headers: { Authorization: `Bearer ${apiToken}` },
 });
-
 if (!response.ok) {
-  const target = versionId ? 'uploaded Staging Worker version' : 'active Staging Worker settings';
-  throw new Error(`Unable to verify ${target} (HTTP ${response.status}).`);
+  throw new Error(`Unable to verify uploaded Staging Worker version (HTTP ${response.status}).`);
 }
 
-const payload = await response.json() as {
-  success?: boolean;
-  result?: { bindings?: unknown };
-};
-
-if (payload.success !== true) {
-  throw new Error('Cloudflare did not confirm Staging Worker configuration.');
+const payload: unknown = await response.json();
+if (!cloudflareRequestSucceeded(payload)) {
+  throw new Error('Cloudflare did not confirm the uploaded Staging Worker version.');
 }
 
-const errors = validateWorkerD1Binding(payload.result?.bindings, expectedDatabaseId);
+const errors = validateWorkerD1Binding(getWorkerVersionBindings(payload), expectedDatabaseId);
 if (errors.length > 0) {
   for (const error of errors) console.error(error);
-  const target = versionId ? 'uploaded version' : 'active Worker';
-  throw new Error(`Refusing to continue: ${target} DB binding is unsafe.`);
+  throw new Error('Refusing to continue: uploaded version DB binding is unsafe.');
 }
-
-if (versionId) {
-  console.log('PASS: uploaded Staging Worker version has the approved Staging D1 binding; safe to activate.');
-} else {
-  console.log('PASS: active Staging Worker DB binding matches the approved Staging D1 database.');
-}
+console.log('PASS: uploaded Staging Worker version has exactly one approved Staging D1 binding; activation was not performed.');

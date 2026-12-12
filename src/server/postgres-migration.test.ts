@@ -4,15 +4,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 
-function dockerAvailable(): boolean {
-  try {
-    execFileSync('docker', ['info'], { stdio: 'ignore' });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 test('PostgreSQL schema and migration keep heartbeat nonce fields compatible', () => {
   const schema = fs.readFileSync(
     path.resolve(process.cwd(), 'database/schema.postgres.sql'),
@@ -33,7 +24,7 @@ test('PostgreSQL schema and migration keep heartbeat nonce fields compatible', (
   assert.match(migration, /0003_postgres_agent_nonces/);
 });
 
-test('PostgreSQL 0003 migration upgrades an existing nonce schema and is repeatable', { skip: !dockerAvailable() }, () => {
+test('PostgreSQL 0003 migration upgrades an existing nonce schema and is repeatable', (t) => {
   const containerName = `nova-pg-migration-${process.pid}`;
   const migration = fs.readFileSync(
     path.resolve(process.cwd(), 'database/postgres/migrations/0003_postgres_agent_nonces.sql'),
@@ -47,13 +38,30 @@ test('PostgreSQL 0003 migration upgrades an existing nonce schema and is repeata
   }
 
   try {
-    execFileSync('docker', [
-      'run', '-d',
-      '--name', containerName,
-      '-e', 'POSTGRES_PASSWORD=nova-test',
-      '-e', 'POSTGRES_DB=nova',
-      'postgres:16-alpine',
-    ], { stdio: 'ignore' });
+    try {
+      execFileSync('docker', [
+        'run', '-d',
+        '--name', containerName,
+        '-e', 'POSTGRES_PASSWORD=nova-test',
+        '-e', 'POSTGRES_DB=nova',
+        'postgres:16-alpine',
+      ], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    } catch (error) {
+      const dockerError = error as NodeJS.ErrnoException & {
+        status?: number | null;
+        stderr?: string | Buffer | null;
+      };
+      const exitCode = dockerError.status ?? 'unavailable';
+      const stderr = Buffer.isBuffer(dockerError.stderr)
+        ? dockerError.stderr.toString('utf8').trim()
+        : String(dockerError.stderr ?? '').trim();
+      const reason = stderr || dockerError.message || String(error);
+      console.error(
+        `[postgres-migration] Integration test skipped: docker run could not create the PostgreSQL container. Exit code: ${exitCode}. stderr: ${reason}`,
+      );
+      t.skip(`Docker container creation failed (exit code ${exitCode}): ${reason}`);
+      return;
+    }
 
     let ready = false;
     for (let attempt = 0; attempt < 100; attempt++) {

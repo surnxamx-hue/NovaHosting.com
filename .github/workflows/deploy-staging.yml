@@ -1,26 +1,21 @@
-name: Deploy Staging Worker
+name: Upload-only Staging Worker Version
 
 on:
   workflow_dispatch:
     inputs:
       confirm_staging:
-        description: "Type staging to confirm deploy target"
+        description: "Type staging to confirm upload target"
         required: true
         default: ""
         type: string
-      run_staging_migrations:
-        description: "Apply pending D1 migrations to the staging database before deploying"
-        required: false
-        default: false
-        type: boolean
 
 concurrency:
-  group: cloudflare-worker-staging
-  cancel-in-progress: true
+  group: cloudflare-worker-staging-upload
+  cancel-in-progress: false
 
 jobs:
-  deploy-staging:
-    name: Build & Deploy Staging Worker
+  upload-staging:
+    name: Build, Upload & Verify Staging Worker Version (no activation)
     runs-on: ubuntu-latest
     timeout-minutes: 25
     environment: staging
@@ -28,116 +23,172 @@ jobs:
       contents: read
 
     steps:
-      - name: Confirm staging only
+      - name: Confirm staging branch and target
         env:
           CONFIRM_STAGING: ${{ github.event.inputs.confirm_staging }}
           CURRENT_REF: ${{ github.ref }}
         run: |
           set -euo pipefail
-          if [ "$CONFIRM_STAGING" != "staging" ]; then
-            echo "Refusing deploy: confirm_staging must be exactly 'staging'"
-            exit 1
-          fi
-          # Explicit branch guard: staging workflow must not run from main/master
-          if [ "$CURRENT_REF" = "refs/heads/main" ] || [ "$CURRENT_REF" = "refs/heads/master" ]; then
-            echo "Refusing deploy from main/master via staging workflow"
-            exit 1
-          fi
-          # Staging deployment allowed only from the staging branch
-          if [ "$CURRENT_REF" != "refs/heads/staging" ]; then
-            echo "Refusing deploy: ref must be refs/heads/staging (got $CURRENT_REF)"
-            exit 1
-          fi
+          [ "$CONFIRM_STAGING" = "staging" ] || { echo "Refusing: confirm_staging must be exactly staging"; exit 1; }
+          [ "$CURRENT_REF" = "refs/heads/staging" ] || { echo "Refusing: workflow must run from refs/heads/staging"; exit 1; }
 
-      - name: Checkout
-        uses: actions/checkout@v4
+      - name: Checkout (actions/checkout v4.2.2)
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - name: Setup Node.js (actions/setup-node v4.4.0)
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: "24"
           cache: npm
 
       - name: Install dependencies
-        run: npm install --legacy-peer-deps
+        run: npm ci
 
       - name: Typecheck
         run: npm run lint
 
-      - name: Build production assets
+      - name: Tests
+        run: npm test
+
+      - name: Build assets
         run: npm run build
         env:
           NODE_ENV: production
 
-      - name: Validate staging configuration
+      - name: Validate Staging configuration
         env:
           STAGING_APP_URL: ${{ vars.STAGING_APP_URL }}
         run: npx tsx scripts/validate-staging-config.ts
 
-      - name: Apply staging D1 migrations
-        if: ${{ github.event.inputs.run_staging_migrations == 'true' }}
+      - name: Validate Staging-only credentials and prepare runtime secrets
         env:
+          CF_TOKEN_STAGING: ${{ secrets.CLOUDFLARE_API_TOKEN_STAGING }}
+          CF_ACCOUNT_ID_STAGING: ${{ vars.CLOUDFLARE_ACCOUNT_ID_STAGING }}
           STAGING_APP_URL: ${{ vars.STAGING_APP_URL }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_STAGING }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          set -euo pipefail
-          # Re-validate so migrations can only ever target the staging environment/database.
-          npx tsx scripts/validate-staging-config.ts
-          npx wrangler d1 migrations apply DB --env staging --remote
-
-      - name: Upload Staging Worker version without activating it
-        env:
-          STAGING_APP_URL: ${{ vars.STAGING_APP_URL }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_STAGING }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/wrangler-version-upload.jsonl
+          ADMIN_PASSCODE_STAGING: ${{ secrets.ADMIN_PASSCODE_STAGING }}
           NOVA_SESSION_SECRET_STAGING: ${{ secrets.NOVA_SESSION_SECRET_STAGING }}
+          CLOUDFLARE_DNS_API_TOKEN_STAGING: ${{ secrets.CLOUDFLARE_DNS_API_TOKEN_STAGING }}
+          NODE_AGENT_SHARED_SECRET_STAGING: ${{ secrets.NODE_AGENT_SHARED_SECRET_STAGING }}
+          PAYMENT_WEBHOOK_SECRET_STAGING: ${{ secrets.PAYMENT_WEBHOOK_SECRET_STAGING }}
+          SUPABASE_S3_ACCESS_KEY_ID_STAGING: ${{ secrets.SUPABASE_S3_ACCESS_KEY_ID_STAGING }}
+          SUPABASE_S3_SECRET_ACCESS_KEY_STAGING: ${{ secrets.SUPABASE_S3_SECRET_ACCESS_KEY_STAGING }}
+          STAGING_SUPABASE_S3_ENDPOINT: ${{ vars.STAGING_SUPABASE_S3_ENDPOINT }}
+          STAGING_SUPABASE_S3_REGION: ${{ vars.STAGING_SUPABASE_S3_REGION }}
+          STAGING_SUPABASE_S3_BUCKET: ${{ vars.STAGING_SUPABASE_S3_BUCKET }}
+          PRODUCTION_SUPABASE_S3_ENDPOINT: "https://ekybszkrnywlzljkwzdi.storage.supabase.co/storage/v1/s3"
         run: |
           set -euo pipefail
-          if [ -z "$NOVA_SESSION_SECRET_STAGING" ]; then
-            echo "Missing GitHub Environment secret: NOVA_SESSION_SECRET_STAGING"
-            exit 1
-          fi
-          trimmed_secret=$(printf '%s' "$NOVA_SESSION_SECRET_STAGING" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
-          if [ "$NOVA_SESSION_SECRET_STAGING" != "$trimmed_secret" ]; then
-            echo "NOVA_SESSION_SECRET_STAGING must not contain leading or trailing whitespace"
-            exit 1
-          fi
+          for name in CF_TOKEN_STAGING CF_ACCOUNT_ID_STAGING STAGING_APP_URL ADMIN_PASSCODE_STAGING NOVA_SESSION_SECRET_STAGING STAGING_SUPABASE_S3_ENDPOINT STAGING_SUPABASE_S3_REGION STAGING_SUPABASE_S3_BUCKET; do
+            if [ -z "${!name:-}" ]; then
+              echo "Missing required Staging GitHub Environment secret/variable: $name"
+              exit 1
+            fi
+          done
+          trimmed_session=$(printf '%s' "$NOVA_SESSION_SECRET_STAGING" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+          [ "$NOVA_SESSION_SECRET_STAGING" = "$trimmed_session" ] || { echo "NOVA_SESSION_SECRET_STAGING must not contain leading or trailing whitespace"; exit 1; }
           secret_bytes=$(printf '%s' "$NOVA_SESSION_SECRET_STAGING" | wc -c | tr -d ' ')
-          if [ "$secret_bytes" -lt 32 ]; then
-            echo "NOVA_SESSION_SECRET_STAGING must be at least 32 bytes"
+          [ "$secret_bytes" -ge 32 ] || { echo "NOVA_SESSION_SECRET_STAGING must be at least 32 bytes"; exit 1; }
+          case "$STAGING_SUPABASE_S3_ENDPOINT" in https://*) ;; *) echo "Staging S3 endpoint must use HTTPS"; exit 1 ;; esac
+          [ "$STAGING_SUPABASE_S3_ENDPOINT" != "$PRODUCTION_SUPABASE_S3_ENDPOINT" ] || {
+            echo "Staging S3 endpoint must be different from the Production endpoint"
+            exit 1
+          }
+          [ "$STAGING_SUPABASE_S3_BUCKET" = "nova-hosting-files-stg" ] || {
+            echo "STAGING_SUPABASE_S3_BUCKET must be exactly nova-hosting-files-stg"
+            exit 1
+          }
+          if { [ -n "$SUPABASE_S3_ACCESS_KEY_ID_STAGING" ] && [ -z "$SUPABASE_S3_SECRET_ACCESS_KEY_STAGING" ]; } || { [ -z "$SUPABASE_S3_ACCESS_KEY_ID_STAGING" ] && [ -n "$SUPABASE_S3_SECRET_ACCESS_KEY_STAGING" ]; }; then
+            echo "Set both Staging S3 credentials or leave both empty"
             exit 1
           fi
-          SECRETS_FILE="$(mktemp)"
-          trap 'rm -f "$SECRETS_FILE"' EXIT
+          if [ -n "$SUPABASE_S3_ACCESS_KEY_ID_STAGING" ]; then
+            echo "Staging S3 credentials supplied; storage features will be configured for the Staging bucket."
+          else
+            echo "Staging S3 credentials absent; object-storage features remain unavailable."
+          fi
+          umask 077
+          SECRETS_FILE="$RUNNER_TEMP/staging-runtime-secrets.json"
+          jq -n \
+            --arg admin "$ADMIN_PASSCODE_STAGING" \
+            --arg session "$NOVA_SESSION_SECRET_STAGING" \
+            --arg dns "$CLOUDFLARE_DNS_API_TOKEN_STAGING" \
+            --arg node "$NODE_AGENT_SHARED_SECRET_STAGING" \
+            --arg payment "$PAYMENT_WEBHOOK_SECRET_STAGING" \
+            --arg s3id "$SUPABASE_S3_ACCESS_KEY_ID_STAGING" \
+            --arg s3secret "$SUPABASE_S3_SECRET_ACCESS_KEY_STAGING" \
+            '{ADMIN_PASSCODE:$admin,NOVA_SESSION_SECRET:$session,CLOUDFLARE_API_TOKEN:$dns,NODE_AGENT_SHARED_SECRET:$node,PAYMENT_WEBHOOK_SECRET:$payment,SUPABASE_S3_ACCESS_KEY_ID:$s3id,SUPABASE_S3_SECRET_ACCESS_KEY:$s3secret} | with_entries(select(.value != ""))' > "$SECRETS_FILE"
           chmod 600 "$SECRETS_FILE"
-          jq -n --arg secret "$NOVA_SESSION_SECRET_STAGING" '{NOVA_SESSION_SECRET: $secret}' > "$SECRETS_FILE"
-          rm -f "$WRANGLER_OUTPUT_FILE_PATH"
-          npx wrangler versions upload --env staging --var "APP_URL:${STAGING_APP_URL}" --secrets-file "$SECRETS_FILE"
-          VERSION_ID="$(jq -r 'select(.type == "version-upload") | .version_id' "$WRANGLER_OUTPUT_FILE_PATH" | tail -n 1)"
-          if [ -z "$VERSION_ID" ] || [ "$VERSION_ID" = "null" ]; then
-            echo "Unable to read the uploaded Staging Worker version ID"
-            exit 1
-          fi
-          echo "STAGING_WORKER_VERSION_ID=$VERSION_ID" >> "$GITHUB_ENV"
+          echo "STAGING_RUNTIME_SECRETS_FILE=$SECRETS_FILE" >> "$GITHUB_ENV"
 
-      - name: Verify uploaded Staging Worker D1 binding before activation
+      - name: Upload Staging Worker version without activation
+        id: upload
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_STAGING }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: npx tsx scripts/verify-staging-worker-binding.ts "$STAGING_WORKER_VERSION_ID"
-
-      - name: Activate verified Staging Worker version
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_STAGING }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID_STAGING }}
+          WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/wrangler-version-upload.jsonl
+          STAGING_APP_URL: ${{ vars.STAGING_APP_URL }}
+          STAGING_SUPABASE_S3_ENDPOINT: ${{ vars.STAGING_SUPABASE_S3_ENDPOINT }}
+          STAGING_SUPABASE_S3_REGION: ${{ vars.STAGING_SUPABASE_S3_REGION }}
+          STAGING_SUPABASE_S3_BUCKET: ${{ vars.STAGING_SUPABASE_S3_BUCKET }}
         run: |
           set -euo pipefail
-          npx wrangler versions deploy "$STAGING_WORKER_VERSION_ID@100%" --env staging --yes
+          rm -f "$WRANGLER_OUTPUT_FILE_PATH"
+          npx wrangler versions upload --env staging \
+            --var "APP_URL:$STAGING_APP_URL" \
+            --var "SUPABASE_S3_ENDPOINT:$STAGING_SUPABASE_S3_ENDPOINT" \
+            --var "SUPABASE_S3_REGION:$STAGING_SUPABASE_S3_REGION" \
+            --var "SUPABASE_S3_BUCKET:$STAGING_SUPABASE_S3_BUCKET" \
+            --secrets-file "$STAGING_RUNTIME_SECRETS_FILE"
+          VERSION_ID="$(jq -r 'select(.type == "version-upload") | .version_id' "$WRANGLER_OUTPUT_FILE_PATH" | tail -n 1)"
+          [ -n "$VERSION_ID" ] && [ "$VERSION_ID" != "null" ] || {
+            echo "Unable to read uploaded Staging Worker Version ID"
+            exit 1
+          }
+          echo "version_id=$VERSION_ID" >> "$GITHUB_OUTPUT"
 
-      - name: Verify active Staging Worker D1 binding after activation
+      - name: Verify uploaded Version uses only the approved Staging D1 binding
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_STAGING }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: npx tsx scripts/verify-staging-worker-binding.ts
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID_STAGING }}
+          VERSION_ID: ${{ steps.upload.outputs.version_id }}
+        run: |
+          set -euo pipefail
+          npx tsx scripts/verify-staging-worker-binding.ts "$VERSION_ID"
+
+      - name: Save verified Version ID artifact
+        env:
+          VERSION_ID: ${{ steps.upload.outputs.version_id }}
+        run: |
+          set -euo pipefail
+          printf '%s\n' "$VERSION_ID" > "$RUNNER_TEMP/verified-staging-version.txt"
+
+      - name: Publish verified Version ID artifact (actions/upload-artifact v4.6.2)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: verified-staging-version-${{ github.run_id }}
+          path: ${{ runner.temp }}/verified-staging-version.txt
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Report uploaded Version (not activated)
+        env:
+          VERSION_ID: ${{ steps.upload.outputs.version_id }}
+        run: |
+          {
+            printf '%s\n' \
+              "## Staging version uploaded and verified" \
+              "" \
+              "- Worker: nova-hosting-stg" \
+              "- Version ID: $VERSION_ID" \
+              "- Activation: not performed" \
+              "- Migrations: not performed"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Cleanup temporary Staging files
+        if: always()
+        shell: bash
+        run: |
+          rm -f \
+            "$RUNNER_TEMP/staging-runtime-secrets.json" \
+            "$RUNNER_TEMP/wrangler-version-upload.jsonl" \
+            "$RUNNER_TEMP/verified-staging-version.txt"

@@ -30,10 +30,20 @@ export function validateStagingZonesResponse(payload: unknown, expectedPage = 1)
       !Number.isInteger(info.page) || info.page !== expectedPage ||
       !Number.isInteger(info.per_page) || (info.per_page as number) < 1 ||
       !Number.isInteger(info.count) || info.count !== envelope.result.length ||
-      !Number.isInteger(info.total_count) || (info.total_count as number) < envelope.result.length ||
-      !Number.isInteger(info.total_pages) || (info.total_pages as number) < 0 ||
-      ((info.total_pages as number) === 0 && info.total_count !== 0)) {
+      !Number.isInteger(info.total_count) || (info.total_count as number) < 0 ||
+      !Number.isInteger(info.total_pages) || (info.total_pages as number) < 0) {
     return { errors: ['Cloudflare Zones GET response is missing result array or pagination metadata.'] };
+  }
+  const totalCount = info.total_count as number;
+  const perPage = info.per_page as number;
+  const totalPages = info.total_pages as number;
+  const expectedTotalPages = totalCount === 0 ? 0 : Math.ceil(totalCount / perPage);
+  const expectedPageCount = totalCount === 0
+    ? 0
+    : Math.min(perPage, Math.max(0, totalCount - ((expectedPage - 1) * perPage)));
+  if (totalPages !== expectedTotalPages || expectedPage > Math.max(1, totalPages) ||
+      info.count !== expectedPageCount || envelope.result.length !== expectedPageCount) {
+    return { errors: ['Cloudflare Zones GET response pagination metadata does not match the requested page or total zone count.'] };
   }
   const zones: Array<{ id: string }> = [];
   for (const item of envelope.result) {
@@ -43,7 +53,7 @@ export function validateStagingZonesResponse(payload: unknown, expectedPage = 1)
     }
     zones.push({ id: zone.id });
   }
-  return { errors: [], zones, totalPages: info.total_pages as number };
+  return { errors: [], zones, totalPages };
 }
 export function validateStagingRoutesResponse(payload: unknown, workerName = 'nova-hosting-stg'): string[] {
   const result = getResult(payload);

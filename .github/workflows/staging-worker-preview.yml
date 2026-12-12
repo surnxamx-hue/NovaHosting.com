@@ -138,7 +138,7 @@ jobs:
             url.pathname !== '/' ||
             url.search ||
             url.hash ||
-            !/^[a-f0-9]+-nova-hosting-stg\\.somwang4874\\.workers\\.dev$/.test(hostname)
+            !/^[a-f0-9]+-nova-hosting-stg\.somwang4874\.workers\\.dev$/.test(hostname)
           ) {
             throw new Error('Cloudflare returned a Worker Preview URL outside the pinned Staging Cloudflare account host pattern.');
           }

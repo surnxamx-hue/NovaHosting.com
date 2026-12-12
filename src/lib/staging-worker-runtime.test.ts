@@ -52,7 +52,7 @@ const workerDomainsPage = (result: unknown[], page: number, totalCount: number, 
  result_info:{page,per_page:perPage,count:result.length,total_count:totalCount,total_pages:totalCount === 0 ? 0 : Math.ceil(totalCount/perPage)},
 });
 test('Worker Domains API: zero custom domains passes',()=>{
- assert.deepEqual(validateStagingWorkerDomainsResponse(workerDomainsPage([],1,0)),{errors:[],totalPages:0,matchingDomains:0});
+ assert.deepEqual(validateStagingWorkerDomainsResponse({success:true,result:[],result_info:{page:1,per_page:100,count:0,total_count:0}}),{errors:[],totalPages:0,matchingDomains:0});
 });
 test('Worker Domains API: one domain targeting nova-hosting-stg fails for its environment',()=>{
  const result=validateStagingWorkerDomainsResponse(workerDomainsPage([workerDomain('nova-hosting-stg','production')],1,1));
@@ -80,6 +80,7 @@ test('Worker Domains API: rejects incomplete or inconsistent pagination',()=>{
  assert.ok(validateStagingWorkerDomainsResponse(workerDomainsPage([workerDomain()],1,51),1).errors.length>0);
  assert.ok(validateStagingWorkerDomainsResponse({...workerDomainsPage([],1,0),result_info:{page:1,per_page:50,count:0,total_count:0,total_pages:1}},1).errors.length>0);
  assert.ok(validateStagingWorkerDomainsResponse(workerDomainsPage([],2,0),2).errors.length>0);
+ assert.ok(validateStagingWorkerDomainsResponse({success:true,result:[workerDomain()],result_info:{page:1,per_page:50,count:1,total_count:1}},1).errors.length>0);
  assert.ok(validateStagingWorkerDomainsResponse({...workerDomainsPage([],1,0),result_info:{page:1,per_page:50,count:1,total_count:0,total_pages:0}},1).errors.length>0);
 });
 test('Worker Domains API: HTTP 4xx and 5xx fail closed',()=>{

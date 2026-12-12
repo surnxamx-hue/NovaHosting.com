@@ -148,11 +148,7 @@ jobs:
           STAGING_SUPABASE_S3_BUCKET: ${{ vars.STAGING_SUPABASE_S3_BUCKET }}
         run: |
           set -euo pipefail
-          node scripts/guard-staging-upload.mjs --env staging --config wrangler.jsonc \\
-            --var "APP_URL:$STAGING_APP_URL" \\
-            --var "SUPABASE_S3_ENDPOINT:$STAGING_SUPABASE_S3_ENDPOINT" \\
-            --var "SUPABASE_S3_REGION:$STAGING_SUPABASE_S3_REGION" \\
-            --var "SUPABASE_S3_BUCKET:$STAGING_SUPABASE_S3_BUCKET"
+          node scripts/guard-staging-upload.mjs --env staging --config wrangler.jsonc --var "APP_URL:$STAGING_APP_URL" --var "SUPABASE_S3_ENDPOINT:$STAGING_SUPABASE_S3_ENDPOINT" --var "SUPABASE_S3_REGION:$STAGING_SUPABASE_S3_REGION" --var "SUPABASE_S3_BUCKET:$STAGING_SUPABASE_S3_BUCKET"
 
       - name: Upload Staging Worker version without activation
         id: upload

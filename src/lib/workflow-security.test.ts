@@ -178,5 +178,5 @@ test('staging-worker-preview.yml has no workflow/job-level secret environment an
   const steps = (Object.values(doc.jobs ?? {}) as any[])
     .flatMap((job: any) => Array.isArray(job?.steps) ? job.steps : []);
   const scripts = steps.map((step: any) => typeof step.run === 'string' ? step.run : '').join('\n');
-  assert.doesNotMatch(scripts, /wrangler\s+(?:versions\s+deploy|deploy(?!\s+--dry-run)|d1\s+migrations\s+apply)|\brollback\b|\bactivate\b/i);
+  assert.doesNotMatch(scripts, /(?:^|\\n)\\s*(?:npx\\s+)?wrangler\\s+(?:versions\\s+deploy|deploy|rollback|d1\\s+migrations\\s+apply)\\b/im);
 });

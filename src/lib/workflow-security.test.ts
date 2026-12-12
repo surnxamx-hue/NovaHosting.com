@@ -298,3 +298,39 @@ test('deploy-worker.yml retains the existing Cloudflare Worker deploy action and
   assert.equal(deploy.with?.apiToken, '${{ secrets.CLOUDFLARE_API_TOKEN }}');
   assert.equal(deploy.with?.accountId, '${{ secrets.CLOUDFLARE_ACCOUNT_ID }}');
 });
+
+test('Staging upload workflows validate APP_URL and run the static guard before any upload', () => {
+  const deploySteps = getSteps(loadWorkflow());
+  const deployValidator = deploySteps.findIndex((step: any) => step.name === 'Validate Staging configuration');
+  const deployGuard = deploySteps.findIndex((step: any) => step.name === 'Static Staging upload guard (pre-upload only)');
+  const deployUpload = deploySteps.findIndex((step: any) => typeof step.run === 'string' && /wrangler versions upload/.test(step.run));
+  assert.ok(deployValidator >= 0 && deployValidator < deployGuard && deployGuard < deployUpload);
+  assert.equal(deploySteps[deployValidator].env.STAGING_APP_URL, '${{ vars.STAGING_APP_URL }}');
+  assert.match(String(deploySteps[deployGuard].run), /APP_URL:\$STAGING_APP_URL/);
+
+  const previewSteps = (Object.values(loadPreviewWorkflow().jobs ?? {}) as any[])
+    .flatMap((job: any) => Array.isArray(job?.steps) ? job.steps : []);
+  const previewValidator = previewSteps.findIndex((step: any) => step.name === 'Validate Staging configuration');
+  const previewGuard = previewSteps.findIndex((step: any) => step.name === 'Static Staging upload guard (pre-upload only)');
+  const previewUpload = previewSteps.findIndex((step: any) => step.id === 'worker-preview');
+  assert.ok(previewValidator >= 0 && previewValidator < previewGuard && previewGuard < previewUpload);
+  assert.equal(previewSteps[previewValidator].env.STAGING_APP_URL, '${{ vars.STAGING_APP_URL }}');
+  assert.match(String(previewGuard >= 0 ? previewSteps[previewGuard].run : ''), /APP_URL:\$STAGING_APP_URL/);
+});
+
+test('Staging upload workflows run the GET-only runtime verifier after upload and before live smoke tests', () => {
+  const deploySteps = getSteps(loadWorkflow());
+  const deployUpload = deploySteps.findIndex((step: any) => typeof step.run === 'string' && /wrangler versions upload/.test(step.run));
+  const deployRuntime = deploySteps.findIndex((step: any) => step.name === 'Verify Cloudflare Staging runtime routing with GET-only API calls');
+  const deployVersion = deploySteps.findIndex((step: any) => step.name === 'Verify uploaded Version uses only the approved Staging D1 binding');
+  assert.ok(deployUpload >= 0 && deployRuntime > deployUpload && deployVersion > deployRuntime);
+  assert.equal(deploySteps[deployRuntime].env.CLOUDFLARE_API_TOKEN, '${{ secrets.CLOUDFLARE_API_TOKEN_STAGING }}');
+  assert.equal(deploySteps[deployRuntime].env.CLOUDFLARE_ACCOUNT_ID, '${{ vars.CLOUDFLARE_ACCOUNT_ID_STAGING }}');
+
+  const previewSteps = (Object.values(loadPreviewWorkflow().jobs ?? {}) as any[])
+    .flatMap((job: any) => Array.isArray(job?.steps) ? job.steps : []);
+  const previewUpload = previewSteps.findIndex((step: any) => step.id === 'worker-preview');
+  const previewRuntime = previewSteps.findIndex((step: any) => step.name === 'Verify Cloudflare Staging runtime routing with GET-only API calls');
+  const previewSmoke = previewSteps.findIndex((step: any) => step.name === 'Live Cloudflare Access-protected Worker Preview smoke tests (GET only)');
+  assert.ok(previewUpload >= 0 && previewRuntime > previewUpload && previewSmoke > previewRuntime);
+});

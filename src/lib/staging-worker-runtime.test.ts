@@ -19,6 +19,7 @@ test('requires schedules array and rejects any cron schedule',()=>{
 });
 test('requires complete zone pagination metadata and valid zone IDs',()=>{
  assert.deepEqual(validateStagingZonesResponse({success:true,result:[],result_info:{total_pages:0}}).errors,[]);
+ assert.deepEqual(validateStagingZonesResponse({success:true,result:[{id:'zone-1'}],result_info:{total_pages:1}}).zones,[{id:'zone-1'}]);
  assert.ok(validateStagingZonesResponse({success:true,result:[]}).errors.length>0);
  assert.ok(validateStagingZonesResponse({success:true,result:[{}],result_info:{total_pages:1}}).errors.length>0);
 });
@@ -26,4 +27,5 @@ test('requires route array and rejects routes targeting the Staging Worker',()=>
  assert.deepEqual(validateStagingRoutesResponse({success:true,result:[]}),[]);
  assert.ok(validateStagingRoutesResponse({success:true,result:[{id:'r1',pattern:'example.com/*',script:'nova-hosting-stg'}]}).length>0);
  assert.ok(validateStagingRoutesResponse({success:true,result:[{id:'r1'}]}).length>0);
+ assert.ok(validateStagingRoutesResponse({success:true,result:{not:'an array'}}).length>0);
 });

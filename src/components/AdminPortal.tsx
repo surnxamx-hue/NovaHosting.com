@@ -29,6 +29,7 @@ import { NodeUtilizationBars } from './Charts';
 import { NodeHealthVisualizer, type PollIntervalMs } from './NodeHealthVisualizer';
 import { NovaLogo } from './NovaLogo';
 import { type Locale, t as tr } from '../i18n/translations';
+import { navigateDocument } from '../routing';
 
 type AdminTab =
   | 'dashboard'
@@ -92,7 +93,7 @@ export function AdminPortal({
   onLogout: () => void;
   onNotify: (type: 'success' | 'error' | 'info', title: string, detail?: string) => void;
 }) {
-  const [tab, setTab] = useState<AdminTab>('dashboard');
+  const tab = (window.location.pathname.split('/')[2] || 'dashboard') as AdminTab;
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   const [stats, setStats] = useState<Record<string, number>>({});
@@ -366,7 +367,7 @@ export function AdminPortal({
                 key={item.id}
                 type="button"
                 onClick={() => {
-                  setTab(item.id);
+                  navigateDocument(`/admin/${item.id}`);
                   setMobileNavOpen(false);
                 }}
                 className={`w-full flex items-center gap-3 border-l-[3px] px-3 py-2.5 rounded-lg text-xs font-medium transition-all whitespace-nowrap ${

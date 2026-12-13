@@ -5,6 +5,7 @@ import type { User } from '../types';
 import { type Locale, t } from '../i18n/translations';
 import { SmartImage } from './SmartImage';
 import { NovaLogo } from './NovaLogo';
+import { navigateDocument } from '../routing';
 
 export function AuthView({
   initialMode,
@@ -21,7 +22,7 @@ export function AuthView({
   onSuccess: (user: User) => void;
   onNotify: (type: 'success' | 'error' | 'info', title: string, detail?: string) => void;
 }) {
-  const [mode, setMode] = useState<'login' | 'register' | 'admin' | 'forgot'>(initialMode);
+  const [mode, setMode] = useState<'login' | 'register' | 'admin' | 'forgot'>(() => window.location.pathname === '/forgot-password' ? 'forgot' : initialMode);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
@@ -273,7 +274,7 @@ export function AuthView({
               </button>
               <button
                 type="button"
-                onClick={() => setMode('register')}
+                onClick={() => navigateDocument('/register')}
                 className={`py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
                   mode === 'register'
                     ? 'bg-white dark:bg-[#1B2233] text-slate-900 dark:text-white shadow-sm'
@@ -284,7 +285,7 @@ export function AuthView({
               </button>
               <button
                 type="button"
-                onClick={() => setMode('admin')}
+                onClick={() => navigateDocument('/admin-login')}
                 className={`py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
                   mode === 'admin'
                     ? 'bg-white dark:bg-[#1B2233] text-slate-900 dark:text-white shadow-sm'
@@ -349,7 +350,7 @@ export function AuthView({
                   </label>
                   <button
                     type="button"
-                    onClick={() => setMode('forgot')}
+                    onClick={() => navigateDocument('/forgot-password')}
                     className="text-blue-600 dark:text-blue-400 hover:underline"
                   >
                     {t(lang, 'ลืมรหัสผ่าน?', 'Forgot password?')}

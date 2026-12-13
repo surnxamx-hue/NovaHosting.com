@@ -80,7 +80,7 @@ export default function App() {
       {authReady && route.area === 'customer' && user && <CustomerPortal user={user} isDark={isDark} lang={lang} initialTab={route.tab}
         onToggleTheme={() => {}} onToggleLang={toggleLang}
         onSwitchAdmin={() => navigateDocument('/admin/dashboard')} onOpenPublic={() => navigateDocument('/')} onLogout={handleLogout} onNotify={notify} />}
-      {authReady && route.area === 'admin' && user && <AdminPortal user={user} isDark={isDark} lang={lang}
+      {authReady && route.area === 'admin' && user && <AdminPortal initialTab={route.tab} user={user} isDark={isDark} lang={lang}
         onToggleTheme={() => {}} onToggleLang={toggleLang}
         onSwitchCustomer={() => navigateDocument('/portal/overview')} onOpenPublic={() => navigateDocument('/')} onLogout={handleLogout} onNotify={notify} />}
       {authReady && route.area === 'not-found' && <main className="min-h-screen grid place-items-center text-center text-slate-300"><div><h1 className="text-2xl font-semibold">404</h1><p className="mt-2">Page not found</p><a className="mt-4 inline-block text-cyan-400" href="/">Return home</a></div></main>}

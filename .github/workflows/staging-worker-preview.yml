@@ -69,9 +69,16 @@ jobs:
       - name: Static Staging upload guard (pre-upload only)
         env:
           STAGING_APP_URL: ${{ vars.STAGING_APP_URL }}
+          STAGING_SUPABASE_S3_ENDPOINT: ${{ vars.STAGING_SUPABASE_S3_ENDPOINT }}
+          STAGING_SUPABASE_S3_REGION: ${{ vars.STAGING_SUPABASE_S3_REGION }}
+          STAGING_SUPABASE_S3_BUCKET: ${{ vars.STAGING_SUPABASE_S3_BUCKET }}
         run: |
           set -euo pipefail
-          node scripts/guard-staging-upload.mjs --env staging --config wrangler.jsonc --var "APP_URL:$STAGING_APP_URL"
+          node scripts/guard-staging-upload.mjs --env staging --config wrangler.jsonc \
+            --var "APP_URL:$STAGING_APP_URL" \
+            --var "SUPABASE_S3_ENDPOINT:$STAGING_SUPABASE_S3_ENDPOINT" \
+            --var "SUPABASE_S3_REGION:$STAGING_SUPABASE_S3_REGION" \
+            --var "SUPABASE_S3_BUCKET:$STAGING_SUPABASE_S3_BUCKET"
 
       - name: Upload non-activating Staging Worker test version
         id: worker-preview
@@ -132,7 +139,13 @@ jobs:
           rm -f "$WRANGLER_OUTPUT_FILE_PATH"
 
           # Upload creates a version URL but does not activate or route traffic to it.
-          npx wrangler versions upload --env staging --var "APP_URL:$STAGING_APP_URL" --secrets-file "$SECRETS_FILE" --message "CI non-activating Staging test version at $GITHUB_SHA"
+          npx wrangler versions upload --env staging \
+            --var "APP_URL:$STAGING_APP_URL" \
+            --var "SUPABASE_S3_ENDPOINT:$STAGING_SUPABASE_S3_ENDPOINT" \
+            --var "SUPABASE_S3_REGION:$STAGING_SUPABASE_S3_REGION" \
+            --var "SUPABASE_S3_BUCKET:$STAGING_SUPABASE_S3_BUCKET" \
+            --secrets-file "$SECRETS_FILE" \
+            --message "CI non-activating Staging test version at $GITHUB_SHA"
 
           VERSION_ID="$(jq -er 'select(.type == "version-upload") | .version_id' "$WRANGLER_OUTPUT_FILE_PATH" | tail -n 1)"
           PREVIEW_URL="$(jq -er 'select(.type == "version-upload") | .preview_url' "$WRANGLER_OUTPUT_FILE_PATH" | tail -n 1)"

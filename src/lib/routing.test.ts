@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { resolveNovaRoute } from '../routing';
+import { resolveNovaRoute } from '../routing.ts';
 
 test('resolves public and authentication document routes', () => {
   assert.deepEqual(resolveNovaRoute('/'), { area: 'public' });

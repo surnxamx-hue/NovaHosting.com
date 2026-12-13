@@ -585,7 +585,7 @@ export function CustomerPortal({
             </button>
             <button
               type="button"
-              onClick={() => setTab('settings')}
+              onClick={() => navigateDocument('/portal/settings')}
               aria-label={tr(lang, 'ตั้งค่าบัญชี', 'Account settings')}
               className="grid h-10 w-10 place-items-center rounded-lg bg-indigo-100 text-xs font-bold text-[#1b2b4d]"
             >
@@ -695,7 +695,7 @@ export function CustomerPortal({
                     </div>
                     <div className="inline-flex rounded-lg border border-[#2b3a54] bg-[#18243a] p-1 text-[10px]">
                       <span className="rounded-md bg-[#34466d] px-2.5 py-1 text-white">{tr(lang, '7 วัน', '7 days')}</span>
-                      <button type="button" onClick={() => setTab('usage')} className="px-2.5 py-1 text-slate-400 hover:text-white">{tr(lang, 'ดูสถิติ', 'Details')}</button>
+                      <button type="button" onClick={() => navigateDocument('/portal/usage')} className="px-2.5 py-1 text-slate-400 hover:text-white">{tr(lang, 'ดูสถิติ', 'Details')}</button>
                     </div>
                   </div>
                   <div className="mt-6 min-h-[245px]">
@@ -713,7 +713,7 @@ export function CustomerPortal({
                       <h2 className="text-sm font-semibold text-white">{tr(lang, 'สถานะเซิร์ฟเวอร์', 'Server status')}</h2>
                       <p className="mt-1 text-[10px] text-slate-400">{tr(lang, 'โหนดที่ให้บริการเว็บไซต์ของคุณ', 'Nodes serving your websites')}</p>
                     </div>
-                    <button type="button" onClick={() => setTab('hosting')} className="text-[10px] text-indigo-300 hover:text-white">
+                    <button type="button" onClick={() => navigateDocument('/portal/hosting')} className="text-[10px] text-indigo-300 hover:text-white">
                       {tr(lang, 'ดูทั้งหมด →', 'View all →')}
                     </button>
                   </div>
@@ -752,7 +752,7 @@ export function CustomerPortal({
                       <h2 className="text-sm font-semibold text-white">{tr(lang, 'เว็บไซต์ของคุณ', 'Your websites')}</h2>
                       <p className="mt-1 text-[10px] text-slate-400">{tr(lang, 'ติดตามและจัดการโปรเจกต์ที่โฮสต์', 'Monitor and manage your hosted projects')}</p>
                     </div>
-                    <button type="button" onClick={() => setTab('websites')} className="text-[10px] text-indigo-300 hover:text-white">
+                    <button type="button" onClick={() => navigateDocument('/portal/websites')} className="text-[10px] text-indigo-300 hover:text-white">
                       {tr(lang, 'ทั้งหมด →', 'View all →')}
                     </button>
                   </div>
@@ -761,7 +761,7 @@ export function CustomerPortal({
                       <button
                         key={website.id}
                         type="button"
-                        onClick={() => setTab('websites')}
+                        onClick={() => navigateDocument('/portal/websites')}
                         className="flex w-full items-center justify-between gap-3 py-3 text-left"
                       >
                         <span className="min-w-0">
@@ -791,7 +791,7 @@ export function CustomerPortal({
                   <p className="mt-1 text-xs text-slate-300">{formatTraffic(totalDiskUsedMb)} {tr(lang, 'พื้นที่ใช้งาน', 'storage used')}</p>
                   <button
                     type="button"
-                    onClick={() => setTab('billing')}
+                    onClick={() => navigateDocument('/portal/billing')}
                     className="mt-5 w-full rounded-lg border border-indigo-200/20 bg-white/10 px-3 py-2.5 text-xs font-semibold text-white transition hover:bg-white/15"
                   >
                     {tr(lang, 'ดูแพ็กเกจและบิล', 'View plan and billing')}

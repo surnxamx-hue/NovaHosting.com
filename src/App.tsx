@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { apiRequest, setAuthToken } from './api/client';
+import { apiRequest, getAuthToken, setAuthToken } from './api/client';
 import type { StoragePoolSummary, ToastMessage, User } from './types';
 import { type Locale, t } from './i18n/translations';
 import { ToastStack } from './components/ToastStack';
@@ -8,181 +8,83 @@ import './gonova-orbit.css';
 import { AuthView } from './components/AuthView';
 import { CustomerPortal } from './components/CustomerPortal';
 import { AdminPortal } from './components/AdminPortal';
-
-type AppView = 'public' | 'auth' | 'customer' | 'admin';
+import { navigateDocument, resolveNovaRoute } from './routing';
 
 export default function App() {
-  const [view, setView] = useState<AppView>('public');
-  const [authMode, setAuthMode] = useState<'login' | 'register' | 'admin'>('login');
+  const route = resolveNovaRoute(window.location.pathname);
   const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(!getAuthToken());
   const [storagePool, setStoragePool] = useState<StoragePoolSummary | null>(null);
   const isDark = true;
   const [lang, setLang] = useState<Locale>(() => {
-    try {
-      const saved = window.localStorage.getItem('nova_lang');
-      return saved === 'en' ? 'en' : 'th';
-    } catch {
-      return 'th';
-    }
+    try { return window.localStorage.getItem('nova_lang') === 'en' ? 'en' : 'th'; } catch { return 'th'; }
   });
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
-  const [customerInitialTab, setCustomerInitialTab] = useState<'overview' | 'hosting' | 'billing'>('overview');
 
   useEffect(() => {
-    const root = document.documentElement;
-    root.classList.add('dark');
-    try {
-      window.localStorage.setItem('nova_theme', 'dark');
-    } catch {
-      // ignore storage failure
-    }
-  }, [isDark]);
-
-  useEffect(() => {
+    document.documentElement.classList.add('dark');
     document.documentElement.lang = lang;
-    try {
-      window.localStorage.setItem('nova_lang', lang);
-    } catch {
-      // ignore storage failure
-    }
+    try { window.localStorage.setItem('nova_theme', 'dark'); window.localStorage.setItem('nova_lang', lang); } catch { /* storage unavailable */ }
   }, [lang]);
 
-  function toggleLang(next?: Locale) {
-    setLang((prev) => next ?? (prev === 'th' ? 'en' : 'th'));
-  }
-
-  function notify(type: 'success' | 'error' | 'info', title: string, detail?: string) {
-    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    setToasts((prev) => [...prev, { id, type, title, detail }]);
-    setTimeout(() => {
-      setToasts((prev) => prev.filter((tItem) => tItem.id !== id));
-    }, 4500);
-  }
-
-  async function loadStoragePool() {
-    try {
-      const res = await apiRequest<{ storagePool: StoragePoolSummary }>('/public/storage-pool');
-      setStoragePool(res.storagePool);
-    } catch {
-      // handled silently on initial boot
-    }
-  }
-
   useEffect(() => {
-    loadStoragePool();
+    apiRequest<{ storagePool: StoragePoolSummary }>('/public/storage-pool').then(r => setStoragePool(r.storagePool)).catch(() => {});
   }, []);
 
-  function handleLaunchHosting() {
-    setCustomerInitialTab('hosting');
-    if (!user) {
-      setAuthMode('register');
-      setView('auth');
-      notify(
-        'info',
-        t(lang, 'เปิดใช้งานพื้นที่โฮสติ้งรวม', 'Launch Unified Storage Hosting'),
-        t(lang, 'เข้าสู่ระบบหรือสมัครสมาชิกเพื่อรับพื้นที่โฮสติ้งรวมสูงสุดทุกโหนด', 'Sign in or register to provision from the unified cluster storage pool.')
-      );
+  useEffect(() => {
+    if (!getAuthToken()) { setAuthReady(true); return; }
+    apiRequest<{ user: User }>('/auth/me')
+      .then(r => setUser(r.user))
+      .catch(() => { setAuthToken(null); setUser(null); })
+      .finally(() => setAuthReady(true));
+  }, []);
+
+  useEffect(() => {
+    if (!authReady) return;
+    if ((route.area === 'customer' || route.area === 'admin') && !user) {
+      navigateDocument('/login');
       return;
     }
-    setView('customer');
-  }
+    if (route.area === 'admin' && user && !user.roles.some(r => ['admin', 'super_admin', 'support'].includes(r))) {
+      navigateDocument('/portal/overview');
+    }
+  }, [authReady, route.area, user]);
 
+  function toggleLang(next?: Locale) { setLang(prev => next ?? (prev === 'th' ? 'en' : 'th')); }
+  function notify(type: 'success' | 'error' | 'info', title: string, detail?: string) {
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    setToasts(prev => [...prev, { id, type, title, detail }]);
+    window.setTimeout(() => setToasts(prev => prev.filter(item => item.id !== id)), 4500);
+  }
+  async function handleLogout() {
+    try { await apiRequest('/auth/logout', { method: 'POST' }); } catch { /* ignore */ }
+    setAuthToken(null); setUser(null); navigateDocument('/');
+  }
   function handleAuthSuccess(authedUser: User) {
     setUser(authedUser);
-    const isAdmin = authedUser.roles.some((r) => r === 'admin' || r === 'super_admin');
-    if (isAdmin && authMode === 'admin') {
-      setView('admin');
-    } else {
-      setView('customer');
-    }
-  }
-
-  async function handleLogout() {
-    try {
-      await apiRequest('/auth/logout', { method: 'POST' });
-    } catch {
-      // ignore
-    }
-    setAuthToken(null);
-    setUser(null);
-    setView('public');
-    notify('info', t(lang, 'ออกจากระบบแล้ว', 'Signed out'));
+    const admin = authedUser.roles.some(r => r === 'admin' || r === 'super_admin');
+    navigateDocument(admin ? '/admin/dashboard' : '/portal/overview');
   }
 
   return (
     <>
-      {view === 'public' && (
-        <PublicSite
-          storagePool={storagePool}
-          user={user}
-          isDark={isDark}
-          lang={lang}
-          onToggleTheme={() => {}}
-          onToggleLang={toggleLang}
-          onOpenAuth={(mode) => {
-            setAuthMode(mode);
-            setView('auth');
-          }}
-          onLaunchHosting={handleLaunchHosting}
-          onOpenPortal={() => {
-            if (!user) setView('auth');
-            else if (user.roles.some((r) => r === 'admin' || r === 'super_admin')) setView('admin');
-            else setView('customer');
-          }}
-          onNotify={notify}
-        />
-      )}
-
-      {view === 'auth' && (
-        <AuthView
-          initialMode={authMode}
-          lang={lang}
-          onToggleLang={toggleLang}
-          onBack={() => setView('public')}
-          onSuccess={handleAuthSuccess}
-          onNotify={notify}
-        />
-      )}
-
-      {view === 'customer' && user && (
-        <CustomerPortal
-          user={user}
-          isDark={isDark}
-          lang={lang}
-          initialTab={customerInitialTab}
-          onToggleTheme={() => {}}
-          onToggleLang={toggleLang}
-          onSwitchAdmin={
-            user.roles.some((r) => ['admin', 'super_admin', 'support'].includes(r))
-              ? () => setView('admin')
-              : undefined
-          }
-          onOpenPublic={() => setView('public')}
-          onLogout={handleLogout}
-          onNotify={notify}
-        />
-      )}
-
-      {view === 'admin' && user && (
-        <AdminPortal
-          user={user}
-          isDark={isDark}
-          lang={lang}
-          onToggleTheme={() => {}}
-          onToggleLang={toggleLang}
-          onSwitchCustomer={() => setView('customer')}
-          onOpenPublic={() => setView('public')}
-          onLogout={handleLogout}
-          onNotify={notify}
-        />
-      )}
-
-      <ToastStack
-        toasts={toasts}
-        lang={lang}
-        onDismiss={(id) => setToasts((prev) => prev.filter((tItem) => tItem.id !== id))}
-      />
+      {!authReady ? <div className="min-h-screen grid place-items-center text-slate-400">Loading NOVA…</div> : null}
+      {authReady && route.area === 'public' && <PublicSite storagePool={storagePool} user={user} isDark={isDark} lang={lang}
+        onToggleTheme={() => {}} onToggleLang={toggleLang}
+        onOpenAuth={mode => navigateDocument(mode === 'register' ? '/register' : mode === 'admin' ? '/admin-login' : '/login')}
+        onLaunchHosting={() => navigateDocument(user ? '/portal/hosting' : '/register')}
+        onOpenPortal={() => navigateDocument(!user ? '/login' : user.roles.some(r => r === 'admin' || r === 'super_admin') ? '/admin/dashboard' : '/portal/overview')}
+        onNotify={notify} />}
+      {authReady && route.area === 'auth' && <AuthView initialMode={route.mode === 'forgot' ? 'login' : route.mode} lang={lang} onToggleLang={toggleLang}
+        onBack={() => navigateDocument('/')} onSuccess={handleAuthSuccess} onNotify={notify} />}
+      {authReady && route.area === 'customer' && user && <CustomerPortal user={user} isDark={isDark} lang={lang} initialTab={route.tab}
+        onToggleTheme={() => {}} onToggleLang={toggleLang}
+        onSwitchAdmin={() => navigateDocument('/admin/dashboard')} onOpenPublic={() => navigateDocument('/')} onLogout={handleLogout} onNotify={notify} />}
+      {authReady && route.area === 'admin' && user && <AdminPortal initialTab={route.tab} user={user} isDark={isDark} lang={lang}
+        onToggleTheme={() => {}} onToggleLang={toggleLang}
+        onSwitchCustomer={() => navigateDocument('/portal/overview')} onOpenPublic={() => navigateDocument('/')} onLogout={handleLogout} onNotify={notify} />}
+      {authReady && route.area === 'not-found' && <main className="min-h-screen grid place-items-center text-center text-slate-300"><div><h1 className="text-2xl font-semibold">404</h1><p className="mt-2">Page not found</p><a className="mt-4 inline-block text-cyan-400" href="/">Return home</a></div></main>}
+      <ToastStack toasts={toasts} lang={lang} onDismiss={id => setToasts(prev => prev.filter(item => item.id !== id))} />
     </>
   );
 }
-

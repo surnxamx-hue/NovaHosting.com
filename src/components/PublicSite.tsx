@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { ArrowRight, ArrowUpRight, Check, ChevronDown, Globe2, HardDrive, LayoutDashboard, LockKeyhole, Menu, Search, Server, ShieldCheck, X } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Check, Globe2, HardDrive, LayoutDashboard, LockKeyhole, Menu, Search, Server, ShieldCheck, X } from 'lucide-react';
 import type { StoragePoolSummary, User } from '../types';
 import { apiRequest } from '../api/client';
 import { type Locale, t, translateDomainReason } from '../i18n/translations';

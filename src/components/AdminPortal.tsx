@@ -29,6 +29,7 @@ import { NodeUtilizationBars } from './Charts';
 import { NodeHealthVisualizer, type PollIntervalMs } from './NodeHealthVisualizer';
 import { NovaLogo } from './NovaLogo';
 import { type Locale, t as tr } from '../i18n/translations';
+import { navigateDocument } from '../routing';
 
 type AdminTab =
   | 'dashboard'
@@ -77,6 +78,7 @@ export function AdminPortal({
   lang,
   onToggleTheme,
   onToggleLang,
+  initialTab,
   onSwitchCustomer,
   onOpenPublic,
   onLogout,
@@ -87,12 +89,13 @@ export function AdminPortal({
   lang: Locale;
   onToggleTheme: () => void;
   onToggleLang: (next?: Locale) => void;
+  initialTab?: AdminTab;
   onSwitchCustomer: () => void;
   onOpenPublic: () => void;
   onLogout: () => void;
   onNotify: (type: 'success' | 'error' | 'info', title: string, detail?: string) => void;
 }) {
-  const [tab, setTab] = useState<AdminTab>('dashboard');
+  const tab = initialTab || 'dashboard';
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   const [stats, setStats] = useState<Record<string, number>>({});
@@ -366,7 +369,7 @@ export function AdminPortal({
                 key={item.id}
                 type="button"
                 onClick={() => {
-                  setTab(item.id);
+                  navigateDocument(`/admin/${item.id}`);
                   setMobileNavOpen(false);
                 }}
                 className={`w-full flex items-center gap-3 border-l-[3px] px-3 py-2.5 rounded-lg text-xs font-medium transition-all whitespace-nowrap ${
@@ -537,7 +540,7 @@ export function AdminPortal({
                   <h2 className="text-sm font-semibold">{tr(lang, 'การใช้ทรัพยากรคลัสเตอร์รายโหนด', 'Cluster Resource Utilization')}</h2>
                   <button
                     type="button"
-                    onClick={() => setTab('monitoring')}
+                    onClick={() => navigateDocument('/admin/monitoring')}
                     className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-medium hover:bg-slate-50 dark:hover:bg-slate-800/60"
                   >
                     <Activity className="w-3.5 h-3.5 text-emerald-500" />

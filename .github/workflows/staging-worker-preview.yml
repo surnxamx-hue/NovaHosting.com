@@ -61,6 +61,11 @@ jobs:
       - name: Build Worker static assets
         run: npm run build
 
+      - name: Validate Staging configuration
+        env:
+          STAGING_APP_URL: ${{ vars.STAGING_APP_URL }}
+        run: npx tsx scripts/validate-staging-config.ts
+
       - name: Static Staging upload guard (pre-upload only)
         env:
           STAGING_APP_URL: ${{ vars.STAGING_APP_URL }}
@@ -165,6 +170,12 @@ jobs:
           npx tsx scripts/verify-staging-worker-binding.ts "$VERSION_ID"
           echo "url=$PREVIEW_URL" >> "$GITHUB_OUTPUT"
           echo "Uploaded and verified a Staging test version; it has not been activated."
+
+      - name: Verify Cloudflare Staging runtime routing with GET-only API calls
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_STAGING }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID_STAGING }}
+        run: npx tsx scripts/verify-staging-worker-runtime.ts
 
       - name: Live Cloudflare Access-protected Worker Preview smoke tests (GET only)
         env:

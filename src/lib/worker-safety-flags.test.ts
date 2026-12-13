@@ -5,7 +5,7 @@ import { validateWorkerSafetyFlags } from './worker-storage-binding';
 const names = ['PAYMENTS_ENABLED', 'DNS_PROVISIONING_ENABLED', 'HOSTING_PROVISIONING_ENABLED', 'NODE_AGENT_ENABLED'];
 const safe = () => names.map(name => ({ name, type: 'plain_text', text: 'false' }));
 
-test('accepts all three safety flags set to false on the uploaded Worker Version', () => {
+test('accepts all four safety flags set to false on the uploaded Worker Version', () => {
   assert.deepEqual(validateWorkerSafetyFlags(safe()), []);
 });
 

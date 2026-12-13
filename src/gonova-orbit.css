@@ -8,3 +8,48 @@ body{font-family:var(--font-sans);background:#080f1d;color:#f4f8fc}.nova-console
 @media(max-width:1023px){.nova-home>header>div{height:auto!important;min-height:68px;flex-wrap:wrap;padding-top:12px;padding-bottom:10px}.nova-home>header nav.hidden{display:flex!important;order:3;width:100%;max-width:100%;gap:20px;padding:10px 0 3px;overflow-x:auto;white-space:nowrap;scrollbar-width:none}.nova-home>header nav.hidden::-webkit-scrollbar{display:none}.nova-home>header nav a{flex-shrink:0}.nova-home>header>div>div:last-child{margin-left:auto}}
 @media(max-width:640px){.nova-home h1{font-size:clamp(2.25rem,10vw,3.25rem)!important}.nova-home .nova-stat{min-height:112px;padding:16px}.nova-home section{padding-top:3.5rem;padding-bottom:3.5rem}.nova-home header>div{padding-left:16px;padding-right:16px}.nova-customer aside,.nova-admin aside{max-width:82vw}.nova-customer main,.nova-admin main{padding-left:14px!important;padding-right:14px!important}}
 @media(prefers-reduced-motion:reduce){.nova-console *,.nova-console *:before,.nova-console *:after{animation-duration:.01ms!important;animation-iteration-count:1!important;scroll-behavior:auto!important;transition-duration:.01ms!important}}
+
+
+/* NOVA authentication: mobile-first surfaces aligned with the public homepage */
+.nova-auth-page{padding-top:max(1rem,env(safe-area-inset-top));padding-bottom:max(1rem,env(safe-area-inset-bottom))}
+.nova-auth-shell{max-width:66rem}
+.nova-auth-topbar{min-height:2.75rem}
+.nova-auth-back{min-height:2.75rem;padding:.55rem .7rem;border-radius:.8rem}
+.nova-auth-back:hover{background:rgba(34,211,238,.08)}
+.nova-auth-card{border-radius:1.6rem!important;border-color:rgba(148,163,184,.18)!important;background:rgba(10,16,29,.94)!important;box-shadow:0 28px 90px rgba(0,0,0,.42),0 0 0 1px rgba(34,211,238,.035)!important}
+.nova-auth-panel{min-width:0}
+.nova-auth-brand{display:flex;align-items:center;min-height:2.6rem}
+.nova-auth-title{line-height:1.2;letter-spacing:-.035em}
+.nova-auth-tabs{min-height:3.25rem}
+.nova-auth-tabs button{min-height:2.65rem;border-radius:.75rem}
+.nova-auth-form{display:grid;gap:1rem}
+.nova-auth-form label{display:block;font-size:.78rem;font-weight:600;letter-spacing:.01em;margin-bottom:.45rem;color:var(--nova-text-muted)}
+.nova-auth-input{min-height:3.15rem!important;padding:.8rem .95rem!important;border-radius:.9rem!important;font-size:16px!important}
+.nova-auth-submit{min-height:3.25rem!important;border-radius:.95rem!important;font-size:.92rem!important;letter-spacing:.005em}
+.nova-auth-panel form button[type=submit]{box-shadow:0 8px 28px rgba(6,182,212,.18)}
+.nova-auth-aside{min-height:40rem}
+.nova-auth-panel .text-xs{line-height:1.55}
+@media(max-width:1023px){
+ .nova-auth-page{justify-content:flex-start!important}
+ .nova-auth-shell{max-width:34rem}
+ .nova-auth-card{border-radius:1.35rem!important}
+ .nova-auth-panel{padding:clamp(1.15rem,5vw,2rem)!important}
+}
+@media(max-width:640px){
+ .nova-auth-page{padding-left: max(.75rem,env(safe-area-inset-left));padding-right:max(.75rem,env(safe-area-inset-right))}
+ .nova-auth-topbar{margin-bottom:1rem!important}
+ .nova-auth-back{font-size:.72rem;max-width:70%;line-height:1.35}
+ .nova-auth-card{border-radius:1.15rem!important}
+ .nova-auth-panel{padding:1.15rem!important}
+ .nova-auth-brand{margin-bottom:1rem!important}
+ .nova-auth-title{font-size:1.55rem!important}
+ .nova-auth-tabs{margin-top:1.1rem!important;gap:.25rem!important;padding:.3rem!important}
+ .nova-auth-tabs button{font-size:.7rem!important;padding:.55rem .2rem!important;white-space:normal!important;line-height:1.25}
+ .nova-auth-form{margin-top:1.15rem!important;gap:.9rem!important}
+ .nova-auth-form>div{min-width:0}
+ .nova-auth-form input:not([type=checkbox]){width:100%;max-width:100%;box-sizing:border-box}
+ .nova-auth-form button[type=submit]{margin-top:.25rem}
+ .nova-auth-panel .flex.items-center.justify-between.text-xs{align-items:flex-start;gap:.7rem;flex-wrap:wrap}
+ .nova-auth-panel .flex.items-center.justify-between.text-xs label{min-height:2.5rem}
+}
+@media(prefers-reduced-motion:reduce){.nova-auth-card,.nova-auth-panel *{scroll-behavior:auto!important}}

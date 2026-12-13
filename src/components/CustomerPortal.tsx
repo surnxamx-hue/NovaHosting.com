@@ -42,6 +42,7 @@ import { UsageAreaChart } from './Charts';
 import { FileManagerPanel } from './FileManagerPanel';
 import { NovaLogo } from './NovaLogo';
 import { type Locale, t as tr } from '../i18n/translations';
+import { navigateDocument } from '../routing';
 
 type CustomerTab =
   | 'overview'
@@ -101,7 +102,7 @@ export function CustomerPortal({
   onLogout: () => void;
   onNotify: (type: 'success' | 'error' | 'info', title: string, detail?: string) => void;
 }) {
-  const [tab, setTab] = useState<CustomerTab>(initialTab || 'overview');
+  const [tab] = useState<CustomerTab>(initialTab || 'overview');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [moreNavOpen, setMoreNavOpen] = useState(false);
   const [siteSearch, setSiteSearch] = useState('');
@@ -416,7 +417,7 @@ export function CustomerPortal({
         key={item.id}
         type="button"
         onClick={() => {
-          setTab(item.id);
+          navigateDocument(`/portal/${item.id}`);
           setMobileNavOpen(false);
         }}
         className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg border-l-[3px] text-xs font-medium transition-all ${
@@ -492,7 +493,7 @@ export function CustomerPortal({
           <button
             type="button"
             onClick={() => {
-              setTab('tickets');
+              navigateDocument('/portal/tickets');
               setMobileNavOpen(false);
             }}
             className="w-full rounded-xl border border-[#3b4e76] bg-gradient-to-br from-[#23365e] to-[#17243e] p-4 text-left transition hover:border-indigo-400"
@@ -557,7 +558,7 @@ export function CustomerPortal({
             <form
               onSubmit={(event) => {
                 event.preventDefault();
-                setTab('websites');
+                navigateDocument('/portal/websites');
               }}
               className="relative hidden sm:block"
             >
@@ -1135,7 +1136,7 @@ export function CustomerPortal({
                         type="button"
                         onClick={() => {
                           setSelectedDnsDomainId(d.id);
-                          setTab('dns');
+                          navigateDocument('/portal/dns');
                         }}
                         className="px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold"
                       >

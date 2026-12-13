@@ -19,7 +19,7 @@ const features = [
 ];
 
 export function PublicSite({
-  storagePool, user, isDark, lang, onToggleTheme, onToggleLang, onOpenAuth, onLaunchHosting, onOpenPortal, onNotify,
+  storagePool, user, lang, onToggleLang, onOpenAuth, onLaunchHosting, onOpenPortal, onNotify,
 }: {
   storagePool: StoragePoolSummary | null;
   user: User | null;

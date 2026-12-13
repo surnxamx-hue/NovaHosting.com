@@ -5,7 +5,7 @@ const customerRoutes = new Set<CustomerRoute>(['overview','hosting','websites','
 const adminRoutes = new Set<AdminRoute>(['dashboard','users','hosting','websites','domains','dns','orders','payments','subscriptions','invoices','nodes','monitoring','ssl','backups','tickets','logs','security','settings']);
 
 export function resolveNovaRoute(pathname: string) {
-  const path = pathname.replace(/\\/+$/, '') || '/';
+  const path = pathname.replace(/\/+$/, '') || '/';
   if (path === '/') return { area: 'public' as const };
   if (path === '/login') return { area: 'auth' as const, mode: 'login' as const };
   if (path === '/register') return { area: 'auth' as const, mode: 'register' as const };

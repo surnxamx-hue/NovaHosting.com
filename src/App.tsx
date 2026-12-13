@@ -39,6 +39,17 @@ export default function App() {
       .finally(() => setAuthReady(true));
   }, []);
 
+  useEffect(() => {
+    if (!authReady) return;
+    if ((route.area === 'customer' || route.area === 'admin') && !user) {
+      navigateDocument('/login');
+      return;
+    }
+    if (route.area === 'admin' && user && !user.roles.some(r => ['admin', 'super_admin', 'support'].includes(r))) {
+      navigateDocument('/portal/overview');
+    }
+  }, [authReady, route.area, user]);
+
   function toggleLang(next?: Locale) { setLang(prev => next ?? (prev === 'th' ? 'en' : 'th')); }
   function notify(type: 'success' | 'error' | 'info', title: string, detail?: string) {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;

@@ -823,16 +823,66 @@ export function createApiRouter(): express.Router {
       password?: string;
       passcode?: string;
     };
-    const ip = getClientIp(req);
+    // Workers use Cloudflare's edge-provided client IP. On Node, use Express's
+    // resolved req.ip only; never trust client-supplied Cloudflare/X-Forwarded-For headers.
+    const cfConnectingIp = req.headers['cf-connecting-ip'];
+    const ip = isD1
+      ? (typeof cfConnectingIp === 'string' && cfConnectingIp.trim() ? cfConnectingIp.trim() : 'unknown')
+      : (req.ip || '127.0.0.1');
     const envPasscode = getRuntimeVariable('ADMIN_PASSCODE')?.trim();
 
     if (!envPasscode) {
       res.status(503).json({ error: 'Super Admin bootstrap is disabled until ADMIN_PASSCODE is configured.' });
       return;
     }
+
+    // Persist failed bootstrap attempts in the existing database table so the limit
+    // is shared across Worker instances and survives restarts (not process memory).
+    const bootstrapAttemptEmail = '__super_admin_bootstrap__';
+    const bootstrapFailureReason = 'Invalid ADMIN_PASSCODE';
+    const bootstrapMaxFailures = 5;
+    const recentBootstrapFailures = (
+      await db.prepare(`
+        SELECT COUNT(*) as c FROM login_attempts
+        WHERE email = ? AND ip_address = ? AND success = false
+          AND reason = ?
+          AND created_at > datetime('now', '-10 minutes')
+      `).get(bootstrapAttemptEmail, ip, bootstrapFailureReason) as { c: number }
+    ).c;
+
+    if (recentBootstrapFailures >= bootstrapMaxFailures) {
+      res.status(429).json({ error: 'Too many invalid ADMIN_PASSCODE attempts. Please wait 10 minutes.' });
+      return;
+    }
+
     const providedBuf = Buffer.from(passcode || '', 'utf8');
     const expectedBuf = Buffer.from(envPasscode, 'utf8');
     if (providedBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(providedBuf, expectedBuf)) {
+      // Conditional INSERT makes the cap atomic on D1's serialized write path,
+      // preventing concurrent requests from exceeding the configured threshold.
+      const recordedFailure = await db.prepare(`
+        INSERT INTO login_attempts (email, ip_address, success, reason)
+        SELECT ?, ?, false, ?
+        WHERE (
+          SELECT COUNT(*) FROM login_attempts
+          WHERE email = ? AND ip_address = ? AND success = false
+            AND reason = ?
+            AND created_at > datetime('now', '-10 minutes')
+        ) < ?
+      `).run(
+        bootstrapAttemptEmail,
+        ip,
+        bootstrapFailureReason,
+        bootstrapAttemptEmail,
+        ip,
+        bootstrapFailureReason,
+        bootstrapMaxFailures
+      );
+
+      if (!recordedFailure.changes) {
+        res.status(429).json({ error: 'Too many invalid ADMIN_PASSCODE attempts. Please wait 10 minutes.' });
+        return;
+      }
       res.status(403).json({ error: 'Invalid ADMIN_PASSCODE.' });
       return;
     }
@@ -1012,6 +1062,7 @@ export function createApiRouter(): express.Router {
       await db.prepare(`
         SELECT COUNT(*) as c FROM login_attempts
         WHERE (email = ? OR ip_address = ?) AND success = 0
+          AND (reason IS NULL OR reason != 'Invalid ADMIN_PASSCODE')
           AND created_at > datetime('now', '-10 minutes')
       `).get(cleanEmail, ip) as { c: number }
     ).c;

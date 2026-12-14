@@ -73,6 +73,8 @@ test.before(async () => {
   // Keep provisioning tests deterministic; the seed metric above still uses the real host load.
   os.loadavg = () => [0, 0, 0];
   const app = express();
+  // Tests model a directly connected Node origin: forwarded headers are untrusted.
+  app.set('trust proxy', false);
   app.use(express.json({ limit: '16mb' }));
   app.use('/api', createApiRouter());
 
@@ -286,6 +288,61 @@ test('Super Admin bootstrap fails closed, cannot take over an account, and succe
     });
     assert.equal(secondClaim.status, 409);
     assert.equal((await api('GET', '/auth/status')).json.adminClaimed, true);
+  } finally {
+    if (previousPasscode === undefined) delete process.env.ADMIN_PASSCODE;
+    else process.env.ADMIN_PASSCODE = previousPasscode;
+  }
+});
+
+test('claim-admin failures do not count toward login limits and Node ignores spoofed IP headers', async () => {
+  const previousPasscode = process.env.ADMIN_PASSCODE;
+  process.env.ADMIN_PASSCODE = crypto.randomBytes(32).toString('hex');
+  const loginIp = '127.0.0.1';
+  const spoofedIp = '203.0.113.77';
+  try {
+    // Isolate this test's shared loopback-IP bucket in the local test database.
+    db.prepare('DELETE FROM login_attempts WHERE ip_address = ?').run(loginIp);
+
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const response = await api('POST', '/auth/claim-admin', {
+        headers: {
+          'cf-connecting-ip': spoofedIp,
+          'x-forwarded-for': spoofedIp,
+        },
+        body: {
+          email: `bootstrap-isolation-${runId}-${attempt}@example.test`,
+          fullName: 'Invalid Bootstrap Attempt',
+          password: 'InvalidBootstrap1!',
+          passcode: 'wrong-passcode',
+        },
+      });
+      assert.equal(response.status, 403);
+    }
+
+    const stored = db.prepare(`
+      SELECT ip_address, COUNT(*) as c FROM login_attempts
+      WHERE email = '__super_admin_bootstrap__'
+        AND reason = 'Invalid ADMIN_PASSCODE'
+      GROUP BY ip_address
+    `).get() as { ip_address: string; c: number } | undefined;
+    assert.equal(stored?.ip_address, loginIp, 'Node must use req.ip, not spoofed request headers');
+    assert.equal(stored?.c, 5);
+
+    const firstLoginFailure = await api('POST', '/auth/login', {
+      body: { email: `missing-user-${runId}@example.test`, password: 'wrong-password' },
+    });
+    assert.equal(firstLoginFailure.status, 401, 'bootstrap failures must not consume the login limit');
+
+    for (let attempt = 1; attempt < 8; attempt += 1) {
+      const response = await api('POST', '/auth/login', {
+        body: { email: `missing-user-${runId}@example.test`, password: 'wrong-password' },
+      });
+      assert.equal(response.status, 401, `login failure ${attempt + 1} should retain the existing 401 behavior`);
+    }
+    const limitedLogin = await api('POST', '/auth/login', {
+      body: { email: `missing-user-${runId}@example.test`, password: 'wrong-password' },
+    });
+    assert.equal(limitedLogin.status, 429, 'the original 8-failure login limit must remain active');
   } finally {
     if (previousPasscode === undefined) delete process.env.ADMIN_PASSCODE;
     else process.env.ADMIN_PASSCODE = previousPasscode;

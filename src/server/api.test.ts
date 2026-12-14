@@ -89,6 +89,48 @@ test.before(async () => {
   });
 });
 
+/*
+ * login_attempts is keyed partly by client IP. All requests to the shared local
+ * test server originate from 127.0.0.1, so every top-level test must start and
+ * finish with a clean limiter table to avoid leaking one test's attempts into
+ * unrelated tests.
+ */
+test.beforeEach(() => {
+  db.prepare('DELETE FROM login_attempts').run();
+});
+
+test.afterEach(() => {
+  db.prepare('DELETE FROM login_attempts').run();
+});
+
+/*
+ * Isolated local-only reproduction of the Node server's trust-proxy setting.
+ * With trust proxy = 1, a direct caller can spoof X-Forwarded-For if the origin
+ * is reachable without the trusted reverse proxy.
+ */
+test('Node trust proxy = 1 accepts a spoofed X-Forwarded-For from a direct local connection', async () => {
+  const app = express();
+  app.set('trust proxy', 1);
+  app.get('/__test/client-ip', (req, res) => res.json({ ip: req.ip }));
+  const testServer = app.listen(0, '127.0.0.1');
+  try {
+    await new Promise<void>((resolve) => testServer.once('listening', resolve));
+    const address = testServer.address();
+    assert.ok(address && typeof address === 'object');
+    const spoofedIp = '198.51.100.99';
+    const response = await fetch(`http://127.0.0.1:${address.port}/__test/client-ip`, {
+      headers: { 'x-forwarded-for': spoofedIp },
+    });
+    assert.equal(response.status, 200);
+    const result = await response.json() as { ip: string };
+    assert.equal(result.ip, spoofedIp, 'direct callers can control req.ip when trust proxy = 1');
+  } finally {
+    await new Promise<void>((resolve, reject) => {
+      testServer.close((error) => error ? reject(error) : resolve());
+    });
+  }
+});
+
 test.after(async () => {
   if (server) {
     await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -349,16 +391,17 @@ test('claim-admin failures do not count toward login limits and Node ignores spo
   }
 });
 
-test('Super Admin bootstrap rate limit persists failed passcode attempts by client IP', async () => {
+test('Super Admin bootstrap rate limit persists failed passcode attempts by Node-resolved client IP', async () => {
   const previousPasscode = process.env.ADMIN_PASSCODE;
   const passcode = crypto.randomBytes(32).toString('hex');
-  const clientIp = '198.51.100.42';
+  const clientIp = '127.0.0.1';
+  const spoofedIp = '198.51.100.42';
   process.env.ADMIN_PASSCODE = passcode;
 
   try {
     for (let attempt = 0; attempt < 5; attempt += 1) {
       const response = await api('POST', '/auth/claim-admin', {
-        headers: { 'cf-connecting-ip': clientIp },
+        headers: { 'cf-connecting-ip': spoofedIp, 'x-forwarded-for': spoofedIp },
         body: {
           email: `bootstrap-rate-limit-${runId}-${attempt}@example.test`,
           fullName: 'Invalid Bootstrap Attempt',
@@ -370,11 +413,11 @@ test('Super Admin bootstrap rate limit persists failed passcode attempts by clie
     }
 
     const blocked = await api('POST', '/auth/claim-admin', {
-      headers: { 'cf-connecting-ip': clientIp },
+      headers: { 'cf-connecting-ip': spoofedIp, 'x-forwarded-for': spoofedIp },
       body: {
         email: `bootstrap-rate-limit-blocked-${runId}@example.test`,
         fullName: 'Blocked Bootstrap Attempt',
-        password: 'BlockedBootstrap1!',
+        password: 'InvalidBootstrap1!',
         passcode: 'incorrect-passcode',
       },
     });
@@ -387,18 +430,19 @@ test('Super Admin bootstrap rate limit persists failed passcode attempts by clie
         AND success = 0
         AND reason = 'Invalid ADMIN_PASSCODE'
     `).get(clientIp) as { c: number };
-    assert.equal(recordedFailures.c, 5);
+    assert.equal(recordedFailures.c, 5, 'Node must store req.ip and ignore spoofed forwarded headers');
 
-    const independentIp = await api('POST', '/auth/claim-admin', {
-      headers: { 'cf-connecting-ip': '198.51.100.43' },
+    // A different claimed IP in headers is still the same direct TCP client on Node.
+    const spoofedSecondAddress = await api('POST', '/auth/claim-admin', {
+      headers: { 'cf-connecting-ip': '198.51.100.43', 'x-forwarded-for': '198.51.100.43' },
       body: {
-        email: `bootstrap-rate-limit-independent-${runId}@example.test`,
-        fullName: 'Independent Bootstrap Attempt',
-        password: 'IndependentBootstrap1!',
+        email: `bootstrap-rate-limit-spoofed-ip-${runId}@example.test`,
+        fullName: 'Spoofed Address Attempt',
+        password: 'InvalidBootstrap1!',
         passcode: 'incorrect-passcode',
       },
     });
-    assert.equal(independentIp.status, 403);
+    assert.equal(spoofedSecondAddress.status, 429, 'spoofed headers must not create a new Node IP bucket');
   } finally {
     if (previousPasscode === undefined) delete process.env.ADMIN_PASSCODE;
     else process.env.ADMIN_PASSCODE = previousPasscode;

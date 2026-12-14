@@ -839,7 +839,6 @@ export function createApiRouter(): express.Router {
     // is shared across Worker instances and survives restarts (not process memory).
     const bootstrapAttemptEmail = '__super_admin_bootstrap__';
     const bootstrapFailureReason = 'Invalid ADMIN_PASSCODE';
-    const bootstrapWindowMinutes = 10;
     const bootstrapMaxFailures = 5;
     const recentBootstrapFailures = (
       await db.prepare(`

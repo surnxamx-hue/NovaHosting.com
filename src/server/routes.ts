@@ -823,11 +823,12 @@ export function createApiRouter(): express.Router {
       password?: string;
       passcode?: string;
     };
-    // Cloudflare supplies a trusted client address; retain the existing Express fallback.
+    // Workers use Cloudflare's edge-provided client IP. On Node, use Express's
+    // resolved req.ip only; never trust client-supplied Cloudflare/X-Forwarded-For headers.
     const cfConnectingIp = req.headers['cf-connecting-ip'];
-    const ip = typeof cfConnectingIp === 'string' && cfConnectingIp.trim()
-      ? cfConnectingIp.trim()
-      : getClientIp(req);
+    const ip = isD1
+      ? (typeof cfConnectingIp === 'string' && cfConnectingIp.trim() ? cfConnectingIp.trim() : 'unknown')
+      : (req.ip || '127.0.0.1');
     const envPasscode = getRuntimeVariable('ADMIN_PASSCODE')?.trim();
 
     if (!envPasscode) {
@@ -1061,6 +1062,7 @@ export function createApiRouter(): express.Router {
       await db.prepare(`
         SELECT COUNT(*) as c FROM login_attempts
         WHERE (email = ? OR ip_address = ?) AND success = 0
+          AND (reason IS NULL OR reason != 'Invalid ADMIN_PASSCODE')
           AND created_at > datetime('now', '-10 minutes')
       `).get(cleanEmail, ip) as { c: number }
     ).c;

@@ -292,6 +292,62 @@ test('Super Admin bootstrap fails closed, cannot take over an account, and succe
   }
 });
 
+test('Super Admin bootstrap rate limit persists failed passcode attempts by client IP', async () => {
+  const previousPasscode = process.env.ADMIN_PASSCODE;
+  const passcode = crypto.randomBytes(32).toString('hex');
+  const clientIp = '198.51.100.42';
+  process.env.ADMIN_PASSCODE = passcode;
+
+  try {
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const response = await api('POST', '/auth/claim-admin', {
+        headers: { 'cf-connecting-ip': clientIp },
+        body: {
+          email: `bootstrap-rate-limit-${runId}-${attempt}@example.test`,
+          fullName: 'Invalid Bootstrap Attempt',
+          password: 'InvalidBootstrap1!',
+          passcode: 'incorrect-passcode',
+        },
+      });
+      assert.equal(response.status, 403, `attempt ${attempt + 1} should be rejected as an invalid passcode`);
+    }
+
+    const blocked = await api('POST', '/auth/claim-admin', {
+      headers: { 'cf-connecting-ip': clientIp },
+      body: {
+        email: `bootstrap-rate-limit-blocked-${runId}@example.test`,
+        fullName: 'Blocked Bootstrap Attempt',
+        password: 'BlockedBootstrap1!',
+        passcode: 'incorrect-passcode',
+      },
+    });
+    assert.equal(blocked.status, 429);
+
+    const recordedFailures = db.prepare(`
+      SELECT COUNT(*) as c FROM login_attempts
+      WHERE email = '__super_admin_bootstrap__'
+        AND ip_address = ?
+        AND success = 0
+        AND reason = 'Invalid ADMIN_PASSCODE'
+    `).get(clientIp) as { c: number };
+    assert.equal(recordedFailures.c, 5);
+
+    const independentIp = await api('POST', '/auth/claim-admin', {
+      headers: { 'cf-connecting-ip': '198.51.100.43' },
+      body: {
+        email: `bootstrap-rate-limit-independent-${runId}@example.test`,
+        fullName: 'Independent Bootstrap Attempt',
+        password: 'IndependentBootstrap1!',
+        passcode: 'incorrect-passcode',
+      },
+    });
+    assert.equal(independentIp.status, 403);
+  } finally {
+    if (previousPasscode === undefined) delete process.env.ADMIN_PASSCODE;
+    else process.env.ADMIN_PASSCODE = previousPasscode;
+  }
+});
+
 test('Legacy demo customer is suspended, sessions are revoked, and demo login is unavailable', async () => {
   const demoEmail = 'maya@aurora-studio.io';
   assert.equal(db.prepare('SELECT id FROM users WHERE email = ?').get(demoEmail), undefined);

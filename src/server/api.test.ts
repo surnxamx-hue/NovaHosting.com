@@ -322,9 +322,9 @@ test('claim-admin failures do not count toward login limits and Node ignores spo
     const stored = db.prepare(`
       SELECT ip_address, COUNT(*) as c FROM login_attempts
       WHERE email = '__super_admin_bootstrap__'
+        AND ip_address = ?
         AND reason = 'Invalid ADMIN_PASSCODE'
-      GROUP BY ip_address
-    `).get() as { ip_address: string; c: number } | undefined;
+    `).get(loginIp) as { ip_address: string; c: number } | undefined;
     assert.equal(stored?.ip_address, loginIp, 'Node must use req.ip, not spoofed request headers');
     assert.equal(stored?.c, 5);
 

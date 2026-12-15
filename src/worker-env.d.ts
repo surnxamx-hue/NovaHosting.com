@@ -7,6 +7,7 @@ declare global {
       APP_URL?: string;
       ADMIN_PASSCODE?: string;
       NOVA_SESSION_SECRET: string;
+      NOVA_ALLOW_EPHEMERAL_SECRET?: string;
       CLOUDFLARE_API_TOKEN?: string;
       NODE_AGENT_SHARED_SECRET?: string;
       PAYMENT_WEBHOOK_SECRET?: string;

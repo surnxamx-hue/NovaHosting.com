@@ -5,6 +5,10 @@
   "main": "src/worker.ts",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1
+  },
   "vars": {
     "SUPABASE_S3_ENDPOINT": "https://ekybszkrnywlzljkwzdi.storage.supabase.co/storage/v1/s3",
     "SUPABASE_S3_REGION": "ap-northeast-1",

@@ -25,6 +25,7 @@ const {
   BACKUPS_ROOT,
   CERTS_ROOT,
   getServerSecret,
+  __resetServerSecretCacheForTests,
 } = await import('./db');
 const { createApiRouter } = await import('./routes');
 
@@ -75,6 +76,10 @@ test.before(async () => {
   const app = express();
   app.use(express.json({ limit: '16mb' }));
   app.use('/api', createApiRouter());
+  app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    void error;
+    res.status(500).json({ error: 'Internal server error.' });
+  });
 
   await new Promise<void>((resolve) => {
     server = app.listen(0, '127.0.0.1', () => {
@@ -1018,3 +1023,34 @@ test('Unified cluster storage pool, vRAM allocation, and package-free hosting pr
 });
 
 
+
+
+test('webhook and node-agent fallback fail closed without exposing internal errors', async () => {
+  const previousSession = process.env.NOVA_SESSION_SECRET;
+  const previousWebhook = process.env.PAYMENT_WEBHOOK_SECRET;
+  const previousNode = process.env.NODE_AGENT_SHARED_SECRET;
+  delete process.env.NOVA_SESSION_SECRET;
+  delete process.env.PAYMENT_WEBHOOK_SECRET;
+  delete process.env.NODE_AGENT_SHARED_SECRET;
+  __resetServerSecretCacheForTests();
+
+  try {
+    const webhook = await api('POST', '/billing/webhook', { body: {} });
+    assert.equal(webhook.status, 500);
+    assert.deepEqual(webhook.json, { error: 'Internal server error.' });
+    assert.equal(webhook.raw.toString('utf8').includes('NOVA_SESSION_SECRET'), false);
+
+    const heartbeat = await api('POST', '/agent/heartbeat', { body: {} });
+    assert.equal(heartbeat.status, 500);
+    assert.deepEqual(heartbeat.json, { error: 'Internal server error.' });
+    assert.equal(heartbeat.raw.toString('utf8').includes('NOVA_SESSION_SECRET'), false);
+  } finally {
+    if (previousSession === undefined) delete process.env.NOVA_SESSION_SECRET;
+    else process.env.NOVA_SESSION_SECRET = previousSession;
+    if (previousWebhook === undefined) delete process.env.PAYMENT_WEBHOOK_SECRET;
+    else process.env.PAYMENT_WEBHOOK_SECRET = previousWebhook;
+    if (previousNode === undefined) delete process.env.NODE_AGENT_SHARED_SECRET;
+    else process.env.NODE_AGENT_SHARED_SECRET = previousNode;
+    __resetServerSecretCacheForTests();
+  }
+});

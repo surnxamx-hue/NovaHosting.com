@@ -1044,6 +1044,10 @@ test('webhook and node-agent fallback fail closed without exposing internal erro
     assert.equal(heartbeat.status, 500);
     assert.deepEqual(heartbeat.json, { error: 'Internal server error.' });
     assert.equal(heartbeat.raw.toString('utf8').includes('NOVA_SESSION_SECRET'), false);
+
+    const configured = 'd'.repeat(40);
+    process.env.NOVA_SESSION_SECRET = configured;
+    assert.equal(getServerSecret(), configured);
   } finally {
     if (previousSession === undefined) delete process.env.NOVA_SESSION_SECRET;
     else process.env.NOVA_SESSION_SECRET = previousSession;
@@ -1052,5 +1056,23 @@ test('webhook and node-agent fallback fail closed without exposing internal erro
     if (previousNode === undefined) delete process.env.NODE_AGENT_SHARED_SECRET;
     else process.env.NODE_AGENT_SHARED_SECRET = previousNode;
     __resetServerSecretCacheForTests();
+  }
+});
+
+
+test('PostgreSQL adapter fails closed and does not cache failed resolution', async () => {
+  const original = process.env.NOVA_SESSION_SECRET;
+  delete process.env.NOVA_SESSION_SECRET;
+  const pg = await import('./db-adapter');
+  pg.__resetPostgresServerSecretCacheForTests();
+  try {
+    assert.throws(() => pg.getServerSecret());
+    const configured = 'p'.repeat(40);
+    process.env.NOVA_SESSION_SECRET = configured;
+    assert.equal(pg.getServerSecret(), configured);
+  } finally {
+    if (original === undefined) delete process.env.NOVA_SESSION_SECRET;
+    else process.env.NOVA_SESSION_SECRET = original;
+    pg.__resetPostgresServerSecretCacheForTests();
   }
 });

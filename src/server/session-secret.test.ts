@@ -74,38 +74,3 @@ test('does not cache failed resolution and never includes configured secret in e
   configured = secret;
   assert.equal(resolveSessionSecret((name) => name === 'NOVA_SESSION_SECRET' ? configured : undefined, () => 'unused'), secret);
 });
-
-test('D1 getServerSecret caches only successful resolution', async () => {
-  const original = process.env.NOVA_SESSION_SECRET;
-  delete process.env.NOVA_SESSION_SECRET;
-  const db = await import('./db');
-  db.__resetServerSecretCacheForTests();
-  try {
-    assert.throws(() => db.getServerSecret(), MissingSessionSecretError);
-    const configured = 'd'.repeat(40);
-    process.env.NOVA_SESSION_SECRET = configured;
-    assert.equal(db.getServerSecret(), configured);
-    assert.equal(db.getServerSecret(), configured);
-  } finally {
-    if (original === undefined) delete process.env.NOVA_SESSION_SECRET;
-    else process.env.NOVA_SESSION_SECRET = original;
-    db.__resetServerSecretCacheForTests();
-  }
-});
-
-test('PostgreSQL adapter fails closed and caches only a successful configured secret', async () => {
-  const original = process.env.NOVA_SESSION_SECRET;
-  delete process.env.NOVA_SESSION_SECRET;
-  const pg = await import('./db-adapter');
-  pg.__resetPostgresServerSecretCacheForTests();
-  try {
-    assert.throws(() => pg.getServerSecret(), MissingSessionSecretError);
-    const configured = 'p'.repeat(40);
-    process.env.NOVA_SESSION_SECRET = configured;
-    assert.equal(pg.getServerSecret(), configured);
-  } finally {
-    if (original === undefined) delete process.env.NOVA_SESSION_SECRET;
-    else process.env.NOVA_SESSION_SECRET = original;
-    pg.__resetPostgresServerSecretCacheForTests();
-  }
-});

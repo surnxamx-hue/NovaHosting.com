@@ -9,6 +9,7 @@ import express from 'express';
 import JSZip from 'jszip';
 import { signBillingWebhook, signNodeAgentPayload } from '../lib/security';
 import { MissingSessionSecretError } from './session-secret';
+import { apiErrorMiddleware } from './error-middleware';
 
 const testTempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'nova-api-test-'));
 process.env.NOVA_DB_PATH = path.join(testTempRoot, 'nova_test.db');
@@ -77,14 +78,7 @@ test.before(async () => {
   const app = express();
   app.use(express.json({ limit: '16mb' }));
   app.use('/api', createApiRouter());
-  app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
-    // Log only a validated error class name; never log error messages, stacks, or objects.
-    const rawName = error instanceof Error ? error.name : 'UnknownError';
-    const name = /^[A-Za-z0-9_]{1,64}$/.test(rawName) ? rawName : 'UnknownError';
-    console.error(`[api] unhandled error: ${name}`);
-    if (res.headersSent) return;
-    res.status(500).json({ error: 'Internal server error.' });
-  });
+  app.use(apiErrorMiddleware);
 
   await new Promise<void>((resolve) => {
     server = app.listen(0, '127.0.0.1', () => {
@@ -137,6 +131,18 @@ test.after(async () => {
   if (fs.existsSync(testTempRoot)) {
     fs.rmSync(testTempRoot, { recursive: true, force: true });
   }
+});
+
+test('API error middleware delegates errors after response headers are sent', () => {
+  const error = new Error('private internal detail');
+  const delegated: unknown[] = [];
+  const response = { headersSent: true } as express.Response;
+
+  apiErrorMiddleware(error, {} as express.Request, response, (nextError) => {
+    delegated.push(nextError);
+  });
+
+  assert.deepEqual(delegated, [error]);
 });
 
 test('Seeded local node CPU utilization is normalized to a percentage', () => {

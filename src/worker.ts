@@ -4,6 +4,7 @@ import { configureD1Database } from './server/d1-runtime';
 import { configureObjectBucket } from './server/object-storage';
 import { createOptionalSupabaseStorageBinding } from './server/s3-object-storage';
 import { evaluateOrigin } from './lib/origin';
+import { apiErrorMiddleware } from './server/error-middleware';
 
 async function createHandler(env: Cloudflare.Env): Promise<ExportedHandler<Cloudflare.Env>> {
   configureD1Database(env.DB, {
@@ -62,14 +63,7 @@ async function createHandler(env: Cloudflare.Env): Promise<ExportedHandler<Cloud
   app.use(express.json({ limit: '16mb' }));
   app.use(express.urlencoded({ extended: true, limit: '16mb' }));
   app.use('/api', createApiRouter());
-  app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
-    // Log only a validated error class name; never log error messages, stacks, or objects.
-    const rawName = error instanceof Error ? error.name : 'UnknownError';
-    const name = /^[A-Za-z0-9_]{1,64}$/.test(rawName) ? rawName : 'UnknownError';
-    console.error(`[api] unhandled error: ${name}`);
-    if (res.headersSent) return;
-    res.status(500).json({ error: 'Internal server error.' });
-  });
+  app.use(apiErrorMiddleware);
 
   app.listen(3000);
   return httpServerHandler({ port: 3000 });

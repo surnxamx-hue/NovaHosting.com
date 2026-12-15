@@ -61,6 +61,11 @@ async function createHandler(env: Cloudflare.Env): Promise<ExportedHandler<Cloud
   app.use(express.json({ limit: '16mb' }));
   app.use(express.urlencoded({ extended: true, limit: '16mb' }));
   app.use('/api', createApiRouter());
+  app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    // Do not serialize or log internal errors; request failures must not expose secrets.
+    void error;
+    res.status(500).json({ error: 'Internal server error.' });
+  });
 
   app.listen(3000);
   return httpServerHandler({ port: 3000 });

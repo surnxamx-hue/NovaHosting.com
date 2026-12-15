@@ -1024,8 +1024,6 @@ test('Unified cluster storage pool, vRAM allocation, and package-free hosting pr
 });
 
 
-
-
 test('webhook and node-agent fallback fail closed without exposing internal errors', async () => {
   const previousSession = process.env.NOVA_SESSION_SECRET;
   const previousWebhook = process.env.PAYMENT_WEBHOOK_SECRET;
@@ -1064,7 +1062,6 @@ test('webhook and node-agent fallback fail closed without exposing internal erro
     __resetServerSecretCacheForTests();
   }
 });
-
 
 test('PostgreSQL adapter fails closed and does not cache failed resolution', async () => {
   const original = process.env.NOVA_SESSION_SECRET;

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createD1Adapter, getD1Database, getRuntimeVariable } from './d1-runtime';
+import { resolveSessionSecret } from './session-secret';
 import {
   isPostgres,
   prepare as pgPrepare,
@@ -71,12 +72,19 @@ export const db: any = d1Binding
 
 let cachedServerSecret: string | undefined;
 
+export function __resetServerSecretCacheForTests(): void {
+  cachedServerSecret = undefined;
+}
+
 export function getServerSecret(): string {
   if (isPostgres) return pgGetServerSecret();
-  cachedServerSecret ??=
-    getRuntimeVariable('NOVA_SESSION_SECRET')?.trim() ||
-    crypto.randomBytes(32).toString('hex');
-  return cachedServerSecret;
+  if (cachedServerSecret !== undefined) return cachedServerSecret;
+  const resolved = resolveSessionSecret(
+    getRuntimeVariable,
+    () => crypto.randomBytes(32).toString('hex'),
+  );
+  cachedServerSecret = resolved;
+  return resolved;
 }
 
 export async function suspendLegacyDemoCustomer(): Promise<void> {

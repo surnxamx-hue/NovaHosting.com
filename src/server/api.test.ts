@@ -78,7 +78,11 @@ test.before(async () => {
   app.use(express.json({ limit: '16mb' }));
   app.use('/api', createApiRouter());
   app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
-    void error;
+    // Log only a validated error class name; never log error messages, stacks, or objects.
+    const rawName = error instanceof Error ? error.name : 'UnknownError';
+    const name = /^[A-Za-z0-9_]{1,64}$/.test(rawName) ? rawName : 'UnknownError';
+    console.error(`[api] unhandled error: ${name}`);
+    if (res.headersSent) return;
     res.status(500).json({ error: 'Internal server error.' });
   });
 
@@ -1024,19 +1028,26 @@ test('Unified cluster storage pool, vRAM allocation, and package-free hosting pr
 });
 
 
-test('webhook and node-agent fallback fail closed without exposing internal errors', async () => {
+test('webhook and node-agent async failures are logged by error class only', async () => {
   const previousSession = process.env.NOVA_SESSION_SECRET;
   const previousWebhook = process.env.PAYMENT_WEBHOOK_SECRET;
   const previousNode = process.env.NODE_AGENT_SHARED_SECRET;
   const previousEphemeral = process.env.NOVA_ALLOW_EPHEMERAL_SECRET;
+  const secretFixture = 'test-secret-value-that-must-never-appear-in-logs';
   delete process.env.NOVA_SESSION_SECRET;
   delete process.env.NOVA_ALLOW_EPHEMERAL_SECRET;
   delete process.env.PAYMENT_WEBHOOK_SECRET;
   delete process.env.NODE_AGENT_SHARED_SECRET;
   __resetServerSecretCacheForTests();
 
+  const originalConsoleError = console.error;
+  const logged: unknown[][] = [];
+  console.error = (...args: unknown[]) => { logged.push(args); };
+
   try {
     assert.throws(() => getServerSecret(), MissingSessionSecretError);
+    process.env.NOVA_TEST_SECRET_SENTINEL = secretFixture;
+
     const webhook = await api('POST', '/billing/webhook', { body: {} });
     assert.equal(webhook.status, 500);
     assert.deepEqual(webhook.json, { error: 'Internal server error.' });
@@ -1047,10 +1058,21 @@ test('webhook and node-agent fallback fail closed without exposing internal erro
     assert.deepEqual(heartbeat.json, { error: 'Internal server error.' });
     assert.equal(heartbeat.raw.toString('utf8').includes('NOVA_SESSION_SECRET'), false);
 
+    const logText = logged.flat().join(' ');
+    assert.deepEqual(logged, [
+      ['[api] unhandled error: MissingSessionSecretError'],
+      ['[api] unhandled error: MissingSessionSecretError'],
+    ]);
+    assert.equal(logText.includes(secretFixture), false);
+    assert.equal(logText.includes(new MissingSessionSecretError().message), false);
+    assert.equal(logText.includes('    at '), false);
+
     const configured = 'd'.repeat(40);
     process.env.NOVA_SESSION_SECRET = configured;
     assert.equal(getServerSecret(), configured);
   } finally {
+    console.error = originalConsoleError;
+    delete process.env.NOVA_TEST_SECRET_SENTINEL;
     if (previousSession === undefined) delete process.env.NOVA_SESSION_SECRET;
     else process.env.NOVA_SESSION_SECRET = previousSession;
     if (previousWebhook === undefined) delete process.env.PAYMENT_WEBHOOK_SECRET;

@@ -7,6 +7,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { getD1Database } from './d1-runtime';
+import { resolveSessionSecret } from './session-secret';
 import { getPostgresConnectionConfig } from './postgres-tls';
 
 const connectionString =
@@ -121,11 +122,18 @@ if (!isD1) {
 
 let serverSecret: string | undefined;
 
+export function __resetPostgresServerSecretCacheForTests(): void {
+  serverSecret = undefined;
+}
+
 export function getServerSecret(): string {
-  serverSecret ??=
-    process.env.NOVA_SESSION_SECRET?.trim() ||
-    crypto.randomBytes(32).toString('hex');
-  return serverSecret;
+  if (serverSecret !== undefined) return serverSecret;
+  const resolved = resolveSessionSecret(
+    (name) => process.env[name],
+    () => crypto.randomBytes(32).toString('hex'),
+  );
+  serverSecret = resolved;
+  return resolved;
 }
 
 export function hashPassword(password: string): string {

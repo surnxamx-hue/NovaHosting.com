@@ -8,6 +8,7 @@ import type http from 'node:http';
 import express from 'express';
 import JSZip from 'jszip';
 import { signBillingWebhook, signNodeAgentPayload } from '../lib/security';
+import { MissingSessionSecretError } from './session-secret';
 
 const testTempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'nova-api-test-'));
 process.env.NOVA_DB_PATH = path.join(testTempRoot, 'nova_test.db');
@@ -1029,12 +1030,15 @@ test('webhook and node-agent fallback fail closed without exposing internal erro
   const previousSession = process.env.NOVA_SESSION_SECRET;
   const previousWebhook = process.env.PAYMENT_WEBHOOK_SECRET;
   const previousNode = process.env.NODE_AGENT_SHARED_SECRET;
+  const previousEphemeral = process.env.NOVA_ALLOW_EPHEMERAL_SECRET;
   delete process.env.NOVA_SESSION_SECRET;
+  delete process.env.NOVA_ALLOW_EPHEMERAL_SECRET;
   delete process.env.PAYMENT_WEBHOOK_SECRET;
   delete process.env.NODE_AGENT_SHARED_SECRET;
   __resetServerSecretCacheForTests();
 
   try {
+    assert.throws(() => getServerSecret(), MissingSessionSecretError);
     const webhook = await api('POST', '/billing/webhook', { body: {} });
     assert.equal(webhook.status, 500);
     assert.deepEqual(webhook.json, { error: 'Internal server error.' });
@@ -1055,6 +1059,8 @@ test('webhook and node-agent fallback fail closed without exposing internal erro
     else process.env.PAYMENT_WEBHOOK_SECRET = previousWebhook;
     if (previousNode === undefined) delete process.env.NODE_AGENT_SHARED_SECRET;
     else process.env.NODE_AGENT_SHARED_SECRET = previousNode;
+    if (previousEphemeral === undefined) delete process.env.NOVA_ALLOW_EPHEMERAL_SECRET;
+    else process.env.NOVA_ALLOW_EPHEMERAL_SECRET = previousEphemeral;
     __resetServerSecretCacheForTests();
   }
 });
@@ -1062,17 +1068,21 @@ test('webhook and node-agent fallback fail closed without exposing internal erro
 
 test('PostgreSQL adapter fails closed and does not cache failed resolution', async () => {
   const original = process.env.NOVA_SESSION_SECRET;
+  const originalEphemeral = process.env.NOVA_ALLOW_EPHEMERAL_SECRET;
   delete process.env.NOVA_SESSION_SECRET;
+  delete process.env.NOVA_ALLOW_EPHEMERAL_SECRET;
   const pg = await import('./db-adapter');
   pg.__resetPostgresServerSecretCacheForTests();
   try {
-    assert.throws(() => pg.getServerSecret());
+    assert.throws(() => pg.getServerSecret(), MissingSessionSecretError);
     const configured = 'p'.repeat(40);
     process.env.NOVA_SESSION_SECRET = configured;
     assert.equal(pg.getServerSecret(), configured);
   } finally {
     if (original === undefined) delete process.env.NOVA_SESSION_SECRET;
     else process.env.NOVA_SESSION_SECRET = original;
+    if (originalEphemeral === undefined) delete process.env.NOVA_ALLOW_EPHEMERAL_SECRET;
+    else process.env.NOVA_ALLOW_EPHEMERAL_SECRET = originalEphemeral;
     pg.__resetPostgresServerSecretCacheForTests();
   }
 });

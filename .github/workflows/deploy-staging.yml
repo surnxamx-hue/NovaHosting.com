@@ -1,4 +1,4 @@
-name: Upload-only Staging Worker Version
+name: Staging Worker Upload (optional activate)
 
 on:
   workflow_dispatch:
@@ -8,6 +8,11 @@ on:
         required: true
         default: ""
         type: string
+      confirm_activate:
+        description: "Type activate to apply the uploaded version to live Staging (optional; leave empty for upload-only)"
+        required: false
+        default: ""
+        type: string
 
 concurrency:
   group: cloudflare-worker-staging-upload
@@ -15,7 +20,7 @@ concurrency:
 
 jobs:
   upload-staging:
-    name: Build, Upload & Verify Staging Worker Version (no activation)
+    name: Build, Upload & Verify Staging Worker Version
     runs-on: ubuntu-latest
     timeout-minutes: 25
     environment: staging
@@ -197,9 +202,37 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      - name: Report uploaded Version (not activated)
+      - name: Optional activate verified version
+        if: ${{ github.event.inputs.confirm_activate == 'activate' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_STAGING }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID_STAGING }}
+          VERSION_ID: ${{ steps.upload.outputs.version_id }}
+        run: |
+          set -euo pipefail
+          npx tsx scripts/activate-staging-worker-version.ts "$VERSION_ID"
+
+      - name: Optional health check after activate
+        if: ${{ github.event.inputs.confirm_activate == 'activate' }}
+        env:
+          STAGING_APP_URL: ${{ vars.STAGING_APP_URL }}
+        run: |
+          set -euo pipefail
+          node --input-type=module -e "
+            const base = process.env.STAGING_APP_URL?.replace(/\\/$/, '');
+            if (!base) throw new Error('STAGING_APP_URL missing');
+            const host = new URL(base).hostname;
+            if (host === 'nova-hosting.somwang4874.workers.dev') throw new Error('Refusing production host');
+            const res = await fetch(base + '/api/health', { headers: { Accept: 'application/json' }, redirect: 'error' });
+            const text = await res.text();
+            if (res.status !== 200) throw new Error('Health HTTP ' + res.status + ': ' + text.slice(0, 200));
+            console.log(text);
+          "
+
+      - name: Report uploaded Version
         env:
           VERSION_ID: ${{ steps.upload.outputs.version_id }}
+          CONFIRM_ACTIVATE: ${{ github.event.inputs.confirm_activate }}
         run: |
           {
             printf '%s\n' \
@@ -207,7 +240,7 @@ jobs:
               "" \
               "- Worker: nova-hosting-stg" \
               "- Version ID: $VERSION_ID" \
-              "- Activation: not performed" \
+              "- Activation: $([ \"$CONFIRM_ACTIVATE\" = activate ] && echo performed || echo not performed)" \
               "- Migrations: not performed"
           } >> "$GITHUB_STEP_SUMMARY"
 

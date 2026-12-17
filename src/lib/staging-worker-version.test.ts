@@ -10,7 +10,7 @@ const baseBindings = (): VersionBinding[] => [
  {name:'SUPABASE_S3_REGION',type:'plain_text',text:'ap-northeast-1'},
  {name:'SUPABASE_S3_BUCKET',type:'plain_text',text:'nova-hosting-files-stg'},
  {name:'MAIL_PROVIDER',type:'plain_text',text:'resend'},
- {name:'MAIL_FROM',type:'plain_text',text:'NOVA Hosting <no-reply@novahost.xyz>'},
+ {name:'MAIL_FROM',type:'plain_text',text:'no-reply@novahost.xyz'},
  {name:'PAYMENTS_ENABLED',type:'plain_text',text:'false'},
  {name:'HOSTING_PROVISIONING_ENABLED',type:'plain_text',text:'false'},
  {name:'DNS_PROVISIONING_ENABLED',type:'plain_text',text:'false'},

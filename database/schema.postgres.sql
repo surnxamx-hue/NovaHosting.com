@@ -68,6 +68,15 @@ CREATE TABLE IF NOT EXISTS login_attempts (
 CREATE INDEX IF NOT EXISTS idx_login_attempts_email_time ON login_attempts(email, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_login_attempts_ip_time ON login_attempts(ip_address, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_login_attempts_email_ip_reason_time ON login_attempts(email, ip_address, reason, created_at);
+CREATE TABLE IF NOT EXISTS email_rate_limits (
+  id BIGSERIAL PRIMARY KEY,
+  purpose VARCHAR(32) NOT NULL,
+  email VARCHAR(190) NOT NULL,
+  ip_address VARCHAR(45) NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_email_rate_limits_purpose_email_time ON email_rate_limits(purpose, email, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_email_rate_limits_purpose_ip_time ON email_rate_limits(purpose, ip_address, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS hosting_plans (
   id SERIAL PRIMARY KEY,

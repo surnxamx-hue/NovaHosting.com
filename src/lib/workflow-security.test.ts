@@ -93,6 +93,21 @@ test('P0: uploaded Version ID is passed through env to the Version D1 verifier',
   assert.match(uploadRun, /--env staging/);
   assert.match(uploadRun, /--secrets-file/);
   assert.equal(steps[uploadIndex].env.STAGING_APP_URL, '${{ vars.STAGING_APP_URL }}');
+  assert.equal(steps[uploadIndex].env.STAGING_MAIL_PROVIDER, '${{ vars.STAGING_MAIL_PROVIDER }}');
+  assert.equal(steps[uploadIndex].env.STAGING_MAIL_FROM, '${{ vars.STAGING_MAIL_FROM }}');
+  assert.match(uploadRun, /--var "MAIL_PROVIDER:\$STAGING_MAIL_PROVIDER"/);
+  assert.match(uploadRun, /--var "MAIL_FROM:\$STAGING_MAIL_FROM"/);
+  assert.match(uploadRun, /--secrets-file/);
+
+  const mailConfigStep = steps.find((step: any) => step.name === 'Validate Staging-only credentials and prepare runtime secrets');
+  assert.ok(mailConfigStep, 'expected Staging-only mail configuration validation');
+  assert.equal(mailConfigStep.env.MAIL_API_KEY_STAGING, '${{ secrets.MAIL_API_KEY_STAGING }}');
+  assert.equal(mailConfigStep.env.STAGING_MAIL_PROVIDER, '${{ vars.STAGING_MAIL_PROVIDER }}');
+  assert.equal(mailConfigStep.env.STAGING_MAIL_FROM, '${{ vars.STAGING_MAIL_FROM }}');
+  assert.match(String(mailConfigStep.run), /MAIL_API_KEY_STAGING/);
+  assert.match(String(mailConfigStep.run), /MAIL_PROVIDER must be resend/);
+  assert.match(String(mailConfigStep.run), /--arg mail "\$MAIL_API_KEY_STAGING"/);
+  assert.match(String(mailConfigStep.run), /MAIL_API_KEY:\$mail/);
 });
 
 test('P0: Staging runtime verifier uses GET-only Cloudflare subdomain, schedule, zone, and route endpoints', () => {

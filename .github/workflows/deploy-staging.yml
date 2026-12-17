@@ -115,13 +115,10 @@ jobs:
             echo "STAGING_SUPABASE_S3_BUCKET must be exactly nova-hosting-files-stg"
             exit 1
           }
-          mail_configured=false
-          if [ -n "${STAGING_MAIL_PROVIDER:-}" ] || [ -n "${STAGING_MAIL_FROM:-}" ] || [ -n "${MAIL_API_KEY_STAGING:-}" ]; then
-            [ "${STAGING_MAIL_PROVIDER:-}" = "resend" ] || { echo "STAGING_MAIL_PROVIDER must be resend when Staging mail settings are supplied"; exit 1; }
-            [ -n "${STAGING_MAIL_FROM:-}" ] || { echo "STAGING_MAIL_FROM is required when Staging mail is enabled"; exit 1; }
-            [ -n "${MAIL_API_KEY_STAGING:-}" ] || { echo "Required Staging GitHub secret MAIL_API_KEY_STAGING is empty"; exit 1; }
-            mail_configured=true
-          fi
+          [ "${STAGING_MAIL_PROVIDER:-}" = "resend" ] || { echo "Missing or invalid Staging variable STAGING_MAIL_PROVIDER; set it to resend"; exit 1; }
+          [ -n "${STAGING_MAIL_FROM:-}" ] || { echo "Missing Staging variable STAGING_MAIL_FROM"; exit 1; }
+          [ -n "${MAIL_API_KEY_STAGING:-}" ] || { echo "Missing Staging secret MAIL_API_KEY_STAGING"; exit 1; }
+          case "$STAGING_MAIL_FROM" in *@novahost.xyz) ;; *) echo "STAGING_MAIL_FROM must use the verified novahost.xyz sender domain"; exit 1 ;; esac
           if { [ -n "$SUPABASE_S3_ACCESS_KEY_ID_STAGING" ] && [ -z "$SUPABASE_S3_SECRET_ACCESS_KEY_STAGING" ]; } || { [ -z "$SUPABASE_S3_ACCESS_KEY_ID_STAGING" ] && [ -n "$SUPABASE_S3_SECRET_ACCESS_KEY_STAGING" ]; }; then
             echo "Set both Staging S3 credentials or leave both empty"
             exit 1

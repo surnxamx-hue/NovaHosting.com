@@ -9,7 +9,7 @@ const EXPECTED_PLAIN_TEXT = Object.freeze({
   SUPABASE_S3_REGION: 'ap-northeast-1',
   SUPABASE_S3_BUCKET: 'nova-hosting-files-stg',
   MAIL_PROVIDER: 'resend',
-  MAIL_FROM: 'NOVA Hosting <no-reply@novahost.xyz>',
+  MAIL_FROM: 'no-reply@novahost.xyz',
   PAYMENTS_ENABLED: 'false', HOSTING_PROVISIONING_ENABLED: 'false', DNS_PROVISIONING_ENABLED: 'false', NODE_AGENT_ENABLED: 'false',
 });
 const ALLOWED_BINDING_TYPES = new Map<string, string>([

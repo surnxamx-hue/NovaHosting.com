@@ -1477,6 +1477,35 @@ test('email request endpoints enforce persistent per-email and per-IP rate limit
   assert.match(String(limited.json.error), /Too many password reset requests/);
 });
 
+test('email rate limiting also caps requests from one client IP across different addresses', async () => {
+  for (let attempt = 0; attempt < 15; attempt += 1) {
+    const response = await api('POST', '/auth/forgot-password', {
+      body: { email: `mail-rate-ip-${runId}-${attempt}@example.test` },
+    });
+    assert.equal(response.status, 200, `IP allowance attempt ${attempt + 1}`);
+  }
+  const blocked = await api('POST', '/auth/forgot-password', {
+    body: { email: `mail-rate-ip-blocked-${runId}@example.test` },
+  });
+  assert.equal(blocked.status, 429);
+});
+
+test('registration reports a clear email delivery failure while preserving the generic password-reset response', async () => {
+  const email = `mail-register-failure-${runId}@example.test`;
+  failMailDelivery = true;
+  try {
+    const registration = await api('POST', '/auth/register', {
+      body: { email, password: 'RegisterFailure9!', fullName: 'Mail Failure Test' },
+    });
+    assert.equal(registration.status, 201);
+    assert.equal(registration.json.emailDelivery, 'failed');
+    assert.match(String(registration.json.message), /verification email could not be sent/i);
+    createdUserIds.push((registration.json.user as { id: number }).id);
+  } finally {
+    failMailDelivery = false;
+  }
+});
+
 test('new email and password reset links invalidate previously issued tokens', async () => {
   const email = `mail-token-rotation-${runId}@example.test`;
   const registration = await api('POST', '/auth/register', {

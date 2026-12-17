@@ -102,6 +102,8 @@ Worker ใช้ D1 สำหรับ control-plane database และ Supabase
 - ห้ามใส่ค่า API key ในไฟล์ตัวอย่าง, commit, workflow log หรือ issue; ใส่เฉพาะ GitHub Environment Secret
 - `APP_URL` ต้องเป็น URL หลักของแอปจริง ไม่ใช่ URL ของโดเมนผู้ส่งอีเมลโดยอัตโนมัติ และต้องเป็น HTTPS ใน Production
 - DNS SPF/DKIM/DMARC ให้ใช้ record values ที่ Resend แสดงในหน้า Domain ของ `novahost.xyz`; ห้ามใช้ค่าตัวอย่างแทน record จริง
+- Local Cloudflare Worker development ใช้ `.dev.vars.example` เป็นรายการชื่อตัวแปร แล้วคัดลอกเป็น `.dev.vars`; ไฟล์ `.dev.vars` ถูก ignore โดย Git และไม่ควร commit ค่า API key
+- Public contact form ปัจจุบันบันทึก inquiry ใน activity log เท่านั้น ยังไม่มีการส่งอีเมลแจ้ง Support เพราะยังไม่มีการกำหนดกล่องรับเรื่อง (`SUPPORT_EMAIL`)
 
 ### ฝั่ง PHP 8.2+ / MySQL Bundle (`/nova-hosting/.env.example`)
 

@@ -83,7 +83,6 @@ async function consumeEmailRateLimit(
   perIpLimit: number,
   windowMinutes = 15,
 ): Promise<boolean> {
-  const reason = 'email-rate:' + purpose;
   const safeWindowMinutes = Math.max(1, Math.floor(windowMinutes));
   const cutoff = `datetime('now', '-${safeWindowMinutes} minutes')`;
   const result = await db.prepare(`

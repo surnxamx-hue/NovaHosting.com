@@ -908,7 +908,7 @@ export function createApiRouter(options: { mailSender?: MailSender } = {}): expr
       getClientIp(req),
       `${subject || 'General Inquiry'}: ${message.trim().slice(0, 240)}`
     );
-    res.json({ ok: true, message: 'Inquiry recorded. Our engineering team will respond via email.' });
+    res.json({ ok: true, message: 'Inquiry recorded successfully. Our team will review it.' });
   });
 
   // ========================

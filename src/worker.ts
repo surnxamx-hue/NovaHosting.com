@@ -4,6 +4,7 @@ import { configureD1Database } from './server/d1-runtime';
 import { configureObjectBucket } from './server/object-storage';
 import { createOptionalSupabaseStorageBinding } from './server/s3-object-storage';
 import { evaluateOrigin } from './lib/origin';
+import { waitForBackgroundTasks } from './server/request-background';
 
 async function createHandler(env: Cloudflare.Env): Promise<ExportedHandler<Cloudflare.Env>> {
   const mailEnv = env as Cloudflare.Env & { MAIL_PROVIDER?: string; MAIL_API_KEY?: string; MAIL_FROM?: string };

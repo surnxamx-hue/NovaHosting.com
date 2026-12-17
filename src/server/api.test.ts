@@ -82,6 +82,12 @@ async function api(
   return { status: res.status, json, raw };
 }
 
+async function waitForMailSendCount(expected: number): Promise<void> {
+  const deadline = Date.now() + 2_000;
+  while (mailSendStarted < expected && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.ok(mailSendStarted >= expected, 'background mail sender did not start in time');
+}
+
 test.before(async () => {
   initSchemaAndSeed();
   // Keep provisioning tests deterministic; the seed metric above still uses the real host load.

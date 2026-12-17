@@ -117,6 +117,7 @@ test.before(async () => {
  */
 test.beforeEach(() => {
   db.prepare('DELETE FROM login_attempts').run();
+  db.prepare('DELETE FROM email_rate_limits').run();
 });
 
 test.afterEach(() => {

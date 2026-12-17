@@ -27,6 +27,20 @@ function env(name: string): string | undefined {
 function isProduction(): boolean {
   return (env('NODE_ENV') || process.env.NODE_ENV) === 'production';
 }
+// The Worker always runs with NODE_ENV=production, so "log" delivery is allowed only when
+// APP_URL is exactly the approved Staging workers.dev host (pinned to our account).
+// A real production domain can never match.
+const APPROVED_STAGING_HOST = 'nova-hosting-stg.somwang4874.workers.dev';
+function isApprovedStagingApp(): boolean {
+  const appUrl = env('APP_URL');
+  if (!appUrl) return false;
+  try {
+    const url = new URL(appUrl);
+    return url.protocol === 'https:'
+      && url.hostname === APPROVED_STAGING_HOST
+      && url.port === '' && url.username === '' && url.password === '';
+  } catch { return false; }
+}
 
 export function assertMailConfiguration(): MailProvider {
   const configured = env('MAIL_PROVIDER');
@@ -34,7 +48,7 @@ export function assertMailConfiguration(): MailProvider {
   if (provider !== 'resend' && provider !== 'log') {
     throw new MailDeliveryError('configuration', 'Mail configuration error: MAIL_PROVIDER must be "resend" or "log"; production requires "resend".');
   }
-  if (isProduction() && provider !== 'resend') {
+  if (isProduction() && provider !== 'resend' && !(provider === 'log' && isApprovedStagingApp())) {
     throw new MailDeliveryError('configuration', 'Mail configuration error: production requires MAIL_PROVIDER=resend; log delivery is disabled.');
   }
   if (provider === 'resend' && (!env('MAIL_API_KEY') || !env('MAIL_FROM'))) {

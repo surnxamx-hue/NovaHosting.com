@@ -364,6 +364,8 @@ test('Staging upload workflows validate APP_URL and run the static guard before 
   assert.ok(previewValidator >= 0 && previewValidator < previewGuard && previewGuard < previewUpload);
   assert.equal(previewSteps[previewValidator].env.STAGING_APP_URL, '${{ vars.STAGING_APP_URL }}');
   assert.match(String(previewGuard >= 0 ? previewSteps[previewGuard].run : ''), /APP_URL:\$STAGING_APP_URL/);
+  assert.match(String(previewGuard >= 0 ? previewSteps[previewGuard].run : ''), /MAIL_PROVIDER:\$STAGING_MAIL_PROVIDER/);
+  assert.match(String(previewGuard >= 0 ? previewSteps[previewGuard].run : ''), /MAIL_FROM:\$STAGING_MAIL_FROM/);
 });
 
 test('Staging upload workflows run the GET-only runtime verifier after upload and before live smoke tests', () => {

@@ -4,10 +4,12 @@ on:
   workflow_dispatch:
     inputs:
       confirm_staging:
-        description: "Type staging to confirm upload target"
+        description: "Select staging to confirm the upload target"
         required: true
-        default: ""
-        type: string
+        type: choice
+        options:
+          - staging
+        default: staging
       confirm_activate:
         description: "Type activate to apply the uploaded version to live Staging (optional; leave empty for upload-only)"
         required: false

@@ -157,6 +157,7 @@ test('mail failure logs only a masked recipient and stable error code', () => {
     logMailFailure(new Error('provider response contains private details'), 'private.person@example.test');
     const output = JSON.stringify(calls);
     assert.match(output, /p\*\*\*@example\.test/);
+    assert.match(output, /Unexpected mail delivery failure/);
     assert.doesNotMatch(output, /private\.person|private details|test-only-key/);
   } finally {
     console.error = originalError;

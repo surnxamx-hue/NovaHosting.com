@@ -35,6 +35,16 @@ const { createApiRouter } = await import('./routes');
 let server: http.Server;
 let baseUrl = '';
 const originalLoadavg = os.loadavg;
+const deliveredMessages: Array<{ to: string; subject: string; text: string }> = [];
+let failMailDelivery = false;
+let mailSendGate: Promise<void> | null = null;
+let mailSendStarted = 0;
+const fakeMailSender = { async send(message: { to: string; subject: string; text: string }) {
+  mailSendStarted += 1;
+  deliveredMessages.push({ to: message.to, subject: message.subject, text: message.text });
+  if (failMailDelivery) throw new Error('Mock delivery failure');
+  if (mailSendGate) await mailSendGate;
+}};
 
 const runId = crypto.randomBytes(4).toString('hex');
 const createdUserIds: number[] = [];
@@ -77,8 +87,10 @@ test.before(async () => {
   // Keep provisioning tests deterministic; the seed metric above still uses the real host load.
   os.loadavg = () => [0, 0, 0];
   const app = express();
+  // Tests model a directly connected Node origin: forwarded headers are untrusted.
+  app.set('trust proxy', false);
   app.use(express.json({ limit: '16mb' }));
-  app.use('/api', createApiRouter());
+  app.use('/api', createApiRouter({ mailSender: fakeMailSender }));
 
   await new Promise<void>((resolve) => {
     server = app.listen(0, '127.0.0.1', () => {
@@ -89,6 +101,48 @@ test.before(async () => {
       resolve();
     });
   });
+});
+
+/*
+ * login_attempts is keyed partly by client IP. All requests to the shared local
+ * test server originate from 127.0.0.1, so every top-level test must start and
+ * finish with a clean limiter table to avoid leaking one test's attempts into
+ * unrelated tests.
+ */
+test.beforeEach(() => {
+  db.prepare('DELETE FROM login_attempts').run();
+});
+
+test.afterEach(() => {
+  db.prepare('DELETE FROM login_attempts').run();
+});
+
+/*
+ * Isolated local-only reproduction of the Node server's trust-proxy setting.
+ * With trust proxy = 1, a direct caller can spoof X-Forwarded-For if the origin
+ * is reachable without the trusted reverse proxy.
+ */
+test('Node trust proxy = 1 accepts a spoofed X-Forwarded-For from a direct local connection', async () => {
+  const app = express();
+  app.set('trust proxy', 1);
+  app.get('/__test/client-ip', (req, res) => res.json({ ip: req.ip }));
+  const testServer = app.listen(0, '127.0.0.1');
+  try {
+    await new Promise<void>((resolve) => testServer.once('listening', resolve));
+    const address = testServer.address();
+    assert.ok(address && typeof address === 'object');
+    const spoofedIp = '198.51.100.99';
+    const response = await fetch(`http://127.0.0.1:${address.port}/__test/client-ip`, {
+      headers: { 'x-forwarded-for': spoofedIp },
+    });
+    assert.equal(response.status, 200);
+    const result = await response.json() as { ip: string };
+    assert.equal(result.ip, spoofedIp, 'direct callers can control req.ip when trust proxy = 1');
+  } finally {
+    await new Promise<void>((resolve, reject) => {
+      testServer.close((error) => error ? reject(error) : resolve());
+    });
+  }
 });
 
 test.after(async () => {
@@ -279,6 +333,111 @@ test('Super Admin bootstrap fails closed, cannot take over an account, and succe
     assert.notEqual(adminId, existingUserId);
     assert.deepEqual((claimed.json.user as { roles: string[] }).roles, ['super_admin']);
     assert.equal((await api('GET', '/admin/overview', { token: String(claimed.json.token) })).status, 200);
+    const plans = await api('GET', '/admin/plans', { token: String(claimed.json.token) });
+    assert.equal(plans.status, 200);
+    assert.ok(Array.isArray(plans.json.plans));
+    assert.equal((await api('GET', '/admin/plans')).status, 401);
+    const invalidPlan = await api('POST', '/admin/plans', {
+      token: String(claimed.json.token),
+      body: { slug: 'invalid-plan-' + runId, name: 'Invalid Plan', diskMb: -1, bandwidthMb: 1024, maxWebsites: 1, maxDatabases: 1, maxDomains: 1, maxSubdomains: 1, monthlyPriceThb: 0, annualPriceThb: 0 },
+    });
+    assert.equal(invalidPlan.status, 400);
+    const invalidPlanUpdate = await api('PATCH', '/admin/plans/999999', {
+      token: String(claimed.json.token),
+      body: { diskMb: 1024, bandwidthMb: 1024, maxWebsites: 1, maxDatabases: 1, maxDomains: 1, maxSubdomains: 1, monthlyPriceThb: -1, annualPriceThb: 0 },
+    });
+    assert.equal(invalidPlanUpdate.status, 400);
+    const missingPlanUpdate = await api('PATCH', '/admin/plans/999999', {
+      token: String(claimed.json.token),
+      body: { diskMb: 1024, bandwidthMb: 1024, maxWebsites: 1, maxDatabases: 1, maxDomains: 1, maxSubdomains: 1, monthlyPriceThb: 0, annualPriceThb: 0 },
+    });
+    assert.equal(missingPlanUpdate.status, 404);
+
+    const createdPlan = await api('POST', '/admin/plans', {
+      token: String(claimed.json.token),
+      body: { slug: 'api-test-' + runId, name: 'API Test Plan', tierType: 'premium', diskMb: 2048, bandwidthMb: 20480, maxWebsites: 2, maxDatabases: 2, maxDomains: 2, maxSubdomains: 4, monthlyPriceThb: 199, annualPriceThb: 1990 },
+    });
+    assert.equal(createdPlan.status, 201, JSON.stringify(createdPlan.json));
+    const createdPlanId = Number(createdPlan.json.id);
+
+    const customerToken = String(regular.json.token);
+    assert.equal((await api('GET', '/admin/plans', { token: customerToken })).status, 403);
+    assert.equal((await api('POST', '/admin/plans', {
+      token: customerToken,
+      body: { slug: 'customer-forbidden-' + runId, name: 'Customer Must Not Create' },
+    })).status, 403);
+    assert.equal((await api('PATCH', `/admin/plans/${createdPlanId}`, {
+      token: customerToken,
+      body: { monthlyPriceThb: 1 },
+    })).status, 403);
+
+    const updatedPlan = await api('PATCH', `/admin/plans/${createdPlanId}`, {
+      token: String(claimed.json.token),
+      body: { name: 'API Test Plan Updated', slug: 'api-test-updated-' + runId, tierType: 'free', diskMb: 4096, bandwidthMb: 40960, maxWebsites: 3, maxDatabases: 3, maxDomains: 3, maxSubdomains: 6, monthlyPriceThb: 99, annualPriceThb: 990 },
+    });
+    assert.equal(updatedPlan.status, 200, JSON.stringify(updatedPlan.json));
+    const listedPlans = await api('GET', '/admin/plans', { token: String(claimed.json.token) });
+    const savedPlan = (listedPlans.json.plans as Array<Record<string, unknown>>).find((plan) => Number(plan.id) === createdPlanId);
+    assert.ok(savedPlan);
+    assert.equal(savedPlan.name, 'API Test Plan Updated');
+    assert.equal(savedPlan.slug, 'api-test-updated-' + runId);
+    assert.equal(savedPlan.tier_type, 'free');
+    assert.equal(savedPlan.max_subdomains, 6);
+    assert.equal(savedPlan.monthly_price_thb, 99);
+
+    const partialUpdate = await api('PATCH', `/admin/plans/${createdPlanId}`, {
+      token: String(claimed.json.token),
+      body: { monthlyPriceThb: 149 },
+    });
+    assert.equal(partialUpdate.status, 200, JSON.stringify(partialUpdate.json));
+    const afterPartialUpdate = await api('GET', '/admin/plans', { token: String(claimed.json.token) });
+    const partiallyUpdatedPlan = (afterPartialUpdate.json.plans as Array<Record<string, unknown>>).find((plan) => Number(plan.id) === createdPlanId);
+    assert.ok(partiallyUpdatedPlan);
+    assert.equal(partiallyUpdatedPlan.name, 'API Test Plan Updated');
+    assert.equal(partiallyUpdatedPlan.disk_mb, 4096);
+    assert.equal(partiallyUpdatedPlan.monthly_price_thb, 149);
+
+    const duplicateSlugUpdate = await api('PATCH', `/admin/plans/${createdPlanId}`, {
+      token: String(claimed.json.token),
+      body: { slug: 'starter' },
+    });
+    assert.equal(duplicateSlugUpdate.status, 409);
+
+    const invalidPlanTypes = await api('POST', '/admin/plans', {
+      token: String(claimed.json.token),
+      body: { slug: 123, name: 'Invalid Plan' },
+    });
+    assert.equal(invalidPlanTypes.status, 400);
+
+    db.exec(`
+      CREATE TRIGGER fail_plan_activity_logs
+      BEFORE INSERT ON activity_logs
+      WHEN NEW.action IN ('admin.plan_created', 'admin.plan_updated')
+      BEGIN
+        SELECT RAISE(FAIL, 'forced plan activity log failure');
+      END;
+    `);
+    try {
+      const logFailureCreate = await api('POST', '/admin/plans', {
+        token: String(claimed.json.token),
+        body: { slug: 'log-failure-' + runId, name: 'Plan Survives Log Failure' },
+      });
+      assert.equal(logFailureCreate.status, 201, JSON.stringify(logFailureCreate.json));
+      const logFailurePlanId = Number(logFailureCreate.json.id);
+      const createdDespiteLogFailure = db.prepare('SELECT name FROM hosting_plans WHERE id = ?').get(logFailurePlanId) as { name: string } | undefined;
+      assert.equal(createdDespiteLogFailure?.name, 'Plan Survives Log Failure');
+
+      const logFailureUpdate = await api('PATCH', `/admin/plans/${logFailurePlanId}`, {
+        token: String(claimed.json.token),
+        body: { name: 'Updated Despite Log Failure' },
+      });
+      assert.equal(logFailureUpdate.status, 200, JSON.stringify(logFailureUpdate.json));
+      const updatedDespiteLogFailure = db.prepare('SELECT name FROM hosting_plans WHERE id = ?').get(logFailurePlanId) as { name: string } | undefined;
+      assert.equal(updatedDespiteLogFailure?.name, 'Updated Despite Log Failure');
+    } finally {
+      db.exec('DROP TRIGGER IF EXISTS fail_plan_activity_logs');
+    }
+
 
     const secondClaim = await api('POST', '/auth/claim-admin', {
       body: {
@@ -290,6 +449,119 @@ test('Super Admin bootstrap fails closed, cannot take over an account, and succe
     });
     assert.equal(secondClaim.status, 409);
     assert.equal((await api('GET', '/auth/status')).json.adminClaimed, true);
+  } finally {
+    if (previousPasscode === undefined) delete process.env.ADMIN_PASSCODE;
+    else process.env.ADMIN_PASSCODE = previousPasscode;
+  }
+});
+
+test('claim-admin failures do not count toward login limits and Node ignores spoofed IP headers', async () => {
+  const previousPasscode = process.env.ADMIN_PASSCODE;
+  process.env.ADMIN_PASSCODE = crypto.randomBytes(32).toString('hex');
+  const loginIp = '127.0.0.1';
+  const spoofedIp = '203.0.113.77';
+  try {
+    // Isolate this test's shared loopback-IP bucket in the local test database.
+    db.prepare('DELETE FROM login_attempts WHERE ip_address = ?').run(loginIp);
+
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const response = await api('POST', '/auth/claim-admin', {
+        headers: {
+          'cf-connecting-ip': spoofedIp,
+          'x-forwarded-for': spoofedIp,
+        },
+        body: {
+          email: `bootstrap-isolation-${runId}-${attempt}@example.test`,
+          fullName: 'Invalid Bootstrap Attempt',
+          password: 'InvalidBootstrap1!',
+          passcode: 'wrong-passcode',
+        },
+      });
+      assert.equal(response.status, 403);
+    }
+
+    const stored = db.prepare(`
+      SELECT ip_address, COUNT(*) as c FROM login_attempts
+      WHERE email = '__super_admin_bootstrap__'
+        AND ip_address = ?
+        AND reason = 'Invalid ADMIN_PASSCODE'
+    `).get(loginIp) as { ip_address: string; c: number } | undefined;
+    assert.equal(stored?.ip_address, loginIp, 'Node must use req.ip, not spoofed request headers');
+    assert.equal(stored?.c, 5);
+
+    const firstLoginFailure = await api('POST', '/auth/login', {
+      body: { email: `missing-user-${runId}@example.test`, password: 'wrong-password' },
+    });
+    assert.equal(firstLoginFailure.status, 401, 'bootstrap failures must not consume the login limit');
+
+    for (let attempt = 1; attempt < 8; attempt += 1) {
+      const response = await api('POST', '/auth/login', {
+        body: { email: `missing-user-${runId}@example.test`, password: 'wrong-password' },
+      });
+      assert.equal(response.status, 401, `login failure ${attempt + 1} should retain the existing 401 behavior`);
+    }
+    const limitedLogin = await api('POST', '/auth/login', {
+      body: { email: `missing-user-${runId}@example.test`, password: 'wrong-password' },
+    });
+    assert.equal(limitedLogin.status, 429, 'the original 8-failure login limit must remain active');
+  } finally {
+    if (previousPasscode === undefined) delete process.env.ADMIN_PASSCODE;
+    else process.env.ADMIN_PASSCODE = previousPasscode;
+  }
+});
+
+test('Super Admin bootstrap rate limit persists failed passcode attempts by Node-resolved client IP', async () => {
+  const previousPasscode = process.env.ADMIN_PASSCODE;
+  const passcode = crypto.randomBytes(32).toString('hex');
+  const clientIp = '127.0.0.1';
+  const spoofedIp = '198.51.100.42';
+  process.env.ADMIN_PASSCODE = passcode;
+
+  try {
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const response = await api('POST', '/auth/claim-admin', {
+        headers: { 'cf-connecting-ip': spoofedIp, 'x-forwarded-for': spoofedIp },
+        body: {
+          email: `bootstrap-rate-limit-${runId}-${attempt}@example.test`,
+          fullName: 'Invalid Bootstrap Attempt',
+          password: 'InvalidBootstrap1!',
+          passcode: 'incorrect-passcode',
+        },
+      });
+      assert.equal(response.status, 403, `attempt ${attempt + 1} should be rejected as an invalid passcode`);
+    }
+
+    const blocked = await api('POST', '/auth/claim-admin', {
+      headers: { 'cf-connecting-ip': spoofedIp, 'x-forwarded-for': spoofedIp },
+      body: {
+        email: `bootstrap-rate-limit-blocked-${runId}@example.test`,
+        fullName: 'Blocked Bootstrap Attempt',
+        password: 'InvalidBootstrap1!',
+        passcode: 'incorrect-passcode',
+      },
+    });
+    assert.equal(blocked.status, 429);
+
+    const recordedFailures = db.prepare(`
+      SELECT COUNT(*) as c FROM login_attempts
+      WHERE email = '__super_admin_bootstrap__'
+        AND ip_address = ?
+        AND success = 0
+        AND reason = 'Invalid ADMIN_PASSCODE'
+    `).get(clientIp) as { c: number };
+    assert.equal(recordedFailures.c, 5, 'Node must store req.ip and ignore spoofed forwarded headers');
+
+    // A different claimed IP in headers is still the same direct TCP client on Node.
+    const spoofedSecondAddress = await api('POST', '/auth/claim-admin', {
+      headers: { 'cf-connecting-ip': '198.51.100.43', 'x-forwarded-for': '198.51.100.43' },
+      body: {
+        email: `bootstrap-rate-limit-spoofed-ip-${runId}@example.test`,
+        fullName: 'Spoofed Address Attempt',
+        password: 'InvalidBootstrap1!',
+        passcode: 'incorrect-passcode',
+      },
+    });
+    assert.equal(spoofedSecondAddress.status, 429, 'spoofed headers must not create a new Node IP bucket');
   } finally {
     if (previousPasscode === undefined) delete process.env.ADMIN_PASSCODE;
     else process.env.ADMIN_PASSCODE = previousPasscode;
@@ -377,13 +649,89 @@ test('Auth, RBAC, Public vs Admin PHP bundle export, and session revocation', as
     },
   });
   assert.equal(regB.status, 201);
-  createdUserIds.push((regB.json.user as { id: number }).id);
+  const userBId = (regB.json.user as { id: number }).id;
+  createdUserIds.push(userBId);
 
-  // Password reset flow must invalidate active sessions
+  // Email verification sends a token, consumes it once, and applies pending_email.
+  const pendingEmail = 'verified-' + runId + '@example.test';
+  const verificationRequest = await api('POST', '/auth/request-email-verification', {
+    token: String(regB.json.token), body: { newEmail: pendingEmail },
+  });
+  assert.equal(verificationRequest.status, 200);
+  const verificationMessage = deliveredMessages.at(-1);
+  assert.ok(verificationMessage?.text.includes('/verify-email?token='));
+  const verificationToken = new URL(verificationMessage!.text.split(' ').find((part) => part.includes('/verify-email?token='))!).searchParams.get('token')!;
+  const verified = await api('POST', '/auth/verify-email', { token: String(regB.json.token), body: { token: verificationToken } });
+  assert.equal(verified.status, 200);
+  assert.equal(verified.json.email, pendingEmail);
+  assert.equal((db.prepare('SELECT email FROM users WHERE id = ?').get(userBId) as { email: string }).email, pendingEmail);
+  const reusedVerification = await api('POST', '/auth/verify-email', { token: String(regB.json.token), body: { token: verificationToken } });
+  assert.equal(reusedVerification.status, 400);
+  const wrongVerification = await api('POST', '/auth/verify-email', { token: String(regB.json.token), body: { token: 'wrong-' + runId } });
+  assert.equal(wrongVerification.status, 400);
+  const expiredVerificationToken = 'expired-verification-' + runId;
+  db.prepare('INSERT INTO email_verifications (user_id, pending_email, token_hash, expires_at) VALUES (?, ?, ?, ?)').run(
+    userBId, 'expired-' + runId + '@example.test',
+    crypto.createHash('sha256').update(expiredVerificationToken).digest('hex'),
+    new Date(Date.now() - 60_000).toISOString()
+  );
+  const expiredVerification = await api('POST', '/auth/verify-email', { token: String(regB.json.token), body: { token: expiredVerificationToken } });
+  assert.equal(expiredVerification.status, 409);
+
+  // Verify uniqueness again at consumption time (simulates a concurrent claim after request).
+  const collisionEmail = 'collision-' + runId + '@example.test';
+  const collisionRequest = await api('POST', '/auth/request-email-verification', {
+    token: String(regB.json.token), body: { newEmail: collisionEmail },
+  });
+  assert.equal(collisionRequest.status, 200);
+  const collisionMessage = deliveredMessages.at(-1)!;
+  const collisionToken = new URL(collisionMessage.text.split(' ').find((part) => part.includes('/verify-email?token='))!).searchParams.get('token')!;
+  db.prepare('UPDATE users SET email = ? WHERE id = ?').run(collisionEmail, userA.id);
+  const collisionVerify = await api('POST', '/auth/verify-email', { token: String(regB.json.token), body: { token: collisionToken } });
+  assert.equal(collisionVerify.status, 409);
+  db.prepare('UPDATE users SET email = ? WHERE id = ?').run(emailA, userA.id);
+
+  // Known and unknown addresses receive the same neutral response; delivery runs in background.
+  const forgotSendCount = mailSendStarted;
   const forgot = await api('POST', '/auth/forgot-password', { body: { email: emailA } });
+  const forgotUnknown = await api('POST', '/auth/forgot-password', { body: { email: 'not-registered-' + runId + '@example.test' } });
   assert.equal(forgot.status, 200);
+  assert.deepEqual(forgot.json, forgotUnknown.json);
+  await waitForMailSendCount(forgotSendCount + 1);
+  assert.equal(deliveredMessages.at(-1)?.to, emailA);
 
-  // Issue a deterministic reset token directly into password_resets for userA to test reset-password
+  // Provider failure must not alter the neutral response.
+  const failedSendCount = mailSendStarted;
+  failMailDelivery = true;
+  const failedDeliveryResponse = await api('POST', '/auth/forgot-password', { body: { email: emailA } });
+  assert.deepEqual(failedDeliveryResponse.json, forgotUnknown.json);
+  await waitForMailSendCount(failedSendCount + 1);
+  failMailDelivery = false;
+
+  // Invalid, expired, and already-used reset tokens must be rejected.
+  const wrongReset = await api('POST', '/auth/reset-password', {
+    body: { email: emailA, token: 'wrong-' + runId, newPassword: 'UpdatedPassword9!' },
+  });
+  assert.equal(wrongReset.status, 400);
+  const expiredResetToken = 'expired-' + runId;
+  db.prepare('INSERT INTO password_resets (user_id, token_hash, expires_at) VALUES (?, ?, ?)').run(
+    userA.id, crypto.createHash('sha256').update(expiredResetToken).digest('hex'), new Date(Date.now() - 60_000).toISOString()
+  );
+  const expiredReset = await api('POST', '/auth/reset-password', {
+    body: { email: emailA, token: expiredResetToken, newPassword: 'UpdatedPassword9!' },
+  });
+  assert.equal(expiredReset.status, 400);
+  const usedResetToken = 'used-' + runId;
+  db.prepare('INSERT INTO password_resets (user_id, token_hash, expires_at, used_at) VALUES (?, ?, ?, ?)').run(
+    userA.id, crypto.createHash('sha256').update(usedResetToken).digest('hex'),
+    new Date(Date.now() + 600_000).toISOString(), new Date().toISOString()
+  );
+  const usedReset = await api('POST', '/auth/reset-password', {
+    body: { email: emailA, token: usedResetToken, newPassword: 'UpdatedPassword9!' },
+  });
+  assert.equal(usedReset.status, 400);
+
+  // Issue a deterministic reset token directly into password_resets to test atomic single-use.
   const resetToken = `rst-${runId}-${crypto.randomBytes(6).toString('hex')}`;
   const resetHash = crypto.createHash('sha256').update(resetToken).digest('hex');
   db.prepare('INSERT INTO password_resets (user_id, token_hash, expires_at) VALUES (?, ?, ?)').run(
@@ -392,14 +740,12 @@ test('Auth, RBAC, Public vs Admin PHP bundle export, and session revocation', as
     new Date(Date.now() + 600_000).toISOString()
   );
 
-  const resetRes = await api('POST', '/auth/reset-password', {
-    body: {
-      email: emailA,
-      token: resetToken,
-      newPassword: 'UpdatedPassword9!',
-    },
-  });
-  assert.equal(resetRes.status, 200);
+  const concurrentResetResults = await Promise.all([
+    api('POST', '/auth/reset-password', { body: { email: emailA, token: resetToken, newPassword: 'UpdatedPassword9!' } }),
+    api('POST', '/auth/reset-password', { body: { email: emailA, token: resetToken, newPassword: 'UpdatedPassword9!' } }),
+  ]);
+  assert.equal(concurrentResetResults.filter((result) => result.status === 200).length, 1);
+  assert.equal(concurrentResetResults.filter((result) => result.status === 400).length, 1);
 
   // Old tokenA must now be rejected (session invalidated on password reset)
   const staleMe = await api('GET', '/auth/me', { token: tokenA });
@@ -1059,6 +1405,55 @@ test('Unified cluster storage pool, vRAM allocation, and package-free hosting pr
 });
 
 
+
+test('concurrent email verification consumes a token exactly once', async () => {
+  const accountEmail = 'verify-race-' + runId + '@example.test';
+  const registration = await api('POST', '/auth/register', {
+    body: { email: accountEmail, password: 'VerifyRacePass9!', fullName: 'Verification Race' },
+  });
+  assert.equal(registration.status, 201);
+  createdUserIds.push((registration.json.user as { id: number }).id);
+
+  const pendingEmail = 'verify-race-pending-' + runId + '@example.test';
+  const request = await api('POST', '/auth/request-email-verification', {
+    token: String(registration.json.token), body: { newEmail: pendingEmail },
+  });
+  assert.equal(request.status, 200);
+  const message = deliveredMessages.at(-1)!;
+  const token = new URL(message.text.split(' ').find((part) => part.includes('/verify-email?token='))!).searchParams.get('token')!;
+
+  const results = await Promise.all([
+    api('POST', '/auth/verify-email', { body: { token } }),
+    api('POST', '/auth/verify-email', { body: { token } }),
+  ]);
+  assert.equal(results.filter((result) => result.status === 200).length, 1);
+  assert.equal(results.filter((result) => result.status !== 200).length, 1);
+});
+
+test('forgot-password response does not wait for a slow mocked mail sender', async () => {
+  const accountEmail = 'slow-forgot-' + runId + '@example.test';
+  const registration = await api('POST', '/auth/register', {
+    body: { email: accountEmail, password: 'SlowForgotPass9!', fullName: 'Slow Mail Test' },
+  });
+  assert.equal(registration.status, 201);
+  createdUserIds.push((registration.json.user as { id: number }).id);
+
+  let releaseSlowSend!: () => void;
+  mailSendGate = new Promise<void>((resolve) => { releaseSlowSend = resolve; });
+  const beforeSendCount = mailSendStarted;
+  try {
+    const response = await Promise.race([
+      api('POST', '/auth/forgot-password', { body: { email: accountEmail } }),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 750)),
+    ]);
+    assert.ok(response, 'forgot-password waited for the slow mocked sender');
+    assert.equal(response.status, 200);
+    await waitForMailSendCount(beforeSendCount + 1);
+  } finally {
+    releaseSlowSend();
+    mailSendGate = null;
+  }
+});
 
 
 test('runtime feature flags fail closed before database or external work on every protected route', async () => {

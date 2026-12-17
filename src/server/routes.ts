@@ -18,6 +18,9 @@ import {
   getServerSecret,
 } from './db';
 import { getRuntimeVariable } from './d1-runtime';
+import { createMailSender, logMailFailure, type MailSender } from './mail-sender';
+import { scheduleBackgroundTask } from './request-background';
+import { createTokenConsumeMarker } from './token-consumption';
 import { isRuntimeFeatureEnabled, requireRuntimeFeature } from './runtime-feature-flags';
 import {
   deleteObjectPrefix,
@@ -87,6 +90,23 @@ async function logActivity(
   `).run(userId, actorEmail, action, targetType, targetId, ip, detail);
 }
 
+async function logPlanActivitySafely(
+  userId: number,
+  actorEmail: string,
+  action: 'admin.plan_created' | 'admin.plan_updated',
+  targetId: string,
+  ip: string,
+  detail: string
+): Promise<void> {
+  try {
+    await logActivity(userId, actorEmail, action, 'hosting_plan', targetId, ip, detail);
+  } catch (error) {
+    console.warn('[admin.plans] Activity log write failed; plan mutation succeeded.', error);
+  }
+}
+
+let atomicQueue: Promise<void> = Promise.resolve();
+
 async function runAtomic(
   d1Statements: Array<{ sql: string; params: unknown[] }>,
   operation: () => Promise<void>,
@@ -96,13 +116,23 @@ async function runAtomic(
     return;
   }
 
-  await db.exec('BEGIN');
+  // The SQLite connection and Postgres transaction client are shared; serialize
+  // transaction scopes so concurrent requests cannot interleave BEGIN/COMMIT.
+  const previous = atomicQueue;
+  let release!: () => void;
+  atomicQueue = new Promise<void>((resolve) => { release = resolve; });
+  await previous;
   try {
-    await operation();
-    await db.exec('COMMIT');
-  } catch (error) {
-    await db.exec('ROLLBACK');
-    throw error;
+    await db.exec('BEGIN');
+    try {
+      await operation();
+      await db.exec('COMMIT');
+    } catch (error) {
+      await db.exec('ROLLBACK');
+      throw error;
+    }
+  } finally {
+    release();
   }
 }
 
@@ -690,7 +720,8 @@ async function provisionHostingAccount(params: {
   }
 }
 
-export function createApiRouter(): express.Router {
+export function createApiRouter(options: { mailSender?: MailSender } = {}): express.Router {
+  const mailSender = options.mailSender || createMailSender();
   const router = express.Router();
 
   // Fail closed before authentication, database access, or external side effects.
@@ -884,16 +915,66 @@ export function createApiRouter(): express.Router {
       password?: string;
       passcode?: string;
     };
-    const ip = getClientIp(req);
+    // Workers use Cloudflare's edge-provided client IP. On Node, use Express's
+    // resolved req.ip only; never trust client-supplied Cloudflare/X-Forwarded-For headers.
+    const cfConnectingIp = req.headers['cf-connecting-ip'];
+    const ip = isD1
+      ? (typeof cfConnectingIp === 'string' && cfConnectingIp.trim() ? cfConnectingIp.trim() : 'unknown')
+      : (req.ip || '127.0.0.1');
     const envPasscode = getRuntimeVariable('ADMIN_PASSCODE')?.trim();
 
     if (!envPasscode) {
       res.status(503).json({ error: 'Super Admin bootstrap is disabled until ADMIN_PASSCODE is configured.' });
       return;
     }
+
+    // Persist failed bootstrap attempts in the existing database table so the limit
+    // is shared across Worker instances and survives restarts (not process memory).
+    const bootstrapAttemptEmail = '__super_admin_bootstrap__';
+    const bootstrapFailureReason = 'Invalid ADMIN_PASSCODE';
+    const bootstrapMaxFailures = 5;
+    const recentBootstrapFailures = (
+      await db.prepare(`
+        SELECT COUNT(*) as c FROM login_attempts
+        WHERE email = ? AND ip_address = ? AND success = false
+          AND reason = ?
+          AND created_at > datetime('now', '-10 minutes')
+      `).get(bootstrapAttemptEmail, ip, bootstrapFailureReason) as { c: number }
+    ).c;
+
+    if (recentBootstrapFailures >= bootstrapMaxFailures) {
+      res.status(429).json({ error: 'Too many invalid ADMIN_PASSCODE attempts. Please wait 10 minutes.' });
+      return;
+    }
+
     const providedBuf = Buffer.from(passcode || '', 'utf8');
     const expectedBuf = Buffer.from(envPasscode, 'utf8');
     if (providedBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(providedBuf, expectedBuf)) {
+      // Conditional INSERT makes the cap atomic on D1's serialized write path,
+      // preventing concurrent requests from exceeding the configured threshold.
+      const recordedFailure = await db.prepare(`
+        INSERT INTO login_attempts (email, ip_address, success, reason)
+        SELECT ?, ?, false, ?
+        WHERE (
+          SELECT COUNT(*) FROM login_attempts
+          WHERE email = ? AND ip_address = ? AND success = false
+            AND reason = ?
+            AND created_at > datetime('now', '-10 minutes')
+        ) < ?
+      `).run(
+        bootstrapAttemptEmail,
+        ip,
+        bootstrapFailureReason,
+        bootstrapAttemptEmail,
+        ip,
+        bootstrapFailureReason,
+        bootstrapMaxFailures
+      );
+
+      if (!recordedFailure.changes) {
+        res.status(429).json({ error: 'Too many invalid ADMIN_PASSCODE attempts. Please wait 10 minutes.' });
+        return;
+      }
       res.status(403).json({ error: 'Invalid ADMIN_PASSCODE.' });
       return;
     }
@@ -1038,6 +1119,12 @@ export function createApiRouter(): express.Router {
 
     const token = await createSessionForUser(userId, ip, req.headers['user-agent'] || 'Browser', false);
     await logActivity(userId, cleanEmail, 'auth.register', 'user', String(userId), ip, 'Customer registered');
+    try {
+      const appUrl = (getRuntimeVariable('APP_URL') || 'http://localhost:3000').replace(/\/$/, '');
+      const link = appUrl + '/verify-email?token=' + encodeURIComponent(verifyToken);
+      await mailSender.send({ to: cleanEmail, subject: 'Verify your NOVA Hosting email address',
+        text: 'Use this link to verify your email address. It expires in 24 hours: ' + link });
+    } catch (error) { logMailFailure(error, cleanEmail); }
 
     res.status(201).json({
       token,
@@ -1073,6 +1160,7 @@ export function createApiRouter(): express.Router {
       await db.prepare(`
         SELECT COUNT(*) as c FROM login_attempts
         WHERE (email = ? OR ip_address = ?) AND success = 0
+          AND (reason IS NULL OR reason != 'Invalid ADMIN_PASSCODE')
           AND created_at > datetime('now', '-10 minutes')
       `).get(cleanEmail, ip) as { c: number }
     ).c;
@@ -1170,95 +1258,74 @@ export function createApiRouter(): express.Router {
     const cleanEmail = (email || '').trim().toLowerCase();
     const ip = getClientIp(req);
     if (!cleanEmail || !cleanEmail.includes('@')) {
-      res.status(400).json({ error: 'Valid email address is required.' });
-      return;
+      res.status(400).json({ error: 'Valid email address is required.' }); return;
     }
     const user = await db.prepare('SELECT id, email FROM users WHERE email = ? AND deleted_at IS NULL').get(cleanEmail) as
-      | { id: number; email: string }
-      | undefined;
-
-    if (user) {
-      const rawToken = crypto.randomBytes(24).toString('hex');
-      const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
-      const expiresAt = new Date(Date.now() + 30 * 60_000).toISOString();
-      await db.prepare('INSERT INTO password_resets (user_id, token_hash, expires_at) VALUES (?, ?, ?)').run(
-        user.id,
-        tokenHash,
-        expiresAt
-      );
-      await logActivity(
-        user.id,
-        user.email,
-        'auth.password_reset_requested',
-        'user',
-        String(user.id),
-        ip,
-        'Password reset token generated (30m TTL)'
-      );
-    }
-
-    // Uniform response prevents user enumeration
-    res.json({
-      ok: true,
-      message: 'If an account matches this email, a password reset token valid for 30 minutes has been issued.',
+      | { id: number; email: string } | undefined;
+    // Generate the same token material for known and unknown addresses. Account-specific
+    // persistence, activity logging, and mail delivery are deliberately off the response path.
+    const rawToken = crypto.randomBytes(24).toString('hex');
+    const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+    const expiresAt = new Date(Date.now() + 30 * 60_000).toISOString();
+    const backgroundTask = Promise.resolve().then(async () => {
+      if (!user) return;
+      try {
+        await db.prepare('INSERT INTO password_resets (user_id, token_hash, expires_at) VALUES (?, ?, ?)').run(user.id, tokenHash, expiresAt);
+        await logActivity(user.id, user.email, 'auth.password_reset_requested', 'user', String(user.id), ip, 'Password reset requested');
+        const appUrl = (getRuntimeVariable('APP_URL') || 'http://localhost:3000').replace(/\/$/, '');
+        const link = appUrl + '/reset-password?email=' + encodeURIComponent(user.email) + '&token=' + encodeURIComponent(rawToken);
+        await mailSender.send({
+          to: user.email,
+          subject: 'Reset your NOVA Hosting password',
+          text: 'Use this link to reset your password. It expires in 30 minutes: ' + link,
+        });
+      } catch (error) {
+        logMailFailure(error, user.email);
+      }
     });
+    scheduleBackgroundTask(backgroundTask);
+    res.json({ ok: true, message: 'If an account matches this email, a password reset link will be sent.' });
   });
 
   router.post('/auth/reset-password', async (req, res) => {
-    const { email, token, newPassword } = req.body as {
-      email?: string;
-      token?: string;
-      newPassword?: string;
-    };
+    const { email, token, newPassword } = req.body as { email?: string; token?: string; newPassword?: string };
     const cleanEmail = (email || '').trim().toLowerCase();
     const ip = getClientIp(req);
     if (!cleanEmail || !token?.trim() || !newPassword || newPassword.length < 8) {
-      res.status(400).json({ error: 'Email, reset token, and new password (min 8 characters) are required.' });
-      return;
+      res.status(400).json({ error: 'Email, reset token, and new password (min 8 characters) are required.' }); return;
     }
-
     const tokenHash = crypto.createHash('sha256').update(token.trim()).digest('hex');
-    const row = await db
-      .prepare(`
-        SELECT pr.id, pr.user_id, pr.expires_at, pr.used_at
-        FROM password_resets pr
-        JOIN users u ON u.id = pr.user_id
-        WHERE u.email = ? AND pr.token_hash = ? AND u.deleted_at IS NULL
-      `)
-      .get(cleanEmail, tokenHash) as
-      | { id: number; user_id: number; expires_at: string; used_at: string | null }
-      | undefined;
-
-    if (!row || row.used_at || new Date(row.expires_at).getTime() < Date.now()) {
-      res.status(400).json({ error: 'Invalid or expired password reset token.' });
-      return;
-    }
-
+    const row = await db.prepare('SELECT pr.id, pr.user_id FROM password_resets pr JOIN users u ON u.id = pr.user_id WHERE u.email = ? AND pr.token_hash = ? AND u.deleted_at IS NULL')
+      .get(cleanEmail, tokenHash) as { id: number; user_id: number } | undefined;
+    if (!row) { res.status(400).json({ error: 'Invalid or expired password reset token.' }); return; }
+    const expiresCheckAt = new Date().toISOString();
+    const consumedAt = createTokenConsumeMarker();
+    const statements = [
+      { sql: 'UPDATE password_resets SET used_at = ? WHERE id = ? AND used_at IS NULL AND expires_at > ?', params: [consumedAt, row.id, expiresCheckAt] },
+      { sql: "UPDATE users SET password_hash = ?, updated_at = datetime('now') WHERE id = ? AND EXISTS (SELECT 1 FROM password_resets WHERE id = ? AND used_at = ?)", params: [hashPassword(newPassword), row.user_id, row.id, consumedAt] },
+      { sql: 'DELETE FROM sessions WHERE user_id = ? AND EXISTS (SELECT 1 FROM password_resets WHERE id = ? AND used_at = ?)', params: [row.user_id, row.id, consumedAt] },
+    ];
     try {
-      const passwordHash = hashPassword(newPassword);
-      await runAtomic(
-        [
-          { sql: "UPDATE password_resets SET used_at = datetime('now') WHERE id = ?", params: [row.id] },
-          {
-            sql: "UPDATE users SET password_hash = ?, updated_at = datetime('now') WHERE id = ?",
-            params: [passwordHash, row.user_id],
-          },
-          { sql: 'DELETE FROM sessions WHERE user_id = ?', params: [row.user_id] },
-        ],
-        async () => {
-          await db.prepare("UPDATE password_resets SET used_at = datetime('now') WHERE id = ?").run(row.id);
-          await db.prepare("UPDATE users SET password_hash = ?, updated_at = datetime('now') WHERE id = ?").run(
-            passwordHash,
-            row.user_id
-          );
-          await db.prepare('DELETE FROM sessions WHERE user_id = ?').run(row.user_id);
-        },
-      );
-    } catch (err) {
-      res.status(500).json({ error: err instanceof Error ? err.message : 'Reset failed.' });
-      return;
+      if (isD1) {
+        const results = await db.batch(statements);
+        if ((results[0]?.meta?.changes ?? 0) !== 1 || (results[1]?.meta?.changes ?? 0) !== 1) {
+          res.status(400).json({ error: 'Invalid or expired password reset token.' }); return;
+        }
+      } else {
+        await runAtomic(statements, async () => {
+          const consumed = await db.prepare(statements[0].sql).run(...statements[0].params);
+          if (consumed.changes !== 1) throw new Error('TOKEN_NOT_CONSUMED');
+          const changed = await db.prepare(statements[1].sql).run(...statements[1].params);
+          if (changed.changes !== 1) throw new Error('RESET_TARGET_NOT_UPDATED');
+          await db.prepare(statements[2].sql).run(...statements[2].params);
+        });
+      }
+    } catch (error) {
+      if (error instanceof Error && error.message === 'TOKEN_NOT_CONSUMED') {
+        res.status(400).json({ error: 'Invalid or expired password reset token.' }); return;
+      }
+      res.status(500).json({ error: 'Password reset could not be completed.' }); return;
     }
-
     await logActivity(row.user_id, cleanEmail, 'auth.password_reset', 'user', String(row.user_id), ip, 'Password reset completed & sessions invalidated');
     res.json({ ok: true, message: 'Password updated. Please sign in with your new credentials.' });
   });
@@ -1340,71 +1407,62 @@ export function createApiRouter(): express.Router {
   router.post('/auth/request-email-verification', requireAuth, async (req: AuthedRequest, res) => {
     const { newEmail } = req.body as { newEmail?: string };
     const targetEmail = (newEmail || req.user!.email).trim().toLowerCase();
-    if (!targetEmail.includes('@')) {
-      res.status(400).json({ error: 'Valid email address required.' });
-      return;
-    }
+    if (!targetEmail.includes('@')) { res.status(400).json({ error: 'Valid email address required.' }); return; }
     if (targetEmail !== req.user!.email) {
       const taken = await db.prepare('SELECT id FROM users WHERE email = ? AND id != ?').get(targetEmail, req.user!.id);
-      if (taken) {
-        res.status(409).json({ error: 'This email address is already used by another account.' });
-        return;
-      }
+      if (taken) { res.status(409).json({ error: 'This email address is already used by another account.' }); return; }
     }
     const rawToken = crypto.randomBytes(16).toString('hex');
     const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
-    await db.prepare(`
-      INSERT INTO email_verifications (user_id, token_hash, expires_at)
-      VALUES (?, ?, ?)
-    `).run(req.user!.id, targetEmail, tokenHash, new Date(Date.now() + 24 * 3600_000).toISOString());
-
-    await logActivity(req.user!.id, req.user!.email, 'auth.email_verification_requested', 'user', String(req.user!.id), getClientIp(req), `Requested verification for ${targetEmail}`);
-    res.json({ ok: true, message: `Verification request created for ${targetEmail}.` });
+    const expiresAt = new Date(Date.now() + 24 * 3600_000).toISOString();
+    await db.prepare('INSERT INTO email_verifications (user_id, pending_email, token_hash, expires_at) VALUES (?, ?, ?, ?)')
+      .run(req.user!.id, targetEmail, tokenHash, expiresAt);
+    try {
+      const appUrl = (getRuntimeVariable('APP_URL') || 'http://localhost:3000').replace(/\/$/, '');
+      const link = appUrl + '/verify-email?token=' + encodeURIComponent(rawToken);
+      await mailSender.send({ to: targetEmail, subject: 'Verify your NOVA Hosting email address',
+        text: 'Use this link to verify your email address. It expires in 24 hours: ' + link });
+    } catch (error) { logMailFailure(error, targetEmail); }
+    await logActivity(req.user!.id, req.user!.email, 'auth.email_verification_requested', 'user', String(req.user!.id), getClientIp(req), 'Email verification requested');
+    res.json({ ok: true, message: 'If the address can be verified, a verification link will be sent.' });
   });
 
-  router.post('/auth/verify-email', requireAuth, async (req: AuthedRequest, res) => {
+  router.post('/auth/verify-email', async (req, res) => {
     const { token } = req.body as { token?: string };
-    if (!token?.trim()) {
-      res.status(400).json({ error: 'Verification token is required.' });
-      return;
-    }
+    if (!token?.trim()) { res.status(400).json({ error: 'Verification token is required.' }); return; }
     const tokenHash = crypto.createHash('sha256').update(token.trim()).digest('hex');
-    const row = await db
-      .prepare('SELECT * FROM email_verifications WHERE user_id = ? AND token_hash = ? AND verified_at IS NULL')
-      .get(req.user!.id, tokenHash) as Record<string, unknown> | undefined;
-
-    if (!row || new Date(String(row.expires_at)).getTime() < Date.now()) {
-      res.status(400).json({ error: 'Invalid or expired email verification token.' });
-      return;
-    }
-
+    const row = await db.prepare('SELECT ev.id, ev.user_id, ev.pending_email, u.email AS current_email FROM email_verifications ev JOIN users u ON u.id = ev.user_id WHERE ev.token_hash = ? AND ev.verified_at IS NULL')
+      .get(tokenHash) as { id: number; user_id: number; pending_email: string; current_email: string } | undefined;
+    if (!row) { res.status(400).json({ error: 'Invalid or expired email verification token.' }); return; }
+    const expiresCheckAt = new Date().toISOString();
+    const consumedAt = createTokenConsumeMarker();
+    const consumeSql = 'UPDATE email_verifications SET verified_at = ? WHERE id = ? AND user_id = ? AND verified_at IS NULL AND expires_at > ? AND NOT EXISTS (SELECT 1 FROM users WHERE email = ? AND id != ?)';
+    const updateSql = "UPDATE users SET email = ?, email_verified = 1, updated_at = datetime('now') WHERE id = ? AND EXISTS (SELECT 1 FROM email_verifications WHERE id = ? AND verified_at = ?)";
     try {
-      await runAtomic(
-        [
-          {
-            sql: "UPDATE email_verifications SET verified_at = datetime('now') WHERE id = ?",
-            params: [Number(row.id)],
-          },
-          {
-            sql: "UPDATE users SET email = ?, email_verified = 1, updated_at = datetime('now') WHERE id = ?",
-            params: [String(row.pending_email), req.user!.id],
-          },
-        ],
-        async () => {
-          await db.prepare("UPDATE email_verifications SET verified_at = datetime('now') WHERE id = ?").run(Number(row.id));
-          await db.prepare("UPDATE users SET email = ?, email_verified = 1, updated_at = datetime('now') WHERE id = ?").run(
-            String(row.pending_email),
-            req.user!.id
-          );
-        },
-      );
-    } catch (err) {
-      res.status(409).json({ error: err instanceof Error ? err.message : 'Email update failed.' });
-      return;
+      if (isD1) {
+        const results = await db.batch([
+          { sql: consumeSql, params: [consumedAt, row.id, row.user_id, expiresCheckAt, row.pending_email, row.user_id] },
+          { sql: updateSql, params: [row.pending_email, row.user_id, row.id, consumedAt] },
+        ]);
+        if ((results[0]?.meta?.changes ?? 0) !== 1 || (results[1]?.meta?.changes ?? 0) !== 1) {
+          res.status(409).json({ error: 'Invalid, expired, or unavailable email verification token.' }); return;
+        }
+      } else {
+        await runAtomic([], async () => {
+          const consumed = await db.prepare(consumeSql).run(consumedAt, row.id, row.user_id, expiresCheckAt, row.pending_email, row.user_id);
+          if (consumed.changes !== 1) throw new Error('EMAIL_TOKEN_NOT_CONSUMED');
+          const changed = await db.prepare(updateSql).run(row.pending_email, row.user_id, row.id, consumedAt);
+          if (changed.changes !== 1) throw new Error('EMAIL_TARGET_NOT_UPDATED');
+        });
+      }
+    } catch (error) {
+      if (error instanceof Error && error.message === 'EMAIL_TOKEN_NOT_CONSUMED') {
+        res.status(409).json({ error: 'Invalid, expired, or unavailable email verification token.' }); return;
+      }
+      res.status(409).json({ error: 'Email verification could not be completed.' }); return;
     }
-
-    await logActivity(req.user!.id, String(row.pending_email), 'auth.email_verified', 'user', String(req.user!.id), getClientIp(req), `Verified email ${row.pending_email}`);
-    res.json({ ok: true, email: String(row.pending_email) });
+    await logActivity(row.user_id, row.current_email, 'auth.email_verified', 'user', String(row.user_id), getClientIp(req), 'Email address verified');
+    res.json({ ok: true, email: row.pending_email });
   });
 
   router.post('/auth/2fa/toggle', requireAuth, async (req: AuthedRequest, res) => {
@@ -4794,7 +4852,14 @@ export function createApiRouter(): express.Router {
   });
 
   router.get('/admin/plans', requireAuth, requireRole('admin', 'super_admin'), async (_req, res) => {
-    const plans = await db.prepare('SELECT * FROM hosting_plans ORDER BY created_at DESC, id DESC').all();
+    const plans = await db.prepare(`
+      SELECT id, slug, name, tagline, tier_type, disk_mb, bandwidth_mb,
+             max_websites, max_databases, max_domains, max_subdomains,
+             monthly_price_thb, annual_price_thb, php_version, is_active,
+             created_at
+      FROM hosting_plans
+      ORDER BY monthly_price_thb ASC, name ASC
+    `).all();
     res.json({ plans });
   });
 
@@ -4814,11 +4879,56 @@ export function createApiRouter(): express.Router {
       annualPriceThb?: number;
       phpVersion?: string;
     };
-    const cleanSlug = (slug || '').trim().toLowerCase().replace(/[^a-z0-9-]/g, '');
-    if (!cleanSlug || !name?.trim()) {
+    if (typeof slug !== 'string' || typeof name !== 'string' || !slug.trim() || !name.trim()) {
       res.status(400).json({ error: 'Plan slug and name are required.' });
       return;
     }
+    if ((tagline !== undefined && typeof tagline !== 'string') || (phpVersion !== undefined && typeof phpVersion !== 'string')) {
+      res.status(400).json({ error: 'Plan tagline and PHP version must be strings.' });
+      return;
+    }
+    const cleanSlug = slug.trim().toLowerCase().replace(/[^a-z0-9-]/g, '');
+    if (!cleanSlug) {
+      res.status(400).json({ error: 'Plan slug must contain letters, numbers, or hyphens.' });
+      return;
+    }
+    if (tierType !== undefined && tierType !== 'free' && tierType !== 'premium') {
+      res.status(400).json({ error: 'tierType must be free or premium.' });
+      return;
+    }
+    const suppliedNumbers = [diskMb, bandwidthMb, maxWebsites, maxDatabases, maxDomains, maxSubdomains, monthlyPriceThb, annualPriceThb];
+    if (suppliedNumbers.some((value) => value !== undefined && typeof value !== 'number')) {
+      res.status(400).json({ error: 'Plan quotas and prices must be numbers.' });
+      return;
+    }
+    const values = {
+      diskMb: diskMb ?? 1024,
+      bandwidthMb: bandwidthMb ?? 10240,
+      maxWebsites: maxWebsites ?? 1,
+      maxDatabases: maxDatabases ?? 1,
+      maxDomains: maxDomains ?? 1,
+      maxSubdomains: maxSubdomains ?? 2,
+      monthlyPriceThb: monthlyPriceThb ?? 0,
+      annualPriceThb: annualPriceThb ?? 0,
+    };
+    const positiveLimits = [
+      ['diskMb', values.diskMb, 1, 1048576],
+      ['bandwidthMb', values.bandwidthMb, 1, 1048576],
+      ['maxWebsites', values.maxWebsites, 1, 10000],
+      ['maxDatabases', values.maxDatabases, 1, 10000],
+      ['maxDomains', values.maxDomains, 1, 10000],
+      ['maxSubdomains', values.maxSubdomains, 1, 10000],
+    ] as const;
+    const invalidPositive = positiveLimits.find(([, value, min, max]) => !Number.isSafeInteger(value) || value < min || value > max);
+    const invalidPrice = [values.monthlyPriceThb, values.annualPriceThb].some((value) =>
+      !Number.isSafeInteger(value) || value < 0 || value > 1_000_000_000
+    );
+    if (invalidPositive || invalidPrice) {
+      res.status(400).json({ error: 'Plan quotas must be whole numbers within supported limits and prices must be non-negative whole THB amounts.' });
+      return;
+    }
+
+    let insertedId: number;
     try {
       const ins = await db.prepare(`
         INSERT INTO hosting_plans (
@@ -4831,50 +4941,136 @@ export function createApiRouter(): express.Router {
         name.trim(),
         tagline?.trim() || 'Managed Multi-Node Hosting',
         tierType === 'free' ? 'free' : 'premium',
-        Number(diskMb || 1024),
-        Number(bandwidthMb || 10240),
-        Number(maxWebsites || 1),
-        Number(maxDatabases || 1),
-        Number(maxDomains || 1),
-        Number(maxSubdomains || 2),
-        Number(monthlyPriceThb || 0),
-        Number(annualPriceThb || 0),
-        phpVersion || '8.2'
+        values.diskMb,
+        values.bandwidthMb,
+        values.maxWebsites,
+        values.maxDatabases,
+        values.maxDomains,
+        values.maxSubdomains,
+        values.monthlyPriceThb,
+        values.annualPriceThb,
+        phpVersion?.trim() || '8.2'
       );
-      await logActivity(req.user!.id, req.user!.email, 'admin.plan_created', 'hosting_plan', cleanSlug, getClientIp(req), `Created plan ${name}`);
-      res.status(201).json({ ok: true, id: Number(ins.lastInsertRowid) });
-    } catch {
-      res.status(409).json({ error: 'Plan slug already exists.' });
+      insertedId = Number(ins.lastInsertRowid);
+    } catch (error) {
+      const dbError = error as { code?: unknown; message?: unknown };
+      const message = typeof dbError.message === 'string' ? dbError.message : '';
+      if (dbError.code === '23505' || dbError.code === 'SQLITE_CONSTRAINT_UNIQUE' || /unique constraint|duplicate key/i.test(message)) {
+        res.status(409).json({ error: 'Plan slug already exists.' });
+        return;
+      }
+      throw error;
     }
+    await logPlanActivitySafely(req.user!.id, req.user!.email, 'admin.plan_created', cleanSlug, getClientIp(req), `Created plan ${name}`);
+    res.status(201).json({ ok: true, id: insertedId });
   });
 
   router.patch('/admin/plans/:id', requireAuth, requireRole('admin', 'super_admin'), async (req: AuthedRequest, res) => {
     const planId = Number(req.params.id);
-    const { diskMb, bandwidthMb, maxWebsites, maxDatabases, maxDomains, monthlyPriceThb, annualPriceThb } = req.body as {
+    if (!Number.isSafeInteger(planId) || planId < 1) {
+      res.status(400).json({ error: 'A valid plan ID is required.' });
+      return;
+    }
+    const { name, slug, tierType, diskMb, bandwidthMb, maxWebsites, maxDatabases, maxDomains, maxSubdomains, monthlyPriceThb, annualPriceThb } = req.body as {
+      name?: string;
+      slug?: string;
+      tierType?: 'free' | 'premium';
       diskMb?: number;
       bandwidthMb?: number;
       maxWebsites?: number;
       maxDatabases?: number;
       maxDomains?: number;
+      maxSubdomains?: number;
       monthlyPriceThb?: number;
       annualPriceThb?: number;
     };
-    await db.prepare(`
-      UPDATE hosting_plans
-      SET disk_mb = ?, bandwidth_mb = ?, max_websites = ?, max_databases = ?, max_domains = ?,
-          monthly_price_thb = ?, annual_price_thb = ?
-      WHERE id = ?
-    `).run(
-      Number(diskMb),
-      Number(bandwidthMb),
-      Number(maxWebsites),
-      Number(maxDatabases),
-      Number(maxDomains),
-      Number(monthlyPriceThb),
-      Number(annualPriceThb),
-      planId
+    if (name !== undefined && (typeof name !== 'string' || !name.trim())) {
+      res.status(400).json({ error: 'Plan name must be a non-empty string.' });
+      return;
+    }
+    if (slug !== undefined && typeof slug !== 'string') {
+      res.status(400).json({ error: 'Plan slug must be a string.' });
+      return;
+    }
+    const cleanSlug = typeof slug === 'string' ? slug.trim().toLowerCase().replace(/[^a-z0-9-]/g, '') : undefined;
+    if (slug !== undefined && (!cleanSlug || cleanSlug !== slug.trim().toLowerCase())) {
+      res.status(400).json({ error: 'Plan slug must contain only letters, numbers, and hyphens.' });
+      return;
+    }
+    if (tierType !== undefined && tierType !== 'free' && tierType !== 'premium') {
+      res.status(400).json({ error: 'tierType must be free or premium.' });
+      return;
+    }
+
+    const suppliedNumbers = [diskMb, bandwidthMb, maxWebsites, maxDatabases, maxDomains, maxSubdomains, monthlyPriceThb, annualPriceThb];
+    if (suppliedNumbers.some((value) => value !== undefined && typeof value !== 'number')) {
+      res.status(400).json({ error: 'Plan quotas and prices must be numbers.' });
+      return;
+    }
+    const suppliedPositiveLimits = [
+      ['diskMb', diskMb, 1, 1048576],
+      ['bandwidthMb', bandwidthMb, 1, 1048576],
+      ['maxWebsites', maxWebsites, 1, 10000],
+      ['maxDatabases', maxDatabases, 1, 10000],
+      ['maxDomains', maxDomains, 1, 10000],
+      ['maxSubdomains', maxSubdomains, 1, 10000],
+    ] as const;
+    const invalidSuppliedPositive = suppliedPositiveLimits.find(([, value, min, max]) =>
+      value !== undefined && (!Number.isSafeInteger(value) || value < min || value > max)
     );
-    await logActivity(req.user!.id, req.user!.email, 'admin.plan_updated', 'hosting_plan', String(planId), getClientIp(req), `Updated plan ${planId} quotas & pricing`);
+    const invalidSuppliedPrice = [monthlyPriceThb, annualPriceThb].some((value) =>
+      value !== undefined && (!Number.isSafeInteger(value) || value < 0 || value > 1_000_000_000)
+    );
+    if (invalidSuppliedPositive || invalidSuppliedPrice) {
+      res.status(400).json({ error: 'Plan quotas must be whole numbers within supported limits and prices must be non-negative whole THB amounts.' });
+      return;
+    }
+
+    const existing = await db.prepare('SELECT * FROM hosting_plans WHERE id = ?').get(planId) as Record<string, unknown> | undefined;
+    if (!existing) {
+      res.status(404).json({ error: 'Hosting plan not found.' });
+      return;
+    }
+
+    const disk = diskMb ?? Number(existing.disk_mb);
+    const bandwidth = bandwidthMb ?? Number(existing.bandwidth_mb);
+    const websites = maxWebsites ?? Number(existing.max_websites);
+    const databases = maxDatabases ?? Number(existing.max_databases);
+    const domains = maxDomains ?? Number(existing.max_domains);
+    const subdomains = maxSubdomains ?? Number(existing.max_subdomains);
+    const monthly = monthlyPriceThb ?? Number(existing.monthly_price_thb);
+    const annual = annualPriceThb ?? Number(existing.annual_price_thb);
+    if (
+      ![disk, bandwidth, websites, databases, domains, subdomains, monthly, annual].every(Number.isSafeInteger) ||
+      disk < 1 || disk > 1048576 || bandwidth < 1 || bandwidth > 1048576 ||
+      websites < 1 || websites > 10000 || databases < 1 || databases > 10000 ||
+      domains < 1 || domains > 10000 || subdomains < 1 || subdomains > 10000 ||
+      monthly < 0 || monthly > 1_000_000_000 || annual < 0 || annual > 1_000_000_000
+    ) {
+      res.status(400).json({ error: 'Plan quotas must be whole numbers within supported limits and prices must be non-negative whole THB amounts.' });
+      return;
+    }
+
+    try {
+      await db.prepare(`
+        UPDATE hosting_plans
+        SET name = COALESCE(?, name),
+            slug = COALESCE(?, slug),
+            tier_type = COALESCE(?, tier_type),
+            disk_mb = ?, bandwidth_mb = ?, max_websites = ?, max_databases = ?, max_domains = ?,
+            max_subdomains = ?, monthly_price_thb = ?, annual_price_thb = ?
+        WHERE id = ?
+      `).run(name?.trim() || null, cleanSlug || null, tierType || null, disk, bandwidth, websites, databases, domains, subdomains, monthly, annual, planId);
+    } catch (error) {
+      const dbError = error as { code?: unknown; message?: unknown };
+      const message = typeof dbError.message === 'string' ? dbError.message : '';
+      if (dbError.code === '23505' || dbError.code === 'SQLITE_CONSTRAINT_UNIQUE' || /unique constraint|duplicate key/i.test(message)) {
+        res.status(409).json({ error: 'Plan slug already exists.' });
+        return;
+      }
+      throw error;
+    }
+    await logPlanActivitySafely(req.user!.id, req.user!.email, 'admin.plan_updated', String(planId), getClientIp(req), `Updated plan ${planId} quotas & pricing`);
     res.json({ ok: true });
   });
 

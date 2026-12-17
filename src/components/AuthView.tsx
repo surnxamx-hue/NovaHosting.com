@@ -599,7 +599,7 @@ export function AuthView({
                           body: JSON.stringify({ email }),
                         });
                         onNotify('info', t(lang, 'ดำเนินการคำขอรีเซ็ตแล้ว', 'Reset Request Processed'), res.message);
-                        setResetStep('confirm');
+                        navigateDocument('/login');
                       } catch (err) {
                         onNotify(
                           'error',

@@ -8,6 +8,8 @@ import './gonova-orbit.css';
 import { AuthView } from './components/AuthView';
 import { CustomerPortal } from './components/CustomerPortal';
 import { AdminPortal } from './components/AdminPortal';
+import { AuthTokenPage } from './components/AuthTokenPage';
+import { normalizeSessionUser, hasAdminPortalAccess, canManageHostingPlans } from './lib/auth-session';
 import { navigateDocument, resolveNovaRoute } from './routing';
 
 export default function App() {
@@ -34,7 +36,7 @@ export default function App() {
   useEffect(() => {
     if (!getAuthToken()) { setAuthReady(true); return; }
     apiRequest<{ user: User }>('/auth/me')
-      .then(r => setUser(r.user))
+      .then(r => { const restored = normalizeSessionUser(r); if (!restored) { setAuthToken(null); setUser(null); return; } setUser(restored); })
       .catch(() => { setAuthToken(null); setUser(null); })
       .finally(() => setAuthReady(true));
   }, []);
@@ -45,8 +47,12 @@ export default function App() {
       navigateDocument('/login');
       return;
     }
-    if (route.area === 'admin' && user && !user.roles.some(r => ['admin', 'super_admin', 'support'].includes(r))) {
+    if (route.area === 'admin' && user && !hasAdminPortalAccess(user)) {
       navigateDocument('/portal/overview');
+      return;
+    }
+    if (route.area === 'admin' && route.tab === 'plans' && user && !canManageHostingPlans(user)) {
+      navigateDocument('/admin/dashboard');
     }
   }, [authReady, route.area, user]);
 
@@ -62,7 +68,7 @@ export default function App() {
   }
   function handleAuthSuccess(authedUser: User) {
     setUser(authedUser);
-    const admin = authedUser.roles.some(r => r === 'admin' || r === 'super_admin');
+    const admin = hasAdminPortalAccess(authedUser);
     navigateDocument(admin ? '/admin/dashboard' : '/portal/overview');
   }
 
@@ -73,8 +79,9 @@ export default function App() {
         onToggleTheme={() => {}} onToggleLang={toggleLang}
         onOpenAuth={mode => navigateDocument(mode === 'register' ? '/register' : mode === 'admin' ? '/admin-login' : '/login')}
         onLaunchHosting={() => navigateDocument(user ? '/portal/hosting' : '/register')}
-        onOpenPortal={() => navigateDocument(!user ? '/login' : user.roles.some(r => r === 'admin' || r === 'super_admin') ? '/admin/dashboard' : '/portal/overview')}
+        onOpenPortal={() => navigateDocument(!user ? '/login' : hasAdminPortalAccess(user) ? '/admin/dashboard' : '/portal/overview')}
         onNotify={notify} />}
+      {route.area === 'token' && <AuthTokenPage mode={route.mode} lang={lang} />}
       {authReady && route.area === 'auth' && <AuthView initialMode={route.mode === 'forgot' ? 'login' : route.mode} lang={lang} onToggleLang={toggleLang}
         onBack={() => navigateDocument('/')} onSuccess={handleAuthSuccess} onNotify={notify} />}
       {authReady && route.area === 'customer' && user && <CustomerPortal user={user} isDark={isDark} lang={lang} initialTab={route.tab}

@@ -99,6 +99,7 @@ Worker ใช้ D1 สำหรับ control-plane database และ Supabase
 - Local development ใช้ `MAIL_PROVIDER=log` ได้; Staging/Production ต้องใช้ `MAIL_PROVIDER=resend`, `MAIL_API_KEY`, `MAIL_FROM` และ `APP_URL` ที่ถูกต้อง
 - GitHub Environment `staging` ต้องมี Secret ชื่อ `MAIL_API_KEY_STAGING` และ Variables ชื่อ `STAGING_MAIL_PROVIDER` (`resend`), `STAGING_MAIL_FROM` (เช่น `NOVA Hosting <no-reply@novahost.xyz>`) รวมถึง `STAGING_APP_URL`
 - Production ต้องใช้ Secret/Variables แยกของ Production ห้ามใช้ Staging API key ร่วมกัน
+- ก่อนใช้ email rate limit บน D1 ต้อง apply migration `database/migrations/0003_email_rate_limits.sql` กับฐานข้อมูล Staging ก่อน (migration นี้ยังไม่ถูกรันใน PR และต้องได้รับอนุมัติก่อน)
 - ห้ามใส่ค่า API key ในไฟล์ตัวอย่าง, commit, workflow log หรือ issue; ใส่เฉพาะ GitHub Environment Secret
 - `APP_URL` ต้องเป็น URL หลักของแอปจริง ไม่ใช่ URL ของโดเมนผู้ส่งอีเมลโดยอัตโนมัติ และต้องเป็น HTTPS ใน Production
 - DNS SPF/DKIM/DMARC ให้ใช้ record values ที่ Resend แสดงในหน้า Domain ของ `novahost.xyz`; ห้ามใช้ค่าตัวอย่างแทน record จริง

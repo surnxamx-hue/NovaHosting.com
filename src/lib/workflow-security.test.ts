@@ -34,8 +34,14 @@ test('deploy-staging.yml triggers only on workflow_dispatch with staging confirm
   assert.ok(triggers, 'workflow must define an on: trigger');
   assert.deepEqual(Object.keys(triggers), ['workflow_dispatch']);
   assert.deepEqual(Object.keys(triggers.workflow_dispatch.inputs), ['confirm_staging', 'confirm_activate']);
-  assert.equal(triggers.workflow_dispatch.inputs.confirm_staging.type, 'string');
+  assert.equal(triggers.workflow_dispatch.inputs.confirm_staging.type, 'choice');
   assert.equal(triggers.workflow_dispatch.inputs.confirm_staging.required, true);
+  assert.deepEqual(triggers.workflow_dispatch.inputs.confirm_staging.options, ['no', 'staging']);
+  assert.notEqual(
+    triggers.workflow_dispatch.inputs.confirm_staging.default,
+    'staging',
+    'Staging confirmation must never be the default selection',
+  );
   assert.equal(triggers.workflow_dispatch.inputs.confirm_activate.type, 'string');
   assert.equal(triggers.workflow_dispatch.inputs.confirm_activate.required, false);
   assert.equal(triggers.workflow_dispatch.inputs.confirm_activate.default, '');

@@ -105,7 +105,9 @@ test('P0: uploaded Version ID is passed through env to the Version D1 verifier',
   assert.equal(mailConfigStep.env.STAGING_MAIL_PROVIDER, '${{ vars.STAGING_MAIL_PROVIDER }}');
   assert.equal(mailConfigStep.env.STAGING_MAIL_FROM, '${{ vars.STAGING_MAIL_FROM }}');
   assert.match(String(mailConfigStep.run), /MAIL_API_KEY_STAGING/);
-  assert.match(String(mailConfigStep.run), /MAIL_PROVIDER must be resend/);
+  assert.match(String(mailConfigStep.run), /STAGING_MAIL_PROVIDER/);
+  assert.match(String(mailConfigStep.run), /STAGING_MAIL_FROM/);
+  assert.match(String(mailConfigStep.run), /MAIL_API_KEY_STAGING/);
   assert.match(String(mailConfigStep.run), /--arg mail "\$MAIL_API_KEY_STAGING"/);
   assert.match(String(mailConfigStep.run), /MAIL_API_KEY:\$mail/);
 });

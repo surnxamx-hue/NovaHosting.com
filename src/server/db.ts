@@ -201,6 +201,8 @@ export function initSchemaAndSeed(): void {
       reason TEXT,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
+    CREATE INDEX IF NOT EXISTS idx_login_attempts_email_ip_reason_time
+      ON login_attempts(email, ip_address, reason, created_at);
 
     CREATE TABLE IF NOT EXISTS hosting_plans (
       id INTEGER PRIMARY KEY AUTOINCREMENT,

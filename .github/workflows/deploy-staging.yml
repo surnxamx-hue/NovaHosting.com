@@ -8,8 +8,9 @@ on:
         required: true
         type: choice
         options:
+          - no
           - staging
-        default: staging
+        default: no
       confirm_activate:
         description: "Type activate to apply the uploaded version to live Staging (optional; leave empty for upload-only)"
         required: false

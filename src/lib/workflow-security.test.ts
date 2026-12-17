@@ -33,8 +33,12 @@ test('deploy-staging.yml triggers only on workflow_dispatch with staging confirm
   const triggers = getTriggers(loadWorkflow());
   assert.ok(triggers, 'workflow must define an on: trigger');
   assert.deepEqual(Object.keys(triggers), ['workflow_dispatch']);
-  assert.deepEqual(Object.keys(triggers.workflow_dispatch.inputs), ['confirm_staging']);
+  assert.deepEqual(Object.keys(triggers.workflow_dispatch.inputs), ['confirm_staging', 'confirm_activate']);
   assert.equal(triggers.workflow_dispatch.inputs.confirm_staging.type, 'string');
+  assert.equal(triggers.workflow_dispatch.inputs.confirm_staging.required, true);
+  assert.equal(triggers.workflow_dispatch.inputs.confirm_activate.type, 'string');
+  assert.equal(triggers.workflow_dispatch.inputs.confirm_activate.required, false);
+  assert.equal(triggers.workflow_dispatch.inputs.confirm_activate.default, '');
 });
 
 test('P2: shell run steps never interpolate GitHub expressions directly', () => {
@@ -146,9 +150,14 @@ test('P1: workflow uses npm ci with the committed lockfile', () => {
   assert.ok(!steps.some((step: any) => typeof step.run === 'string' && /npm install/.test(step.run)));
 });
 
-test('P1: Report step avoids shell backtick command substitution', () => {
+test('P1: Optional activation is explicitly gated and report step avoids shell backtick substitution', () => {
   const steps = getSteps(loadWorkflow());
-  const report = steps.find((step: any) => step.name === 'Report uploaded Version (not activated)');
+  const activate = steps.find((step: any) => step.name === 'Optional activate verified version');
+  assert.ok(activate, 'expected the optional activation step');
+  assert.equal(activate.if, "${{ github.event.inputs.confirm_activate == 'activate' }}");
+  assert.match(String(activate.run), /activate-staging-worker-version\.ts "\$VERSION_ID"/);
+
+  const report = steps.find((step: any) => step.name === 'Report uploaded Version');
   assert.ok(report, 'expected a report step');
   assert.doesNotMatch(String(report.run), /`/);
   assert.match(String(report.run), /\$VERSION_ID/);

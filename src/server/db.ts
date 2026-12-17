@@ -203,6 +203,17 @@ export function initSchemaAndSeed(): void {
     );
     CREATE INDEX IF NOT EXISTS idx_login_attempts_email_ip_reason_time
       ON login_attempts(email, ip_address, reason, created_at);
+    CREATE TABLE IF NOT EXISTS email_rate_limits (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      purpose TEXT NOT NULL,
+      email TEXT NOT NULL,
+      ip_address TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_email_rate_limits_purpose_email_time
+      ON email_rate_limits(purpose, email, created_at);
+    CREATE INDEX IF NOT EXISTS idx_email_rate_limits_purpose_ip_time
+      ON email_rate_limits(purpose, ip_address, created_at);
 
     CREATE TABLE IF NOT EXISTS hosting_plans (
       id INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -1464,6 +1464,20 @@ test('forgot-password response does not wait for a slow mocked mail sender', asy
 });
 
 
+test('public contact response does not promise an email notification that is not configured', async () => {
+  const response = await api('POST', '/contact', {
+    body: {
+      name: `Contact Tester ${runId}`,
+      email: `contact-${runId}@example.test`,
+      subject: 'Contact notification audit',
+      message: 'Confirm that the inquiry is recorded without claiming that an email was sent.',
+    },
+  });
+  assert.equal(response.status, 200);
+  assert.match(String(response.json.message), /Inquiry recorded successfully/);
+  assert.doesNotMatch(String(response.json.message), /respond via email/i);
+});
+
 test('email request endpoints enforce persistent per-email and per-IP rate limits', async () => {
   const unknownEmail = `mail-rate-${runId}@example.test`;
   const responses = [];

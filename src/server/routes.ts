@@ -87,17 +87,17 @@ async function consumeEmailRateLimit(
   const safeWindowMinutes = Math.max(1, Math.floor(windowMinutes));
   const cutoff = `datetime('now', '-${safeWindowMinutes} minutes')`;
   const result = await db.prepare(`
-    INSERT INTO login_attempts (email, ip_address, success, reason)
-    SELECT ?, ?, false, ?
+    INSERT INTO email_rate_limits (purpose, email, ip_address)
+    SELECT ?, ?, ?
     WHERE (
-      SELECT COUNT(*) FROM login_attempts
-      WHERE email = ? AND reason = ? AND created_at > ${cutoff}
+      SELECT COUNT(*) FROM email_rate_limits
+      WHERE purpose = ? AND email = ? AND created_at > ${cutoff}
     ) < ?
     AND (
-      SELECT COUNT(*) FROM login_attempts
-      WHERE ip_address = ? AND reason = ? AND created_at > ${cutoff}
+      SELECT COUNT(*) FROM email_rate_limits
+      WHERE purpose = ? AND ip_address = ? AND created_at > ${cutoff}
     ) < ?
-  `).run(email, ip, reason, email, reason, perEmailLimit, ip, reason, perIpLimit);
+  `).run(purpose, email, ip, purpose, email, perEmailLimit, purpose, ip, perIpLimit);
   return result.changes === 1;
 }
 

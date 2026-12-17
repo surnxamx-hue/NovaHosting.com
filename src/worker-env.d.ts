@@ -5,6 +5,9 @@ declare global {
     interface Env {
       DB: D1DatabaseBinding;
       APP_URL?: string;
+      MAIL_PROVIDER?: string;
+      MAIL_API_KEY?: string;
+      MAIL_FROM?: string;
       ADMIN_PASSCODE?: string;
       NOVA_SESSION_SECRET?: string;
       CLOUDFLARE_API_TOKEN?: string;

@@ -1462,6 +1462,66 @@ test('forgot-password response does not wait for a slow mocked mail sender', asy
 });
 
 
+test('email request endpoints enforce persistent per-email and per-IP rate limits', async () => {
+  const unknownEmail = `mail-rate-${runId}@example.test`;
+  const responses = [];
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    responses.push(await api('POST', '/auth/forgot-password', { body: { email: unknownEmail } }));
+  }
+  assert.ok(responses.every((response) => response.status === 200));
+  assert.deepEqual(responses[0].json, responses[1].json);
+  const limited = await api('POST', '/auth/forgot-password', { body: { email: unknownEmail } });
+  assert.equal(limited.status, 429);
+  assert.match(String(limited.json.error), /Too many password reset requests/);
+});
+
+test('new email and password reset links invalidate previously issued tokens', async () => {
+  const email = `mail-token-rotation-${runId}@example.test`;
+  const registration = await api('POST', '/auth/register', {
+    body: { email, password: 'InitialPassword9!', fullName: 'Mail Token Rotation' },
+  });
+  assert.equal(registration.status, 201);
+  const userId = (registration.json.user as { id: number }).id;
+  createdUserIds.push(userId);
+  const oldSession = String(registration.json.token);
+
+  const firstVerificationRequest = await api('POST', '/auth/request-email-verification', {
+    token: oldSession, body: { newEmail: `old-${runId}@example.test` },
+  });
+  assert.equal(firstVerificationRequest.status, 200);
+  const firstVerificationMessage = deliveredMessages.at(-1)!;
+  const firstVerificationToken = new URL(firstVerificationMessage.text.split(' ').find((part) => part.includes('/verify-email?token='))!).searchParams.get('token')!;
+
+  const secondVerificationRequest = await api('POST', '/auth/request-email-verification', {
+    token: oldSession, body: { newEmail: `new-${runId}@example.test` },
+  });
+  assert.equal(secondVerificationRequest.status, 200);
+  const secondVerificationMessage = deliveredMessages.at(-1)!;
+  const secondVerificationToken = new URL(secondVerificationMessage.text.split(' ').find((part) => part.includes('/verify-email?token='))!).searchParams.get('token')!;
+  assert.equal((await api('POST', '/auth/verify-email', { body: { token: firstVerificationToken } })).status, 400);
+  assert.equal((await api('POST', '/auth/verify-email', { body: { token: secondVerificationToken } })).status, 200);
+
+  const beforeResetSends = mailSendStarted;
+  assert.equal((await api('POST', '/auth/forgot-password', { body: { email } })).status, 200);
+  await waitForMailSendCount(beforeResetSends + 1);
+  assert.equal((await api('POST', '/auth/forgot-password', { body: { email } })).status, 200);
+  await waitForMailSendCount(beforeResetSends + 2);
+  const resetMessages = deliveredMessages.filter((message) => message.to === email && message.subject.includes('Reset your NOVA Hosting password')).slice(-2);
+  assert.equal(resetMessages.length, 2);
+  const oldResetToken = new URL(resetMessages[0].text.split(' ').find((part) => part.includes('/reset-password?email='))!).searchParams.get('token')!;
+  const currentResetToken = new URL(resetMessages[1].text.split(' ').find((part) => part.includes('/reset-password?email='))!).searchParams.get('token')!;
+  assert.equal((await api('POST', '/auth/reset-password', {
+    body: { email, token: oldResetToken, newPassword: 'UpdatedPassword9!' },
+  })).status, 400);
+  assert.equal((await api('POST', '/auth/reset-password', {
+    body: { email, token: currentResetToken, newPassword: 'UpdatedPassword9!' },
+  })).status, 200);
+  assert.equal((await api('GET', '/auth/me', { token: oldSession })).status, 401);
+  assert.equal((await api('POST', '/auth/login', {
+    body: { email, password: 'UpdatedPassword9!' },
+  })).status, 200);
+});
+
 test('runtime feature flags fail closed before database or external work on every protected route', async () => {
   const flags = ['PAYMENTS_ENABLED', 'DNS_PROVISIONING_ENABLED', 'HOSTING_PROVISIONING_ENABLED', 'NODE_AGENT_ENABLED'] as const;
   const routeCases: Array<{ flag: typeof flags[number]; method: string; path: string }> = [

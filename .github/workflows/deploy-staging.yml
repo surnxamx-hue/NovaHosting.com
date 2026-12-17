@@ -149,9 +149,11 @@ jobs:
           STAGING_SUPABASE_S3_ENDPOINT: ${{ vars.STAGING_SUPABASE_S3_ENDPOINT }}
           STAGING_SUPABASE_S3_REGION: ${{ vars.STAGING_SUPABASE_S3_REGION }}
           STAGING_SUPABASE_S3_BUCKET: ${{ vars.STAGING_SUPABASE_S3_BUCKET }}
+          STAGING_MAIL_PROVIDER: ${{ vars.STAGING_MAIL_PROVIDER }}
+          STAGING_MAIL_FROM: ${{ vars.STAGING_MAIL_FROM }}
         run: |
           set -euo pipefail
-          node scripts/guard-staging-upload.mjs --env staging --config wrangler.jsonc --var "APP_URL:$STAGING_APP_URL" --var "SUPABASE_S3_ENDPOINT:$STAGING_SUPABASE_S3_ENDPOINT" --var "SUPABASE_S3_REGION:$STAGING_SUPABASE_S3_REGION" --var "SUPABASE_S3_BUCKET:$STAGING_SUPABASE_S3_BUCKET"
+          node scripts/guard-staging-upload.mjs --env staging --config wrangler.jsonc --var "APP_URL:$STAGING_APP_URL" --var "SUPABASE_S3_ENDPOINT:$STAGING_SUPABASE_S3_ENDPOINT" --var "SUPABASE_S3_REGION:$STAGING_SUPABASE_S3_REGION" --var "SUPABASE_S3_BUCKET:$STAGING_SUPABASE_S3_BUCKET" --var "MAIL_PROVIDER:$STAGING_MAIL_PROVIDER" --var "MAIL_FROM:$STAGING_MAIL_FROM"
 
       - name: Upload Staging Worker version without activation
         id: upload

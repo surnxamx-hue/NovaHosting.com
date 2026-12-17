@@ -122,6 +122,7 @@ test.beforeEach(() => {
 
 test.afterEach(() => {
   db.prepare('DELETE FROM login_attempts').run();
+  db.prepare('DELETE FROM email_rate_limits').run();
 });
 
 /*

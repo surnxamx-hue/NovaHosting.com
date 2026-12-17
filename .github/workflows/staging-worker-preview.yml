@@ -80,8 +80,8 @@ jobs:
             --var "APP_URL:$STAGING_APP_URL" \
             --var "SUPABASE_S3_ENDPOINT:$STAGING_SUPABASE_S3_ENDPOINT" \
             --var "SUPABASE_S3_REGION:$STAGING_SUPABASE_S3_REGION" \
-            --var "SUPABASE_S3_BUCKET:$STAGING_SUPABASE_S3_BUCKET" \\
-            --var "MAIL_PROVIDER:$STAGING_MAIL_PROVIDER" \\
+            --var "SUPABASE_S3_BUCKET:$STAGING_SUPABASE_S3_BUCKET" \
+            --var "MAIL_PROVIDER:$STAGING_MAIL_PROVIDER" \
             --var "MAIL_FROM:$STAGING_MAIL_FROM"
 
       - name: Upload non-activating Staging Worker test version

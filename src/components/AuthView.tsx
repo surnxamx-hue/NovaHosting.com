@@ -5,6 +5,7 @@ import type { User } from '../types';
 import { type Locale, t } from '../i18n/translations';
 import { SmartImage } from './SmartImage';
 import { NovaLogo } from './NovaLogo';
+import { navigateDocument } from '../routing';
 
 export function AuthView({
   initialMode,
@@ -21,7 +22,7 @@ export function AuthView({
   onSuccess: (user: User) => void;
   onNotify: (type: 'success' | 'error' | 'info', title: string, detail?: string) => void;
 }) {
-  const [mode, setMode] = useState<'login' | 'register' | 'admin' | 'forgot'>(initialMode);
+  const [mode, setMode] = useState<'login' | 'register' | 'admin' | 'forgot'>(() => window.location.pathname === '/forgot-password' ? 'forgot' : initialMode);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
@@ -96,15 +97,17 @@ export function AuthView({
     e.preventDefault();
     setLoading(true);
     try {
-      const res = await apiRequest<{ token: string; user: User }>('/auth/register', {
+      const res = await apiRequest<{ token: string; user: User; emailDelivery?: 'sent' | 'failed'; message?: string }>('/auth/register', {
         method: 'POST',
         body: JSON.stringify({ email, password, fullName, company }),
       });
       setAuthToken(res.token);
       onNotify(
-        'success',
-        t(lang, 'สร้างบัญชีสำเร็จ', 'Account created'),
-        t(lang, 'พอร์ทัลลูกค้า NOVA ของคุณพร้อมใช้งานแล้ว', 'Your NOVA Customer Portal is ready.')
+        res.emailDelivery === 'failed' ? 'error' : 'success',
+        res.emailDelivery === 'failed'
+          ? t(lang, 'สร้างบัญชีแล้ว แต่ส่งอีเมลไม่สำเร็จ', 'Account created; email delivery failed')
+          : t(lang, 'สร้างบัญชีสำเร็จ', 'Account created'),
+        res.message || t(lang, 'พอร์ทัลลูกค้า NOVA ของคุณพร้อมใช้งานแล้ว', 'Your NOVA Customer Portal is ready.')
       );
       onSuccess(res.user);
     } catch (err) {
@@ -150,13 +153,13 @@ export function AuthView({
   }
 
   return (
-    <div className="nova-console nova-auth min-h-screen flex flex-col justify-center py-10 px-4 sm:px-6">
-      <div className="max-w-5xl w-full mx-auto">
-        <div className="flex items-center justify-between gap-4 mb-6">
+    <div className="nova-console nova-auth nova-auth-page min-h-screen flex flex-col justify-center py-5 px-3 sm:py-8 sm:px-6">
+      <div className="nova-auth-shell max-w-5xl w-full mx-auto">
+        <div className="nova-auth-topbar flex items-center justify-between gap-3 mb-4 sm:mb-6">
           <button
             type="button"
             onClick={onBack}
-            className="inline-flex items-center gap-2 text-xs font-medium text-[var(--nova-text-muted)] hover:text-[var(--nova-text)] transition-colors"
+            className="nova-auth-back inline-flex items-center gap-2 text-xs font-medium text-[var(--nova-text-muted)] hover:text-[var(--nova-text)] transition-colors"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             {t(lang, 'กลับหน้าหลัก NOVA Hosting', 'Back to NOVA Hosting')}
@@ -189,8 +192,8 @@ export function AuthView({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 rounded-[24px] overflow-hidden border border-[var(--nova-border)] bg-[var(--nova-surface)] shadow-[0_24px_64px_rgba(0,0,0,0.35)]">
-          <div className="hidden lg:flex lg:col-span-5 relative flex-col justify-between overflow-hidden" style={{ background: 'linear-gradient(160deg,#0c1929 0%,#132a45 50%,#1a3a5c 100%)' }}>
+        <div className="nova-auth-card grid grid-cols-1 lg:grid-cols-12 rounded-[24px] overflow-hidden border border-[var(--nova-border)] bg-[var(--nova-surface)] shadow-[0_24px_64px_rgba(0,0,0,0.35)]">
+          <div className="nova-auth-aside hidden lg:flex lg:col-span-5 relative flex-col justify-between overflow-hidden" style={{ background: 'linear-gradient(160deg,#0c1929 0%,#132a45 50%,#1a3a5c 100%)' }}>
             <SmartImage
               src="/src/assets/images/auth_node_architecture_1795977212631.jpg"
               alt={t(
@@ -228,9 +231,9 @@ export function AuthView({
           </div>
 
           {/* Auth Form Panel */}
-          <div className="lg:col-span-7 p-6 sm:p-8 lg:p-10 bg-[var(--nova-surface)]">
-            <div className="mb-6"><NovaLogo /></div>
-            <h1 className="font-display text-2xl font-bold text-[var(--nova-text)]">
+          <div className="nova-auth-panel lg:col-span-7 p-5 sm:p-8 lg:p-10 bg-[var(--nova-surface)]">
+            <div className="nova-auth-brand mb-5 sm:mb-6"><NovaLogo /></div>
+            <h1 className="nova-auth-title font-display text-2xl sm:text-3xl font-bold text-[var(--nova-text)]">
               {mode === 'login' && t(lang, 'เข้าสู่ระบบ NOVA Portal', 'Sign in to NOVA Portal')}
               {mode === 'register' && t(lang, 'สร้างบัญชีโฮสติ้งใหม่', 'Create Hosting Account')}
               {mode === 'admin' &&
@@ -256,7 +259,7 @@ export function AuthView({
             </p>
 
             {/* Segmented Tab Bar */}
-            <div className="mt-5 grid grid-cols-3 gap-1 p-1 rounded-lg bg-slate-100 dark:bg-[#090B10] border border-slate-200 dark:border-slate-800">
+            <div className="nova-auth-tabs mt-5 grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-[#090B10] border border-slate-200 dark:border-slate-800">
               <button
                 type="button"
                 onClick={() => {
@@ -273,7 +276,7 @@ export function AuthView({
               </button>
               <button
                 type="button"
-                onClick={() => setMode('register')}
+                onClick={() => navigateDocument('/register')}
                 className={`py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
                   mode === 'register'
                     ? 'bg-white dark:bg-[#1B2233] text-slate-900 dark:text-white shadow-sm'
@@ -284,7 +287,7 @@ export function AuthView({
               </button>
               <button
                 type="button"
-                onClick={() => setMode('admin')}
+                onClick={() => navigateDocument('/admin-login')}
                 className={`py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
                   mode === 'admin'
                     ? 'bg-white dark:bg-[#1B2233] text-slate-900 dark:text-white shadow-sm'
@@ -296,7 +299,7 @@ export function AuthView({
             </div>
 
             {mode === 'login' && (
-              <form onSubmit={handleLogin} className="mt-5 space-y-4">
+              <form onSubmit={handleLogin} className="nova-auth-form mt-5 space-y-4">
                 <div>
                   <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
                     {t(lang, 'อีเมล', 'Email')}
@@ -307,7 +310,7 @@ export function AuthView({
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="you@domain.com"
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090B10] text-sm"
+                    className="nova-auth-input w-full px-4 py-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090B10] text-base sm:text-sm"
                   />
                 </div>
                 <div>
@@ -319,7 +322,7 @@ export function AuthView({
                     required
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090B10] text-sm"
+                    className="nova-auth-input w-full px-4 py-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090B10] text-base sm:text-sm"
                   />
                 </div>
                 {needs2FA && (
@@ -333,7 +336,7 @@ export function AuthView({
                       value={twoFactorCode}
                       onChange={(e) => setTwoFactorCode(e.target.value)}
                       placeholder={t(lang, 'รหัส 6 หลัก หรือ Recovery Code', '6-digit code')}
-                      className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090B10] text-sm font-mono"
+                      className="nova-auth-input w-full px-4 py-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090B10] text-base sm:text-sm font-mono"
                     />
                   </div>
                 )}
@@ -349,7 +352,7 @@ export function AuthView({
                   </label>
                   <button
                     type="button"
-                    onClick={() => setMode('forgot')}
+                    onClick={() => navigateDocument('/forgot-password')}
                     className="text-blue-600 dark:text-blue-400 hover:underline"
                   >
                     {t(lang, 'ลืมรหัสผ่าน?', 'Forgot password?')}
@@ -358,7 +361,7 @@ export function AuthView({
                 <button
                   type="submit"
                   disabled={loading}
-                  className="w-full py-2.5 rounded-lg bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 disabled:opacity-60 transition-colors"
+                  className="nova-auth-submit w-full min-h-12 py-3 rounded-xl bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 disabled:opacity-60 transition-colors"
                 >
                   {loading ? t(lang, 'กำลังตรวจสอบสิทธิ์...', 'Authenticating...') : t(lang, 'เข้าสู่ระบบ', 'Sign In')}
                 </button>
@@ -366,7 +369,7 @@ export function AuthView({
             )}
 
             {mode === 'register' && (
-              <form onSubmit={handleRegister} className="mt-5 space-y-4">
+              <form onSubmit={handleRegister} className="nova-auth-form mt-5 space-y-4">
                 <div>
                   <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
                     {t(lang, 'ชื่อ - นามสกุล', 'Full Name')}
@@ -377,7 +380,7 @@ export function AuthView({
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
                     placeholder={t(lang, 'สมชาย ใจดี', 'Somchai Jaidee')}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090B10] text-sm"
+                    className="nova-auth-input w-full px-4 py-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090B10] text-base sm:text-sm"
                   />
                 </div>
                 <div>
@@ -388,7 +391,7 @@ export function AuthView({
                     type="text"
                     value={company}
                     onChange={(e) => setCompany(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090B10] text-sm"
+                    className="nova-auth-input w-full px-4 py-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090B10] text-base sm:text-sm"
                   />
                 </div>
                 <div>
@@ -400,7 +403,7 @@ export function AuthView({
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090B10] text-sm"
+                    className="nova-auth-input w-full px-4 py-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090B10] text-base sm:text-sm"
                   />
                 </div>
                 <div>
@@ -413,13 +416,13 @@ export function AuthView({
                     minLength={8}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090B10] text-sm"
+                    className="nova-auth-input w-full px-4 py-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090B10] text-base sm:text-sm"
                   />
                 </div>
                 <button
                   type="submit"
                   disabled={loading}
-                  className="w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-lg bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 disabled:opacity-60 transition-colors"
+                  className="nova-auth-submit w-full min-h-12 inline-flex items-center justify-center gap-2 py-3 rounded-xl bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 disabled:opacity-60 transition-colors"
                 >
                   <UserPlus className="w-4 h-4" />
                   {loading
@@ -432,7 +435,7 @@ export function AuthView({
             {mode === 'admin' && (
               <>
                 {adminClaimed ? (
-                  <form onSubmit={handleLogin} className="mt-5 space-y-4">
+                  <form onSubmit={handleLogin} className="nova-auth-form mt-5 space-y-4">
                     <div className="p-3 rounded-lg bg-slate-100 dark:bg-[#090B10] border border-slate-200 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-400">
                       {t(
                         lang,
@@ -449,7 +452,7 @@ export function AuthView({
                         required
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
-                        className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090B10] text-sm"
+                        className="nova-auth-input w-full px-4 py-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090B10] text-base sm:text-sm"
                       />
                     </div>
                     <div>
@@ -461,7 +464,7 @@ export function AuthView({
                         required
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
-                        className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090B10] text-sm"
+                        className="nova-auth-input w-full px-4 py-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090B10] text-base sm:text-sm"
                       />
                     </div>
                     <button
@@ -473,7 +476,7 @@ export function AuthView({
                     </button>
                   </form>
                 ) : envPasscodeConfigured ? (
-                  <form onSubmit={handleAdminClaim} className="mt-5 space-y-4">
+                  <form onSubmit={handleAdminClaim} className="nova-auth-form mt-5 space-y-4">
                     <div className="p-3 rounded-lg bg-blue-500/10 border border-blue-500/30 text-xs text-blue-700 dark:text-blue-300 flex items-start gap-2">
                       <Shield className="w-4 h-4 shrink-0 mt-0.5" />
                       <span>
@@ -494,7 +497,7 @@ export function AuthView({
                         value={fullName}
                         onChange={(e) => setFullName(e.target.value)}
                         placeholder="Platform Owner"
-                        className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090B10] text-sm"
+                        className="nova-auth-input w-full px-4 py-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090B10] text-base sm:text-sm"
                       />
                     </div>
                     <div>
@@ -507,7 +510,7 @@ export function AuthView({
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
                         placeholder="admin@novahost.cloud"
-                        className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090B10] text-sm"
+                        className="nova-auth-input w-full px-4 py-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090B10] text-base sm:text-sm"
                       />
                     </div>
                     <div>
@@ -520,7 +523,7 @@ export function AuthView({
                         minLength={8}
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
-                        className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090B10] text-sm"
+                        className="nova-auth-input w-full px-4 py-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090B10] text-base sm:text-sm"
                       />
                     </div>
                     <div>
@@ -532,7 +535,7 @@ export function AuthView({
                         required
                         value={passcode}
                         onChange={(e) => setPasscode(e.target.value)}
-                        className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090B10] text-sm font-mono"
+                        className="nova-auth-input w-full px-4 py-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090B10] text-base sm:text-sm font-mono"
                       />
                     </div>
                     <button
@@ -561,7 +564,7 @@ export function AuthView({
             )}
 
             {mode === 'forgot' && (
-              <div className="mt-5 space-y-4">
+              <div className="nova-auth-form mt-5 space-y-4">
                 <div className="flex gap-2 text-xs">
                   <button
                     type="button"
@@ -598,7 +601,7 @@ export function AuthView({
                           body: JSON.stringify({ email }),
                         });
                         onNotify('info', t(lang, 'ดำเนินการคำขอรีเซ็ตแล้ว', 'Reset Request Processed'), res.message);
-                        setResetStep('confirm');
+                        navigateDocument('/login');
                       } catch (err) {
                         onNotify(
                           'error',
@@ -621,7 +624,7 @@ export function AuthView({
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
                         placeholder="you@domain.com"
-                        className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090B10] text-sm"
+                        className="nova-auth-input w-full px-4 py-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090B10] text-base sm:text-sm"
                       />
                     </div>
                     <button
@@ -670,7 +673,7 @@ export function AuthView({
                         required
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
-                        className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090B10] text-sm"
+                        className="nova-auth-input w-full px-4 py-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090B10] text-base sm:text-sm"
                       />
                     </div>
                     <div>
@@ -683,7 +686,7 @@ export function AuthView({
                         value={resetToken}
                         onChange={(e) => setResetToken(e.target.value)}
                         placeholder={t(lang, 'วางโทเค็น 48 ตัวอักษร', 'Paste 48-char reset token')}
-                        className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090B10] text-sm font-mono"
+                        className="nova-auth-input w-full px-4 py-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090B10] text-base sm:text-sm font-mono"
                       />
                     </div>
                     <div>
@@ -696,7 +699,7 @@ export function AuthView({
                         minLength={8}
                         value={resetNewPassword}
                         onChange={(e) => setResetNewPassword(e.target.value)}
-                        className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090B10] text-sm"
+                        className="nova-auth-input w-full px-4 py-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090B10] text-base sm:text-sm"
                       />
                     </div>
                     <button

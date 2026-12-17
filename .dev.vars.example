@@ -1,0 +1,5 @@
+# Local Cloudflare Worker development variables only.
+APP_URL=http://localhost:3000
+MAIL_PROVIDER=log
+MAIL_API_KEY=
+MAIL_FROM=no-reply@novahost.xyz

@@ -1,4 +1,4 @@
-// NOVA logo — Premium Cosmic identity
+// GoNova logo — Premium Cosmic identity
 export function NovaLogo({
   size = 38,
   withWordmark = true,
@@ -15,7 +15,7 @@ export function NovaLogo({
           width: size,
           height: size,
           borderRadius: size * 0.28,
-          background: 'linear-gradient(145deg, #0ea5e9 0%, #22d3ee 40%, #a78bfa 100%)',
+          background: 'linear-gradient(145deg, #16c5e8 0%, #6478f5 100%)',
           display: 'grid',
           placeItems: 'center',
           position: 'relative',
@@ -83,7 +83,7 @@ export function NovaLogo({
               textTransform: 'uppercase',
             }}
           >
-            Hosting
+            Host
           </span>
         </span>
       )}

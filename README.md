@@ -82,13 +82,29 @@ Worker ใช้ D1 สำหรับ control-plane database และ Supabase
 
 | ชื่อ | คำอธิบาย | ตัวอย่าง |
 |------|----------|----------|
-| `APP_URL` | URL หลักของแอปพลิเคชัน | `http://localhost:3000` |
+| `APP_URL` | URL หลักของแอปพลิเคชัน ใช้สร้างลิงก์ยืนยันอีเมล/รีเซ็ตรหัสผ่าน; Production ต้องเป็น HTTPS | `http://localhost:3000` |
+| `MAIL_PROVIDER` | ผู้ให้บริการอีเมล; ใช้ `log` เฉพาะ Local และ `resend` สำหรับ Staging/Production | `log` |
+| `MAIL_API_KEY` | Resend API key; เก็บใน secret store ของ environment เท่านั้น | ไม่ใส่ค่าใน repo |
+| `MAIL_FROM` | Sender address ที่ยืนยันโดเมนแล้วใน Resend | `no-reply@novahost.xyz` |
 | `ADMIN_PASSCODE` | รหัสลับที่ต้องตั้งก่อน Bootstrap บัญชี Super Admin ครั้งแรก (ไม่มีค่าเริ่มต้น) | `""` |
 | `NOVA_SESSION_SECRET` | Secret สำหรับเซ็น Token และเข้ารหัสข้อมูลสำคัญ | `""` |
 | `CLOUDFLARE_API_TOKEN` | Cloudflare API v4 Scoped Token (`Zone:Read`, `DNS:Edit`) | `""` |
 | `NODE_AGENT_SHARED_SECRET` | HMAC Secret เสริม; Node Agent ยังต้องใช้ Credential แยกราย Node | `""` |
 | `PAYMENT_WEBHOOK_SECRET` | HMAC-SHA256 Secret สำหรับ Payment Webhook (`/api/billing/webhook`) | `""` |
 | `GEMINI_API_KEY` | API Key สำหรับฟีเจอร์ AI เสริม (ถ้าเปิดใช้งาน) | `""` |
+
+### Resend transactional email (Control Plane)
+
+- Control Plane ใช้ mail adapter กลาง `src/server/mail-sender.ts`; email verification และ password reset จะไม่เรียก provider แยกหรือ hard-code provider
+- Local development ใช้ `MAIL_PROVIDER=log` ได้; Staging/Production ต้องใช้ `MAIL_PROVIDER=resend`, `MAIL_API_KEY`, `MAIL_FROM` และ `APP_URL` ที่ถูกต้อง
+- GitHub Environment `staging` ต้องมี Secret ชื่อ `MAIL_API_KEY_STAGING` และ Variables ชื่อ `STAGING_MAIL_PROVIDER` (`resend`), `STAGING_MAIL_FROM` (เช่น `no-reply@novahost.xyz`) รวมถึง `STAGING_APP_URL`
+- Production ต้องใช้ Secret/Variables แยกของ Production ห้ามใช้ Staging API key ร่วมกัน
+- ก่อนใช้ email rate limit บน D1 ต้อง apply migration `database/migrations/0003_email_rate_limits.sql` กับฐานข้อมูล Staging ก่อน (migration นี้ยังไม่ถูกรันใน PR และต้องได้รับอนุมัติก่อน)
+- ห้ามใส่ค่า API key ในไฟล์ตัวอย่าง, commit, workflow log หรือ issue; ใส่เฉพาะ GitHub Environment Secret
+- `APP_URL` ต้องเป็น URL หลักของแอปจริง ไม่ใช่ URL ของโดเมนผู้ส่งอีเมลโดยอัตโนมัติ และต้องเป็น HTTPS ใน Production
+- DNS SPF/DKIM/DMARC ให้ใช้ record values ที่ Resend แสดงในหน้า Domain ของ `novahost.xyz`; ห้ามใช้ค่าตัวอย่างแทน record จริง
+- Local Cloudflare Worker development ใช้ `.dev.vars.example` เป็นรายการชื่อตัวแปร แล้วคัดลอกเป็น `.dev.vars`; ไฟล์ `.dev.vars` ถูก ignore โดย Git และไม่ควร commit ค่า API key
+- Public contact form ปัจจุบันบันทึก inquiry ใน activity log เท่านั้น ยังไม่มีการส่งอีเมลแจ้ง Support เพราะยังไม่มีการกำหนดกล่องรับเรื่อง (`SUPPORT_EMAIL`)
 
 ### ฝั่ง PHP 8.2+ / MySQL Bundle (`/nova-hosting/.env.example`)
 

@@ -33,8 +33,12 @@ test('deploy-staging.yml triggers only on workflow_dispatch with staging confirm
   const triggers = getTriggers(loadWorkflow());
   assert.ok(triggers, 'workflow must define an on: trigger');
   assert.deepEqual(Object.keys(triggers), ['workflow_dispatch']);
-  assert.deepEqual(Object.keys(triggers.workflow_dispatch.inputs), ['confirm_staging']);
+  assert.deepEqual(Object.keys(triggers.workflow_dispatch.inputs), ['confirm_staging', 'confirm_activate']);
   assert.equal(triggers.workflow_dispatch.inputs.confirm_staging.type, 'string');
+  assert.equal(triggers.workflow_dispatch.inputs.confirm_staging.required, true);
+  assert.equal(triggers.workflow_dispatch.inputs.confirm_activate.type, 'string');
+  assert.equal(triggers.workflow_dispatch.inputs.confirm_activate.required, false);
+  assert.equal(triggers.workflow_dispatch.inputs.confirm_activate.default, '');
 });
 
 test('P2: shell run steps never interpolate GitHub expressions directly', () => {
@@ -89,6 +93,23 @@ test('P0: uploaded Version ID is passed through env to the Version D1 verifier',
   assert.match(uploadRun, /--env staging/);
   assert.match(uploadRun, /--secrets-file/);
   assert.equal(steps[uploadIndex].env.STAGING_APP_URL, '${{ vars.STAGING_APP_URL }}');
+  assert.equal(steps[uploadIndex].env.STAGING_MAIL_PROVIDER, '${{ vars.STAGING_MAIL_PROVIDER }}');
+  assert.equal(steps[uploadIndex].env.STAGING_MAIL_FROM, '${{ vars.STAGING_MAIL_FROM }}');
+  assert.match(uploadRun, /--var "MAIL_PROVIDER:\$STAGING_MAIL_PROVIDER"/);
+  assert.match(uploadRun, /--var "MAIL_FROM:\$STAGING_MAIL_FROM"/);
+  assert.match(uploadRun, /--secrets-file/);
+
+  const mailConfigStep = steps.find((step: any) => step.name === 'Validate Staging-only credentials and prepare runtime secrets');
+  assert.ok(mailConfigStep, 'expected Staging-only mail configuration validation');
+  assert.equal(mailConfigStep.env.MAIL_API_KEY_STAGING, '${{ secrets.MAIL_API_KEY_STAGING }}');
+  assert.equal(mailConfigStep.env.STAGING_MAIL_PROVIDER, '${{ vars.STAGING_MAIL_PROVIDER }}');
+  assert.equal(mailConfigStep.env.STAGING_MAIL_FROM, '${{ vars.STAGING_MAIL_FROM }}');
+  assert.match(String(mailConfigStep.run), /MAIL_API_KEY_STAGING/);
+  assert.match(String(mailConfigStep.run), /STAGING_MAIL_PROVIDER/);
+  assert.match(String(mailConfigStep.run), /STAGING_MAIL_FROM/);
+  assert.match(String(mailConfigStep.run), /MAIL_API_KEY_STAGING/);
+  assert.match(String(mailConfigStep.run), /--arg mail "\$MAIL_API_KEY_STAGING"/);
+  assert.match(String(mailConfigStep.run), /MAIL_API_KEY:\$mail/);
 });
 
 test('P0: Staging runtime verifier uses GET-only Cloudflare subdomain, schedule, zone, and route endpoints', () => {
@@ -146,9 +167,14 @@ test('P1: workflow uses npm ci with the committed lockfile', () => {
   assert.ok(!steps.some((step: any) => typeof step.run === 'string' && /npm install/.test(step.run)));
 });
 
-test('P1: Report step avoids shell backtick command substitution', () => {
+test('P1: Optional activation is explicitly gated and report step avoids shell backtick substitution', () => {
   const steps = getSteps(loadWorkflow());
-  const report = steps.find((step: any) => step.name === 'Report uploaded Version (not activated)');
+  const activate = steps.find((step: any) => step.name === 'Optional activate verified version');
+  assert.ok(activate, 'expected the optional activation step');
+  assert.equal(activate.if, "${{ github.event.inputs.confirm_activate == 'activate' }}");
+  assert.match(String(activate.run), /activate-staging-worker-version\.ts "\$VERSION_ID"/);
+
+  const report = steps.find((step: any) => step.name === 'Report uploaded Version');
   assert.ok(report, 'expected a report step');
   assert.doesNotMatch(String(report.run), /`/);
   assert.match(String(report.run), /\$VERSION_ID/);
@@ -228,6 +254,38 @@ test('staging-worker-preview.yml passes the approved Staging S3 secret names int
   assert.match(String(upload.run), /SUPABASE_S3_ACCESS_KEY_ID: \$s3_access/);
   assert.match(String(upload.run), /SUPABASE_S3_SECRET_ACCESS_KEY: \$s3_secret/);
   assert.match(String(upload.run), /Both Staging Supabase S3 secret names must be configured/);
+});
+
+test('staging-worker-preview.yml passes the Staging-only Resend key and sender variables into uploaded versions', () => {
+  const doc = loadPreviewWorkflow();
+  const steps = (Object.values(doc?.jobs ?? {}) as any[])
+    .flatMap((job: any) => Array.isArray(job?.steps) ? job.steps : []);
+  const upload = steps.find((step: any) => step?.id === 'worker-preview');
+  assert.ok(upload);
+  assert.equal(upload.env.MAIL_API_KEY_STAGING, '${{ secrets.MAIL_API_KEY_STAGING }}');
+  assert.equal(upload.env.STAGING_MAIL_PROVIDER, '${{ vars.STAGING_MAIL_PROVIDER }}');
+  assert.equal(upload.env.STAGING_MAIL_FROM, '${{ vars.STAGING_MAIL_FROM }}');
+  assert.match(String(upload.run), /MAIL_API_KEY: \$mail/);
+  assert.match(String(upload.run), /--var "MAIL_PROVIDER:\$STAGING_MAIL_PROVIDER"/);
+  assert.match(String(upload.run), /--var "MAIL_FROM:\$STAGING_MAIL_FROM"/);
+});
+
+test('auth token pages use no-referrer headers and never persist one-time tokens', () => {
+  const worker = fs.readFileSync(path.join(repoRoot, 'src', 'worker.ts'), 'utf8');
+  const server = fs.readFileSync(path.join(repoRoot, 'server.ts'), 'utf8');
+  const wrangler = fs.readFileSync(path.join(repoRoot, 'wrangler.jsonc'), 'utf8');
+  const tokenPage = fs.readFileSync(path.join(repoRoot, 'src', 'components', 'AuthTokenPage.tsx'), 'utf8');
+  assert.match(worker, /env\.ASSETS\.fetch\(request\)/);
+  assert.match(worker, /headers\.set\('Referrer-Policy', 'no-referrer'\)/);
+  assert.match(server, /Referrer-Policy', 'no-referrer'/);
+  assert.equal((wrangler.match(/"run_worker_first": \["\/api\/\*", "\/verify-email", "\/reset-password"\]/g) || []).length, 2);
+  assert.match(tokenPage, /window\.history\.replaceState/);
+  assert.doesNotMatch(tokenPage, /localStorage|sessionStorage/);
+});
+
+test('Staging static guard allowlists only the intended Resend plain-text bindings', () => {
+  const guard = fs.readFileSync(path.join(repoRoot, 'scripts', 'guard-staging-upload.mjs'), 'utf8');
+  assert.match(guard, /'MAIL_PROVIDER', 'MAIL_FROM'/);
 });
 
 test('staging-worker-preview.yml has no workflow/job-level secret environment and no activation/deploy/migration commands', () => {
@@ -319,6 +377,8 @@ test('Staging upload workflows validate APP_URL and run the static guard before 
   assert.ok(previewValidator >= 0 && previewValidator < previewGuard && previewGuard < previewUpload);
   assert.equal(previewSteps[previewValidator].env.STAGING_APP_URL, '${{ vars.STAGING_APP_URL }}');
   assert.match(String(previewGuard >= 0 ? previewSteps[previewGuard].run : ''), /APP_URL:\$STAGING_APP_URL/);
+  assert.match(String(previewGuard >= 0 ? previewSteps[previewGuard].run : ''), /MAIL_PROVIDER:\$STAGING_MAIL_PROVIDER/);
+  assert.match(String(previewGuard >= 0 ? previewSteps[previewGuard].run : ''), /MAIL_FROM:\$STAGING_MAIL_FROM/);
 });
 
 test('Staging upload workflows run the GET-only runtime verifier after upload and before live smoke tests', () => {

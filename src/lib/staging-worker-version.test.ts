@@ -9,11 +9,14 @@ const baseBindings = (): VersionBinding[] => [
  {name:'SUPABASE_S3_ENDPOINT',type:'plain_text',text:'https://yplqkaoyrontgfqbkhud.storage.supabase.co/storage/v1/s3'},
  {name:'SUPABASE_S3_REGION',type:'plain_text',text:'ap-northeast-1'},
  {name:'SUPABASE_S3_BUCKET',type:'plain_text',text:'nova-hosting-files-stg'},
+ {name:'MAIL_PROVIDER',type:'plain_text',text:'resend'},
+ {name:'MAIL_FROM',type:'plain_text',text:'no-reply@novahost.xyz'},
  {name:'PAYMENTS_ENABLED',type:'plain_text',text:'false'},
  {name:'HOSTING_PROVISIONING_ENABLED',type:'plain_text',text:'false'},
  {name:'DNS_PROVISIONING_ENABLED',type:'plain_text',text:'false'},
  {name:'NODE_AGENT_ENABLED',type:'plain_text',text:'false'},
  {name:'NOVA_SESSION_SECRET',type:'secret_text'},
+ {name:'MAIL_API_KEY',type:'secret_text'},
  {name:'SUPABASE_S3_ACCESS_KEY_ID',type:'secret_text'},
  {name:'SUPABASE_S3_SECRET_ACCESS_KEY',type:'secret_text'},
 ];
@@ -38,9 +41,16 @@ test('rejects invalid or mismatched APP_URL',()=>{
 });
 test('rejects secret names outside allowlist and secret text exposure',()=>{
  const unknown=baseBindings();unknown.push({name:'PRODUCTION_TOKEN',type:'secret_text'});assert.ok(validateStagingWorkerVersionPayload(payload(unknown),appUrl).some(x=>/not allowlisted/.test(x)));
- const exposed=baseBindings();exposed.find(x=>x.name==='NOVA_SESSION_SECRET')!.text='must-not-be-returned';assert.ok(validateStagingWorkerVersionPayload(payload(exposed),appUrl).some(x=>/unexpectedly exposed/.test(x)));
+ const exposed=baseBindings();exposed.find(x=>x.name==='MAIL_API_KEY')!.text='must-not-be-returned';assert.ok(validateStagingWorkerVersionPayload(payload(exposed),appUrl).some(x=>/unexpectedly exposed/.test(x)));
 });
 test('rejects non-success envelopes and missing expected APP_URL',()=>{
  assert.ok(validateStagingWorkerVersionPayload({success:false,result:{bindings:baseBindings()}},appUrl).length>0);
  assert.ok(validateStagingWorkerVersionPayload(payload(baseBindings()),'').length>0);
+});
+
+test('rejects unapproved Resend sender or provider bindings', () => {
+ const wrongProvider=baseBindings();wrongProvider.find(x=>x.name==='MAIL_PROVIDER')!.text='log';
+ assert.ok(validateStagingWorkerVersionPayload(payload(wrongProvider),appUrl).some(x=>/MAIL_PROVIDER/.test(x)));
+ const wrongSender=baseBindings();wrongSender.find(x=>x.name==='MAIL_FROM')!.text='NOVA Hosting <other@example.test>';
+ assert.ok(validateStagingWorkerVersionPayload(payload(wrongSender),appUrl).some(x=>/MAIL_FROM/.test(x)));
 });

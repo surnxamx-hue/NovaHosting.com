@@ -270,6 +270,19 @@ test('staging-worker-preview.yml passes the Staging-only Resend key and sender v
   assert.match(String(upload.run), /--var "MAIL_FROM:\$STAGING_MAIL_FROM"/);
 });
 
+test('auth token pages use no-referrer headers and never persist one-time tokens', () => {
+  const worker = fs.readFileSync(path.join(repoRoot, 'src', 'worker.ts'), 'utf8');
+  const server = fs.readFileSync(path.join(repoRoot, 'server.ts'), 'utf8');
+  const wrangler = fs.readFileSync(path.join(repoRoot, 'wrangler.jsonc'), 'utf8');
+  const tokenPage = fs.readFileSync(path.join(repoRoot, 'src', 'components', 'AuthTokenPage.tsx'), 'utf8');
+  assert.match(worker, /env\.ASSETS\.fetch\(request\)/);
+  assert.match(worker, /headers\.set\('Referrer-Policy', 'no-referrer'\)/);
+  assert.match(server, /Referrer-Policy', 'no-referrer'/);
+  assert.equal((wrangler.match(/"run_worker_first": \["\/api\/\*", "\/verify-email", "\/reset-password"\]/g) || []).length, 2);
+  assert.match(tokenPage, /window\.history\.replaceState/);
+  assert.doesNotMatch(tokenPage, /localStorage|sessionStorage/);
+});
+
 test('Staging static guard allowlists only the intended Resend plain-text bindings', () => {
   const guard = fs.readFileSync(path.join(repoRoot, 'scripts', 'guard-staging-upload.mjs'), 'utf8');
   assert.match(guard, /'MAIL_PROVIDER', 'MAIL_FROM'/);

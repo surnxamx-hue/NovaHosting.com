@@ -84,6 +84,18 @@ export default {
     env: Cloudflare.Env,
     ctx: ExecutionContext,
   ): Promise<Response> {
+    const requestUrl = new URL(request.url);
+    if ((request.method === 'GET' || request.method === 'HEAD') &&
+        (requestUrl.pathname === '/verify-email' || requestUrl.pathname === '/reset-password')) {
+      const assetResponse = await env.ASSETS.fetch(request);
+      const headers = new Headers(assetResponse.headers);
+      headers.set('Referrer-Policy', 'no-referrer');
+      return new Response(assetResponse.body, {
+        status: assetResponse.status,
+        statusText: assetResponse.statusText,
+        headers,
+      });
+    }
     handlerPromise ??= createHandler(env);
     const handler = await handlerPromise;
     if (!handler.fetch) throw new Error('Cloudflare Node HTTP server handler has no fetch handler.');

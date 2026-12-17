@@ -72,8 +72,6 @@ jobs:
           STAGING_SUPABASE_S3_ENDPOINT: ${{ vars.STAGING_SUPABASE_S3_ENDPOINT }}
           STAGING_SUPABASE_S3_REGION: ${{ vars.STAGING_SUPABASE_S3_REGION }}
           STAGING_SUPABASE_S3_BUCKET: ${{ vars.STAGING_SUPABASE_S3_BUCKET }}
-          STAGING_MAIL_PROVIDER: ${{ vars.STAGING_MAIL_PROVIDER }}
-          STAGING_MAIL_FROM: ${{ vars.STAGING_MAIL_FROM }}
         run: |
           set -euo pipefail
           node scripts/guard-staging-upload.mjs --env staging --config wrangler.jsonc \
@@ -81,8 +79,7 @@ jobs:
             --var "SUPABASE_S3_ENDPOINT:$STAGING_SUPABASE_S3_ENDPOINT" \
             --var "SUPABASE_S3_REGION:$STAGING_SUPABASE_S3_REGION" \
             --var "SUPABASE_S3_BUCKET:$STAGING_SUPABASE_S3_BUCKET" \
-            --var "MAIL_PROVIDER:$STAGING_MAIL_PROVIDER" \
-            --var "MAIL_FROM:$STAGING_MAIL_FROM"
+            --var "MAIL_PROVIDER:log"
 
       - name: Upload non-activating Staging Worker test version
         id: worker-preview
@@ -94,9 +91,6 @@ jobs:
           STAGING_SUPABASE_S3_REGION: ${{ vars.STAGING_SUPABASE_S3_REGION }}
           STAGING_SUPABASE_S3_BUCKET: ${{ vars.STAGING_SUPABASE_S3_BUCKET }}
           NOVA_SESSION_SECRET_STAGING: ${{ secrets.NOVA_SESSION_SECRET_STAGING }}
-          MAIL_API_KEY_STAGING: ${{ secrets.MAIL_API_KEY_STAGING }}
-          STAGING_MAIL_PROVIDER: ${{ vars.STAGING_MAIL_PROVIDER }}
-          STAGING_MAIL_FROM: ${{ vars.STAGING_MAIL_FROM }}
           SUPABASE_S3_ACCESS_KEY_ID_STAGING: ${{ secrets.SUPABASE_S3_ACCESS_KEY_ID_STAGING }}
           SUPABASE_S3_SECRET_ACCESS_KEY_STAGING: ${{ secrets.SUPABASE_S3_SECRET_ACCESS_KEY_STAGING }}
           WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/wrangler-preview-upload.jsonl
@@ -106,11 +100,6 @@ jobs:
             echo "Required Staging GitHub Environment credentials/variables are unavailable; refusing to upload a test version."
             exit 1
           fi
-          [ "$STAGING_MAIL_PROVIDER" = "resend" ] || { echo "Missing or invalid Staging variable STAGING_MAIL_PROVIDER; set it to resend"; exit 1; }
-          [ -n "$STAGING_MAIL_FROM" ] || { echo "Missing Staging variable STAGING_MAIL_FROM"; exit 1; }
-          [ -n "$MAIL_API_KEY_STAGING" ] || { echo "Missing Staging secret MAIL_API_KEY_STAGING"; exit 1; }
-          case "$STAGING_MAIL_FROM" in *@novahost.xyz) ;; *) echo "STAGING_MAIL_FROM must use the verified novahost.xyz sender domain"; exit 1 ;; esac
-
           [ "$STAGING_SUPABASE_S3_ENDPOINT" = "https://yplqkaoyrontgfqbkhud.storage.supabase.co/storage/v1/s3" ] || {
             echo "STAGING_SUPABASE_S3_ENDPOINT must match the approved Staging Supabase project."
             exit 1
@@ -144,10 +133,9 @@ jobs:
           chmod 600 "$SECRETS_FILE"
           jq -n \
             --arg session "$NOVA_SESSION_SECRET_STAGING" \
-            --arg mail "$MAIL_API_KEY_STAGING" \
             --arg s3_access "$SUPABASE_S3_ACCESS_KEY_ID_STAGING" \
             --arg s3_secret "$SUPABASE_S3_SECRET_ACCESS_KEY_STAGING" \
-            '{NOVA_SESSION_SECRET: $session, MAIL_API_KEY: $mail, SUPABASE_S3_ACCESS_KEY_ID: $s3_access, SUPABASE_S3_SECRET_ACCESS_KEY: $s3_secret}' > "$SECRETS_FILE"
+            '{NOVA_SESSION_SECRET: $session, SUPABASE_S3_ACCESS_KEY_ID: $s3_access, SUPABASE_S3_SECRET_ACCESS_KEY: $s3_secret}' > "$SECRETS_FILE"
           rm -f "$WRANGLER_OUTPUT_FILE_PATH"
 
           # Upload creates a version URL but does not activate or route traffic to it.
@@ -156,8 +144,7 @@ jobs:
             --var "SUPABASE_S3_ENDPOINT:$STAGING_SUPABASE_S3_ENDPOINT" \
             --var "SUPABASE_S3_REGION:$STAGING_SUPABASE_S3_REGION" \
             --var "SUPABASE_S3_BUCKET:$STAGING_SUPABASE_S3_BUCKET" \
-            --var "MAIL_PROVIDER:$STAGING_MAIL_PROVIDER" \
-            --var "MAIL_FROM:$STAGING_MAIL_FROM" \
+            --var "MAIL_PROVIDER:log" \
             --secrets-file "$SECRETS_FILE" \
             --message "CI non-activating Staging test version at $GITHUB_SHA"
 

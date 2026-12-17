@@ -163,3 +163,32 @@ test('mail failure logs only a masked recipient and stable error code', () => {
     console.error = originalError;
   }
 });
+
+test('log mail is allowed only on the approved Staging Worker host, never on a production domain', async () => {
+  const saved = { n: process.env.NODE_ENV, p: process.env.MAIL_PROVIDER, a: process.env.APP_URL };
+  process.env.NODE_ENV = 'production';
+  process.env.MAIL_PROVIDER = 'log';
+  try {
+    process.env.APP_URL = 'https://nova-hosting-stg.somwang4874.workers.dev';
+    await createMailSender().send({ to: 'person@example.test', subject: 'Test', text: 'Not delivered' });
+    for (const url of [
+      'https://novahosting.example.com', 'https://novahosting.com', 'https://evil.workers.dev',
+      'http://nova-hosting-stg.somwang4874.workers.dev', '',
+      'https://nova-hosting-stg.evil.workers.dev',
+      'https://nova-hosting-stg.somwang4874.workers.dev.evil.com',
+      'https://nova-hosting-stg.somwang4874.workers.dev:8443',
+      'https://user@nova-hosting-stg.somwang4874.workers.dev',
+      'not a url',
+    ]) {
+      process.env.APP_URL = url;
+      await assert.rejects(
+        () => createMailSender().send({ to: 'person@example.test', subject: 'Test', text: 'No delivery' }),
+        /production requires MAIL_PROVIDER=resend/
+      );
+    }
+  } finally {
+    for (const [k, v] of [['NODE_ENV', saved.n], ['MAIL_PROVIDER', saved.p], ['APP_URL', saved.a]] as const) {
+      if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    }
+  }
+});

@@ -85,7 +85,7 @@ Worker ใช้ D1 สำหรับ control-plane database และ Supabase
 | `APP_URL` | URL หลักของแอปพลิเคชัน ใช้สร้างลิงก์ยืนยันอีเมล/รีเซ็ตรหัสผ่าน; Production ต้องเป็น HTTPS | `http://localhost:3000` |
 | `MAIL_PROVIDER` | ผู้ให้บริการอีเมล; ใช้ `log` เฉพาะ Local และ `resend` สำหรับ Staging/Production | `log` |
 | `MAIL_API_KEY` | Resend API key; เก็บใน secret store ของ environment เท่านั้น | ไม่ใส่ค่าใน repo |
-| `MAIL_FROM` | Sender address ที่ยืนยันโดเมนแล้วใน Resend | `NOVA Hosting <no-reply@novahost.xyz>` |
+| `MAIL_FROM` | Sender address ที่ยืนยันโดเมนแล้วใน Resend | `no-reply@novahost.xyz` |
 | `ADMIN_PASSCODE` | รหัสลับที่ต้องตั้งก่อน Bootstrap บัญชี Super Admin ครั้งแรก (ไม่มีค่าเริ่มต้น) | `""` |
 | `NOVA_SESSION_SECRET` | Secret สำหรับเซ็น Token และเข้ารหัสข้อมูลสำคัญ | `""` |
 | `CLOUDFLARE_API_TOKEN` | Cloudflare API v4 Scoped Token (`Zone:Read`, `DNS:Edit`) | `""` |

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { clearMailOutboxForTests, createMailSender, getMailOutboxForTests } from './mail-sender';
+import { clearMailOutboxForTests, createMailSender, getMailAppUrl, getMailOutboxForTests, logMailFailure } from './mail-sender';
 
 test('Resend adapter sends through mocked fetch and rejects non-2xx responses', async () => {
   const oldProvider = process.env.MAIL_PROVIDER;
@@ -92,14 +92,73 @@ test('log provider keeps full messages only in the test outbox and prints masked
     assert.deepEqual(getMailOutboxForTests(), [message]);
     assert.equal(consoleCalls.length, 1);
     const loggedMetadata = consoleCalls[0][1] as Record<string, unknown>;
-    assert.deepEqual(Object.keys(loggedMetadata).sort(), ['recipient', 'subject']);
+    assert.deepEqual(Object.keys(loggedMetadata).sort(), ['recipient']);
     assert.equal(loggedMetadata.recipient, 'p***@example.test');
-    assert.equal(loggedMetadata.subject, message.subject);
     assert.doesNotMatch(JSON.stringify(consoleCalls), /private\.person|super-secret-token|nova\.example/);
   } finally {
     clearMailOutboxForTests();
     console.info = originalInfo;
     if (oldNodeEnv === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = oldNodeEnv;
     if (oldProvider === undefined) delete process.env.MAIL_PROVIDER; else process.env.MAIL_PROVIDER = oldProvider;
+  }
+});
+test('Resend adapter classifies rate limits, unverified domains, and invalid recipients without exposing provider bodies', async () => {
+  const oldProvider = process.env.MAIL_PROVIDER;
+  const oldKey = process.env.MAIL_API_KEY;
+  const oldFrom = process.env.MAIL_FROM;
+  const oldFetch = globalThis.fetch;
+  process.env.MAIL_PROVIDER = 'resend';
+  process.env.MAIL_API_KEY = 'test-only-key';
+  process.env.MAIL_FROM = 'NOVA Test <test@example.test>';
+  try {
+    for (const [status, body, expected] of [
+      [429, { name: 'rate_limit_exceeded', message: 'Too many requests' }, /rate limit/],
+      [403, { name: 'validation_error', message: 'The domain is not verified' }, /not verified/],
+      [422, { name: 'validation_error', message: 'Invalid recipient email' }, /recipient/],
+    ] as const) {
+      globalThis.fetch = (async () => new Response(JSON.stringify(body), {
+        status, headers: { 'Content-Type': 'application/json' },
+      })) as typeof fetch;
+      await assert.rejects(
+        () => createMailSender().send({ to: 'person@example.test', subject: 'Test', text: 'No real delivery' }),
+        expected
+      );
+    }
+  } finally {
+    globalThis.fetch = oldFetch;
+    if (oldProvider === undefined) delete process.env.MAIL_PROVIDER; else process.env.MAIL_PROVIDER = oldProvider;
+    if (oldKey === undefined) delete process.env.MAIL_API_KEY; else process.env.MAIL_API_KEY = oldKey;
+    if (oldFrom === undefined) delete process.env.MAIL_FROM; else process.env.MAIL_FROM = oldFrom;
+  }
+});
+
+test('production email links require APP_URL and HTTPS', () => {
+  const oldNodeEnv = process.env.NODE_ENV;
+  const oldAppUrl = process.env.APP_URL;
+  process.env.NODE_ENV = 'production';
+  delete process.env.APP_URL;
+  try {
+    assert.throws(() => getMailAppUrl(), /APP_URL is required/);
+    process.env.APP_URL = 'http://panel.novahost.xyz';
+    assert.throws(() => getMailAppUrl(), /safe HTTPS/);
+    process.env.APP_URL = 'https://panel.novahost.xyz';
+    assert.equal(getMailAppUrl(), 'https://panel.novahost.xyz');
+  } finally {
+    if (oldNodeEnv === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = oldNodeEnv;
+    if (oldAppUrl === undefined) delete process.env.APP_URL; else process.env.APP_URL = oldAppUrl;
+  }
+});
+
+test('mail failure logs only a masked recipient and stable error code', () => {
+  const originalError = console.error;
+  const calls: unknown[][] = [];
+  console.error = (...args: unknown[]) => { calls.push(args); };
+  try {
+    logMailFailure(new Error('provider response contains private details'), 'private.person@example.test');
+    const output = JSON.stringify(calls);
+    assert.match(output, /p\*\*\*@example\.test/);
+    assert.doesNotMatch(output, /private\.person|private details|test-only-key/);
+  } finally {
+    console.error = originalError;
   }
 });

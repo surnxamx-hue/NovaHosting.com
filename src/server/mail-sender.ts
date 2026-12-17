@@ -127,9 +127,11 @@ export function createMailSender(): MailSender {
 
 export function logMailFailure(error: unknown, recipient: string): void {
   const code = error instanceof MailDeliveryError ? error.code : 'provider_error';
+  const reason = error instanceof MailDeliveryError ? error.message : 'Unexpected mail delivery failure.';
   console.error('[mail] delivery failed', {
     provider: (env('MAIL_PROVIDER') || 'unconfigured').toLowerCase(),
     recipient: maskedRecipient(recipient),
     code,
+    reason,
   });
 }

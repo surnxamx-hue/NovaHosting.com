@@ -34,15 +34,15 @@ const DOCS = [
   { th: 'ชี้โดเมนมายัง NOVA', en: 'Point your domain to NOVA' },
   { th: 'ออก SSL ฟรี', en: 'Get a free SSL certificate' },
   { th: 'ย้ายเว็บจาก XAMPP', en: 'Migrate from XAMPP' },
-  { th: 'จัดการพื้นที่ 652 GB', en: 'Manage your 652 GB space' },
+  { th: 'จัดการทรัพยากรโฮสติ้ง', en: 'Manage your hosting resources' },
 ];
 
 const FAQS = [
   {
-    qTh: 'พื้นที่ 652 GB ใช้งานอย่างไร?',
-    qEn: 'How does the 652 GB space work?',
-    aTh: 'ทุกบัญชีใช้พื้นที่ NVMe รวมบนโหนดเดียว ไม่แบ่งแพ็กเกจ',
-    aEn: 'All accounts share one NVMe pool on a single node, no tiers.',
+    qTh: 'ทรัพยากรโฮสติ้งใช้งานอย่างไร?',
+    qEn: 'How do I review my hosting resources?',
+    aTh: 'ตรวจสอบรายละเอียดทรัพยากรและการใช้งานได้จากพอร์ทัลโฮสติ้ง',
+    aEn: 'Review available resource details and usage from your hosting portal.',
   },
   {
     qTh: 'ระบบเลือกโหนดอย่างไร?',
@@ -74,8 +74,8 @@ const FEATURES = [
   },
   {
     icon: HardDrive,
-    th: 'NVMe รวม 652 GB',
-    en: 'Unified 652 GB NVMe',
+    th: 'พื้นที่จัดเก็บ NVMe',
+    en: 'Unified NVMe Hosting',
     dth: 'พื้นที่เก็บข้อมูลรวมบนคลัสเตอร์ ไม่มีแพ็กเกจย่อยให้ปวดหัว',
     den: 'Shared cluster storage pool. No confusing tiers.',
   },
@@ -193,23 +193,23 @@ export function PublicSite({
 
   const stats = [
     {
-      v: storagePool ? `${Math.round(storagePool.availableClusterDiskMb / 1024)} GB` : '652 GB',
+      v: storagePool ? `${Math.round(storagePool.availableClusterDiskMb / 1024)} GB` : '—',
       l: t(lang, 'พื้นที่ NVMe ว่าง', 'Free NVMe'),
       icon: HardDrive,
     },
     {
-      v: storagePool ? `${Math.round(storagePool.totalClusterRamMb / 1024)} GB` : '12 GB',
+      v: storagePool ? `${Math.round(storagePool.totalClusterRamMb / 1024)} GB` : '—',
       l: 'RAM',
       icon: Cpu,
     },
     {
-      v: storagePool ? `${storagePool.onlineNodesCount}` : '1',
+      v: storagePool ? `${storagePool.onlineNodesCount}` : '—',
       l: t(lang, 'โหนดออนไลน์', 'Nodes Online'),
       icon: Server,
     },
     {
-      v: 'PHP 8.3',
-      l: t(lang, 'รองรับ 8.2 / 8.3', '8.2 / 8.3 Ready'),
+      v: '—',
+      l: t(lang, 'Runtime', 'Runtime'),
       icon: Sparkles,
     },
   ];
@@ -316,7 +316,7 @@ export function PublicSite({
                 {t(lang, 'โฮสติ้งระดับ Enterprise', 'Enterprise-grade')}
                 <br />
                 <span className="nova-gradient-text">
-                  {t(lang, 'NVMe 652 GB', 'NVMe 652 GB Hosting')}
+                  {t(lang, 'NVMe Hosting', 'NVMe Hosting')}
                 </span>
               </h1>
 
@@ -558,10 +558,10 @@ export function PublicSite({
                   </div>
                   <div className="space-y-3">
                     {[
-                      { label: 'NVMe Pool', value: storagePool ? `${Math.round(storagePool.availableClusterDiskMb / 1024)} GB free` : '652 GB' },
-                      { label: 'Nodes', value: storagePool ? `${storagePool.onlineNodesCount} online` : '1 online' },
-                      { label: 'Scheduler', value: 'Healthy' },
-                      { label: 'PHP Runtime', value: '8.2 / 8.3' },
+                      { label: 'NVMe Pool', value: storagePool ? `${Math.round(storagePool.availableClusterDiskMb / 1024)} GB free` : '—' },
+                      { label: 'Nodes', value: storagePool ? `${storagePool.onlineNodesCount} online` : '—' },
+                      { label: 'Scheduler', value: '—' },
+                      { label: 'Runtime', value: '—' },
                     ].map((row) => (
                       <div
                         key={row.label}
@@ -644,7 +644,7 @@ export function PublicSite({
                 <p className="mt-3 text-[var(--nova-text-muted)] leading-relaxed">
                   {t(lang, 'โฮสติ้งสำหรับนักพัฒนาและเอเจนซี่ มีคำถามหรือต้องการความช่วยเหลือ? บอกเราได้เลย', 'Hosting for developers and agencies. Questions or need help? Drop us a line.')}
                 </p>
-                <p className="mt-4 font-mono text-sm text-cyan-400">noc@novahost.cloud</p>
+                <p className="mt-4 font-mono text-sm text-cyan-400">GoNovaHost Support</p>
               </div>
 
               <form

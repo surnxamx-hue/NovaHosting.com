@@ -1501,24 +1501,25 @@ test('new email and password reset links invalidate previously issued tokens', a
   assert.equal((await api('POST', '/auth/verify-email', { body: { token: firstVerificationToken } })).status, 400);
   assert.equal((await api('POST', '/auth/verify-email', { body: { token: secondVerificationToken } })).status, 200);
 
+  const verifiedEmail = `new-${runId}@example.test`;
   const beforeResetSends = mailSendStarted;
-  assert.equal((await api('POST', '/auth/forgot-password', { body: { email } })).status, 200);
+  assert.equal((await api('POST', '/auth/forgot-password', { body: { email: verifiedEmail } })).status, 200);
   await waitForMailSendCount(beforeResetSends + 1);
-  assert.equal((await api('POST', '/auth/forgot-password', { body: { email } })).status, 200);
+  assert.equal((await api('POST', '/auth/forgot-password', { body: { email: verifiedEmail } })).status, 200);
   await waitForMailSendCount(beforeResetSends + 2);
-  const resetMessages = deliveredMessages.filter((message) => message.to === email && message.subject.includes('Reset your NOVA Hosting password')).slice(-2);
+  const resetMessages = deliveredMessages.filter((message) => message.to === verifiedEmail && message.subject.includes('Reset your NOVA Hosting password')).slice(-2);
   assert.equal(resetMessages.length, 2);
   const oldResetToken = new URL(resetMessages[0].text.split(' ').find((part) => part.includes('/reset-password?email='))!).searchParams.get('token')!;
   const currentResetToken = new URL(resetMessages[1].text.split(' ').find((part) => part.includes('/reset-password?email='))!).searchParams.get('token')!;
   assert.equal((await api('POST', '/auth/reset-password', {
-    body: { email, token: oldResetToken, newPassword: 'UpdatedPassword9!' },
+    body: { email: verifiedEmail, token: oldResetToken, newPassword: 'UpdatedPassword9!' },
   })).status, 400);
   assert.equal((await api('POST', '/auth/reset-password', {
-    body: { email, token: currentResetToken, newPassword: 'UpdatedPassword9!' },
+    body: { email: verifiedEmail, token: currentResetToken, newPassword: 'UpdatedPassword9!' },
   })).status, 200);
   assert.equal((await api('GET', '/auth/me', { token: oldSession })).status, 401);
   assert.equal((await api('POST', '/auth/login', {
-    body: { email, password: 'UpdatedPassword9!' },
+    body: { email: verifiedEmail, password: 'UpdatedPassword9!' },
   })).status, 200);
 });
 

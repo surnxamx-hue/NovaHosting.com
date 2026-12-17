@@ -256,6 +256,25 @@ test('staging-worker-preview.yml passes the approved Staging S3 secret names int
   assert.match(String(upload.run), /Both Staging Supabase S3 secret names must be configured/);
 });
 
+test('staging-worker-preview.yml passes the Staging-only Resend key and sender variables into uploaded versions', () => {
+  const doc = loadPreviewWorkflow();
+  const steps = (Object.values(doc?.jobs ?? {}) as any[])
+    .flatMap((job: any) => Array.isArray(job?.steps) ? job.steps : []);
+  const upload = steps.find((step: any) => step?.id === 'worker-preview');
+  assert.ok(upload);
+  assert.equal(upload.env.MAIL_API_KEY_STAGING, '${{ secrets.MAIL_API_KEY_STAGING }}');
+  assert.equal(upload.env.STAGING_MAIL_PROVIDER, '${{ vars.STAGING_MAIL_PROVIDER }}');
+  assert.equal(upload.env.STAGING_MAIL_FROM, '${{ vars.STAGING_MAIL_FROM }}');
+  assert.match(String(upload.run), /MAIL_API_KEY: \$mail/);
+  assert.match(String(upload.run), /--var "MAIL_PROVIDER:\$STAGING_MAIL_PROVIDER"/);
+  assert.match(String(upload.run), /--var "MAIL_FROM:\$STAGING_MAIL_FROM"/);
+});
+
+test('Staging static guard allowlists only the intended Resend plain-text bindings', () => {
+  const guard = fs.readFileSync(path.join(repoRoot, 'scripts', 'guard-staging-upload.mjs'), 'utf8');
+  assert.match(guard, /'MAIL_PROVIDER', 'MAIL_FROM'/);
+});
+
 test('staging-worker-preview.yml has no workflow/job-level secret environment and no activation/deploy/migration commands', () => {
   const doc = loadPreviewWorkflow();
   assert.equal(doc.env, undefined, 'workflow-level env must not be present');

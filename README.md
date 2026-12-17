@@ -97,7 +97,7 @@ Worker ใช้ D1 สำหรับ control-plane database และ Supabase
 
 - Control Plane ใช้ mail adapter กลาง `src/server/mail-sender.ts`; email verification และ password reset จะไม่เรียก provider แยกหรือ hard-code provider
 - Local development ใช้ `MAIL_PROVIDER=log` ได้; Staging/Production ต้องใช้ `MAIL_PROVIDER=resend`, `MAIL_API_KEY`, `MAIL_FROM` และ `APP_URL` ที่ถูกต้อง
-- GitHub Environment `staging` ต้องมี Secret ชื่อ `MAIL_API_KEY_STAGING` และ Variables ชื่อ `STAGING_MAIL_PROVIDER` (`resend`), `STAGING_MAIL_FROM` (เช่น `NOVA Hosting <no-reply@novahost.xyz>`) รวมถึง `STAGING_APP_URL`
+- GitHub Environment `staging` ต้องมี Secret ชื่อ `MAIL_API_KEY_STAGING` และ Variables ชื่อ `STAGING_MAIL_PROVIDER` (`resend`), `STAGING_MAIL_FROM` (เช่น `no-reply@novahost.xyz`) รวมถึง `STAGING_APP_URL`
 - Production ต้องใช้ Secret/Variables แยกของ Production ห้ามใช้ Staging API key ร่วมกัน
 - ก่อนใช้ email rate limit บน D1 ต้อง apply migration `database/migrations/0003_email_rate_limits.sql` กับฐานข้อมูล Staging ก่อน (migration นี้ยังไม่ถูกรันใน PR และต้องได้รับอนุมัติก่อน)
 - ห้ามใส่ค่า API key ในไฟล์ตัวอย่าง, commit, workflow log หรือ issue; ใส่เฉพาะ GitHub Environment Secret

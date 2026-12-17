@@ -84,19 +84,20 @@ async function consumeEmailRateLimit(
   windowMinutes = 15,
 ): Promise<boolean> {
   const reason = 'email-rate:' + purpose;
-  const window = `-${windowMinutes} minutes`;
+  const safeWindowMinutes = Math.max(1, Math.floor(windowMinutes));
+  const cutoff = `datetime('now', '-${safeWindowMinutes} minutes')`;
   const result = await db.prepare(`
     INSERT INTO login_attempts (email, ip_address, success, reason)
     SELECT ?, ?, false, ?
     WHERE (
       SELECT COUNT(*) FROM login_attempts
-      WHERE email = ? AND reason = ? AND created_at > datetime('now', ?)
+      WHERE email = ? AND reason = ? AND created_at > ${cutoff}
     ) < ?
     AND (
       SELECT COUNT(*) FROM login_attempts
-      WHERE ip_address = ? AND reason = ? AND created_at > datetime('now', ?)
+      WHERE ip_address = ? AND reason = ? AND created_at > ${cutoff}
     ) < ?
-  `).run(email, ip, reason, email, reason, window, perEmailLimit, ip, reason, window, perIpLimit);
+  `).run(email, ip, reason, email, reason, perEmailLimit, ip, reason, perIpLimit);
   return result.changes === 1;
 }
 
@@ -1119,7 +1120,7 @@ export function createApiRouter(options: { mailSender?: MailSender } = {}): expr
     }
 
     const cleanEmail = email.trim().toLowerCase();
-    if (!(await consumeEmailRateLimit(cleanEmail, ip, 'register', 5, 20))) {
+    if (!(await consumeEmailRateLimit(cleanEmail, ip, 'register', 5, 50))) {
       res.status(429).json({ error: 'Too many registration email requests. Please try again later.' });
       return;
     }

@@ -15,3 +15,10 @@ export function hasAdminPortalAccess(user: { roles?: unknown } | null | undefine
 export function canManageHostingPlans(user: { roles?: unknown } | null | undefined): boolean {
   return Array.isArray(user?.roles) && user.roles.some(r => r === 'admin' || r === 'super_admin');
 }
+
+export function canAccessAdminTab(user: { roles?: unknown } | null | undefined, tab: string): boolean {
+  if (!hasAdminPortalAccess(user)) return false;
+  const roles = Array.isArray(user?.roles) ? user.roles : [];
+  if (roles.includes('admin') || roles.includes('super_admin')) return true;
+  return ['dashboard', 'hosting', 'websites', 'domains', 'ssl', 'tickets'].includes(tab);
+}

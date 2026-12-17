@@ -9,7 +9,7 @@ import { AuthView } from './components/AuthView';
 import { CustomerPortal } from './components/CustomerPortal';
 import { AdminPortal } from './components/AdminPortal';
 import { AuthTokenPage } from './components/AuthTokenPage';
-import { normalizeSessionUser, hasAdminPortalAccess, canManageHostingPlans } from './lib/auth-session';
+import { normalizeSessionUser, hasAdminPortalAccess, canManageHostingPlans, canAccessAdminTab } from './lib/auth-session';
 import { navigateDocument, resolveNovaRoute } from './routing';
 
 export default function App() {
@@ -51,7 +51,7 @@ export default function App() {
       navigateDocument('/portal/overview');
       return;
     }
-    if (route.area === 'admin' && route.tab === 'plans' && user && !canManageHostingPlans(user)) {
+    if (route.area === 'admin' && user && !canAccessAdminTab(user, route.tab)) {
       navigateDocument('/admin/dashboard');
     }
   }, [authReady, route.area, user]);

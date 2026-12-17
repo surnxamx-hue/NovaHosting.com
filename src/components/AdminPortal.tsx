@@ -31,7 +31,7 @@ import { NodeHealthVisualizer, type PollIntervalMs } from './NodeHealthVisualize
 import { NovaLogo } from './NovaLogo';
 import { type Locale, t as tr } from '../i18n/translations';
 import { navigateDocument } from '../routing';
-import { canManageHostingPlans } from '../lib/auth-session';
+import { canAccessAdminTab } from '../lib/auth-session';
 
 type AdminTab =
   | 'dashboard'
@@ -382,7 +382,7 @@ export function AdminPortal({
           <p className="px-3 pb-2.5 text-[10px] font-semibold uppercase tracking-[0.18em] text-[var(--nova-text-dim)]">
             {tr(lang, 'พื้นที่ทำงาน', 'Workspace')}
           </p>
-          {ADMIN_NAV.filter((item) => item.id !== 'plans' || canManageHostingPlans(user)).map((item) => {
+          {ADMIN_NAV.filter((item) => canAccessAdminTab(user, item.id)).map((item) => {
             const Icon = item.icon;
             const active = tab === item.id;
             return (

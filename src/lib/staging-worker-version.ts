@@ -1,13 +1,15 @@
 export const STAGING_VERSION_SECRET_NAMES = Object.freeze([
   'ADMIN_PASSCODE', 'NOVA_SESSION_SECRET', 'CLOUDFLARE_API_TOKEN',
   'NODE_AGENT_SHARED_SECRET', 'PAYMENT_WEBHOOK_SECRET',
-  'SUPABASE_S3_ACCESS_KEY_ID', 'SUPABASE_S3_SECRET_ACCESS_KEY',
+  'SUPABASE_S3_ACCESS_KEY_ID', 'SUPABASE_S3_SECRET_ACCESS_KEY', 'MAIL_API_KEY',
 ]);
 const EXPECTED_DATABASE_ID = 'c736292f-95c3-48c9-bcdd-afa891c416f8';
 const EXPECTED_PLAIN_TEXT = Object.freeze({
   SUPABASE_S3_ENDPOINT: 'https://yplqkaoyrontgfqbkhud.storage.supabase.co/storage/v1/s3',
   SUPABASE_S3_REGION: 'ap-northeast-1',
   SUPABASE_S3_BUCKET: 'nova-hosting-files-stg',
+  MAIL_PROVIDER: 'resend',
+  MAIL_FROM: 'NOVA Hosting <no-reply@novahost.xyz>',
   PAYMENTS_ENABLED: 'false', HOSTING_PROVISIONING_ENABLED: 'false', DNS_PROVISIONING_ENABLED: 'false', NODE_AGENT_ENABLED: 'false',
 });
 const ALLOWED_BINDING_TYPES = new Map<string, string>([

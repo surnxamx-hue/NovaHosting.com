@@ -97,15 +97,17 @@ export function AuthView({
     e.preventDefault();
     setLoading(true);
     try {
-      const res = await apiRequest<{ token: string; user: User }>('/auth/register', {
+      const res = await apiRequest<{ token: string; user: User; emailDelivery?: 'sent' | 'failed'; message?: string }>('/auth/register', {
         method: 'POST',
         body: JSON.stringify({ email, password, fullName, company }),
       });
       setAuthToken(res.token);
       onNotify(
-        'success',
-        t(lang, 'สร้างบัญชีสำเร็จ', 'Account created'),
-        t(lang, 'พอร์ทัลลูกค้า NOVA ของคุณพร้อมใช้งานแล้ว', 'Your NOVA Customer Portal is ready.')
+        res.emailDelivery === 'failed' ? 'error' : 'success',
+        res.emailDelivery === 'failed'
+          ? t(lang, 'สร้างบัญชีแล้ว แต่ส่งอีเมลไม่สำเร็จ', 'Account created; email delivery failed')
+          : t(lang, 'สร้างบัญชีสำเร็จ', 'Account created'),
+        res.message || t(lang, 'พอร์ทัลลูกค้า NOVA ของคุณพร้อมใช้งานแล้ว', 'Your NOVA Customer Portal is ready.')
       );
       onSuccess(res.user);
     } catch (err) {

@@ -18,7 +18,7 @@ import {
   getServerSecret,
 } from './db';
 import { getRuntimeVariable } from './d1-runtime';
-import { createMailSender, logMailFailure, type MailSender } from './mail-sender';
+import { createMailSender, getMailAppUrl, logMailFailure, type MailSender } from './mail-sender';
 import { scheduleBackgroundTask } from './request-background';
 import { createTokenConsumeMarker } from './token-consumption';
 import { isRuntimeFeatureEnabled, requireRuntimeFeature } from './runtime-feature-flags';
@@ -73,6 +73,31 @@ function getClientIp(req: Request): string {
   const fwd = req.headers['x-forwarded-for'];
   if (typeof fwd === 'string' && fwd.length > 0) return fwd.split(',')[0].trim();
   return req.ip || '127.0.0.1';
+}
+
+async function consumeEmailRateLimit(
+  email: string,
+  ip: string,
+  purpose: 'register' | 'forgot-password' | 'verification',
+  perEmailLimit: number,
+  perIpLimit: number,
+  windowMinutes = 15,
+): Promise<boolean> {
+  const reason = 'email-rate:' + purpose;
+  const window = `-${windowMinutes} minutes`;
+  const result = await db.prepare(`
+    INSERT INTO login_attempts (email, ip_address, success, reason)
+    SELECT ?, ?, false, ?
+    WHERE (
+      SELECT COUNT(*) FROM login_attempts
+      WHERE email = ? AND reason = ? AND created_at > datetime('now', ?)
+    ) < ?
+    AND (
+      SELECT COUNT(*) FROM login_attempts
+      WHERE ip_address = ? AND reason = ? AND created_at > datetime('now', ?)
+    ) < ?
+  `).run(email, ip, reason, email, reason, window, perEmailLimit, ip, reason, window, perIpLimit);
+  return result.changes === 1;
 }
 
 async function logActivity(
@@ -1094,6 +1119,10 @@ export function createApiRouter(options: { mailSender?: MailSender } = {}): expr
     }
 
     const cleanEmail = email.trim().toLowerCase();
+    if (!(await consumeEmailRateLimit(cleanEmail, ip, 'register', 5, 20))) {
+      res.status(429).json({ error: 'Too many registration email requests. Please try again later.' });
+      return;
+    }
     const exists = await db.prepare('SELECT id FROM users WHERE email = ?').get(cleanEmail);
     if (exists) {
       res.status(409).json({ error: 'An account with this email already exists.' });
@@ -1119,14 +1148,19 @@ export function createApiRouter(options: { mailSender?: MailSender } = {}): expr
 
     const token = await createSessionForUser(userId, ip, req.headers['user-agent'] || 'Browser', false);
     await logActivity(userId, cleanEmail, 'auth.register', 'user', String(userId), ip, 'Customer registered');
+    let emailDelivery: 'sent' | 'failed' = 'sent';
     try {
-      const appUrl = (getRuntimeVariable('APP_URL') || 'http://localhost:3000').replace(/\/$/, '');
-      const link = appUrl + '/verify-email?token=' + encodeURIComponent(verifyToken);
+      const link = getMailAppUrl() + '/verify-email?token=' + encodeURIComponent(verifyToken);
       await mailSender.send({ to: cleanEmail, subject: 'Verify your NOVA Hosting email address',
         text: 'Use this link to verify your email address. It expires in 24 hours: ' + link });
-    } catch (error) { logMailFailure(error, cleanEmail); }
+    } catch (error) {
+      emailDelivery = 'failed';
+      logMailFailure(error, cleanEmail);
+    }
 
     res.status(201).json({
+      emailDelivery,
+      ...(emailDelivery === 'failed' ? { message: 'Account created, but the verification email could not be sent. Please request a new verification email.' } : {}),
       token,
       user: {
         id: userId,
@@ -1260,6 +1294,10 @@ export function createApiRouter(options: { mailSender?: MailSender } = {}): expr
     if (!cleanEmail || !cleanEmail.includes('@')) {
       res.status(400).json({ error: 'Valid email address is required.' }); return;
     }
+    if (!(await consumeEmailRateLimit(cleanEmail, ip, 'forgot-password', 3, 15))) {
+      res.status(429).json({ error: 'Too many password reset requests. Please try again later.' });
+      return;
+    }
     const user = await db.prepare('SELECT id, email FROM users WHERE email = ? AND deleted_at IS NULL').get(cleanEmail) as
       | { id: number; email: string } | undefined;
     // Generate the same token material for known and unknown addresses. Account-specific
@@ -1270,10 +1308,15 @@ export function createApiRouter(options: { mailSender?: MailSender } = {}): expr
     const backgroundTask = Promise.resolve().then(async () => {
       if (!user) return;
       try {
-        await db.prepare('INSERT INTO password_resets (user_id, token_hash, expires_at) VALUES (?, ?, ?)').run(user.id, tokenHash, expiresAt);
+        await runAtomic([
+          { sql: 'UPDATE password_resets SET used_at = ? WHERE user_id = ? AND used_at IS NULL', params: [new Date().toISOString(), user.id] },
+          { sql: 'INSERT INTO password_resets (user_id, token_hash, expires_at) VALUES (?, ?, ?)', params: [user.id, tokenHash, expiresAt] },
+        ], async () => {
+          await db.prepare('UPDATE password_resets SET used_at = ? WHERE user_id = ? AND used_at IS NULL').run(new Date().toISOString(), user.id);
+          await db.prepare('INSERT INTO password_resets (user_id, token_hash, expires_at) VALUES (?, ?, ?)').run(user.id, tokenHash, expiresAt);
+        });
         await logActivity(user.id, user.email, 'auth.password_reset_requested', 'user', String(user.id), ip, 'Password reset requested');
-        const appUrl = (getRuntimeVariable('APP_URL') || 'http://localhost:3000').replace(/\/$/, '');
-        const link = appUrl + '/reset-password?email=' + encodeURIComponent(user.email) + '&token=' + encodeURIComponent(rawToken);
+        const link = getMailAppUrl() + '/reset-password?email=' + encodeURIComponent(user.email) + '&token=' + encodeURIComponent(rawToken);
         await mailSender.send({
           to: user.email,
           subject: 'Reset your NOVA Hosting password',
@@ -1412,19 +1455,33 @@ export function createApiRouter(options: { mailSender?: MailSender } = {}): expr
       const taken = await db.prepare('SELECT id FROM users WHERE email = ? AND id != ?').get(targetEmail, req.user!.id);
       if (taken) { res.status(409).json({ error: 'This email address is already used by another account.' }); return; }
     }
+    const ip = getClientIp(req);
+    if (!(await consumeEmailRateLimit(targetEmail, ip, 'verification', 3, 15))) {
+      res.status(429).json({ error: 'Too many verification email requests. Please try again later.' });
+      return;
+    }
     const rawToken = crypto.randomBytes(16).toString('hex');
     const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
     const expiresAt = new Date(Date.now() + 24 * 3600_000).toISOString();
-    await db.prepare('INSERT INTO email_verifications (user_id, pending_email, token_hash, expires_at) VALUES (?, ?, ?, ?)')
-      .run(req.user!.id, targetEmail, tokenHash, expiresAt);
+    const issuedAt = new Date().toISOString();
+    await runAtomic([
+      { sql: 'UPDATE email_verifications SET verified_at = ? WHERE user_id = ? AND verified_at IS NULL', params: [issuedAt, req.user!.id] },
+      { sql: 'INSERT INTO email_verifications (user_id, pending_email, token_hash, expires_at) VALUES (?, ?, ?, ?)', params: [req.user!.id, targetEmail, tokenHash, expiresAt] },
+    ], async () => {
+      await db.prepare('UPDATE email_verifications SET verified_at = ? WHERE user_id = ? AND verified_at IS NULL').run(issuedAt, req.user!.id);
+      await db.prepare('INSERT INTO email_verifications (user_id, pending_email, token_hash, expires_at) VALUES (?, ?, ?, ?)').run(req.user!.id, targetEmail, tokenHash, expiresAt);
+    });
     try {
-      const appUrl = (getRuntimeVariable('APP_URL') || 'http://localhost:3000').replace(/\/$/, '');
-      const link = appUrl + '/verify-email?token=' + encodeURIComponent(rawToken);
+      const link = getMailAppUrl() + '/verify-email?token=' + encodeURIComponent(rawToken);
       await mailSender.send({ to: targetEmail, subject: 'Verify your NOVA Hosting email address',
         text: 'Use this link to verify your email address. It expires in 24 hours: ' + link });
-    } catch (error) { logMailFailure(error, targetEmail); }
-    await logActivity(req.user!.id, req.user!.email, 'auth.email_verification_requested', 'user', String(req.user!.id), getClientIp(req), 'Email verification requested');
-    res.json({ ok: true, message: 'If the address can be verified, a verification link will be sent.' });
+    } catch (error) {
+      logMailFailure(error, targetEmail);
+      res.status(503).json({ error: 'Verification email could not be sent. Please try again later.' });
+      return;
+    }
+    await logActivity(req.user!.id, req.user!.email, 'auth.email_verification_requested', 'user', String(req.user!.id), ip, 'Email verification requested');
+    res.json({ ok: true, message: 'Verification email sent.' });
   });
 
   router.post('/auth/verify-email', async (req, res) => {

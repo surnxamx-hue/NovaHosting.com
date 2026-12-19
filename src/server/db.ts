@@ -1,1 +1,1 @@
-WILL_REPLACE
+@/home/workdir/artifacts/FIXED_db.ts

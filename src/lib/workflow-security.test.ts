@@ -262,18 +262,17 @@ test('staging-worker-preview.yml passes the approved Staging S3 secret names int
   assert.match(String(upload.run), /Both Staging Supabase S3 secret names must be configured/);
 });
 
-test('staging-worker-preview.yml passes the Staging-only Resend key and sender variables into uploaded versions', () => {
+test('staging-worker-preview.yml uploads versions with log-only mail and no mail secrets or sender', () => {
   const doc = loadPreviewWorkflow();
   const steps = (Object.values(doc?.jobs ?? {}) as any[])
     .flatMap((job: any) => Array.isArray(job?.steps) ? job.steps : []);
   const upload = steps.find((step: any) => step?.id === 'worker-preview');
   assert.ok(upload);
-  assert.equal(upload.env.MAIL_API_KEY_STAGING, '${{ secrets.MAIL_API_KEY_STAGING }}');
-  assert.equal(upload.env.STAGING_MAIL_PROVIDER, '${{ vars.STAGING_MAIL_PROVIDER }}');
-  assert.equal(upload.env.STAGING_MAIL_FROM, '${{ vars.STAGING_MAIL_FROM }}');
-  assert.match(String(upload.run), /MAIL_API_KEY: \$mail/);
-  assert.match(String(upload.run), /--var "MAIL_PROVIDER:\$STAGING_MAIL_PROVIDER"/);
-  assert.match(String(upload.run), /--var "MAIL_FROM:\$STAGING_MAIL_FROM"/);
+  assert.equal(upload.env.MAIL_API_KEY_STAGING, undefined);
+  assert.equal(upload.env.STAGING_MAIL_PROVIDER, undefined);
+  assert.equal(upload.env.STAGING_MAIL_FROM, undefined);
+  assert.doesNotMatch(String(upload.run), /MAIL_API_KEY|MAIL_FROM|novahost\.xyz/);
+  assert.match(String(upload.run), /--var "MAIL_PROVIDER:log"/);
 });
 
 test('auth token pages use no-referrer headers and never persist one-time tokens', () => {
@@ -383,8 +382,7 @@ test('Staging upload workflows validate APP_URL and run the static guard before 
   assert.ok(previewValidator >= 0 && previewValidator < previewGuard && previewGuard < previewUpload);
   assert.equal(previewSteps[previewValidator].env.STAGING_APP_URL, '${{ vars.STAGING_APP_URL }}');
   assert.match(String(previewGuard >= 0 ? previewSteps[previewGuard].run : ''), /APP_URL:\$STAGING_APP_URL/);
-  assert.match(String(previewGuard >= 0 ? previewSteps[previewGuard].run : ''), /MAIL_PROVIDER:\$STAGING_MAIL_PROVIDER/);
-  assert.match(String(previewGuard >= 0 ? previewSteps[previewGuard].run : ''), /MAIL_FROM:\$STAGING_MAIL_FROM/);
+  assert.match(String(previewGuard >= 0 ? previewSteps[previewGuard].run : ''), /MAIL_PROVIDER:log/);
 });
 
 test('Staging upload workflows run the GET-only runtime verifier after upload and before live smoke tests', () => {

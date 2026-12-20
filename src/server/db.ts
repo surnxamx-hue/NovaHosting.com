@@ -463,83 +463,19 @@ export function initSchemaAndSeed(): void {
       backup_type TEXT NOT NULL CHECK (backup_type IN ('website', 'database', 'full')),
       filename TEXT NOT NULL,
       file_path TEXT NOT NULL,
-      size_bytes INTEGER NOT NULL DEFAULT 0,
-      checksum_sha256 TEXT NOT NULL,
+      size_mb REAL NOT NULL DEFAULT 0,
       status TEXT NOT NULL DEFAULT 'completed',
-      retention_days INTEGER NOT NULL DEFAULT 30,
-      created_at TEXT NOT NULL DEFAULT (datetime('now'))
-    );
-
-    CREATE TABLE IF NOT EXISTS hosting_usage (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      account_id INTEGER NOT NULL REFERENCES hosting_accounts(id) ON DELETE CASCADE,
-      disk_mb REAL NOT NULL,
-      bandwidth_mb REAL NOT NULL,
-      requests_count INTEGER NOT NULL DEFAULT 0,
-      recorded_date TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS provisioning_jobs (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      account_id INTEGER NOT NULL REFERENCES hosting_accounts(id) ON DELETE CASCADE,
-      node_id INTEGER NOT NULL REFERENCES server_nodes(id),
-      action TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'completed' CHECK (status IN ('queued', 'running', 'completed', 'rolled_back', 'failed')),
-      idempotency_key TEXT NOT NULL UNIQUE,
-      created_at TEXT NOT NULL DEFAULT (datetime('now')),
-      completed_at TEXT
-    );
-
-    CREATE TABLE IF NOT EXISTS provisioning_logs (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      job_id INTEGER NOT NULL REFERENCES provisioning_jobs(id) ON DELETE CASCADE,
-      step_order INTEGER NOT NULL,
-      step_name TEXT NOT NULL,
-      status TEXT NOT NULL,
-      detail TEXT NOT NULL,
-      created_at TEXT NOT NULL DEFAULT (datetime('now'))
-    );
-
-    CREATE TABLE IF NOT EXISTS support_tickets (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      ticket_number TEXT NOT NULL UNIQUE,
-      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      assigned_to INTEGER REFERENCES users(id) ON DELETE SET NULL,
-      subject TEXT NOT NULL,
-      category TEXT NOT NULL DEFAULT 'Technical',
-      priority TEXT NOT NULL DEFAULT 'normal' CHECK (priority IN ('low', 'normal', 'high', 'urgent')),
-      status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'answered', 'customer_reply', 'closed')),
-      created_at TEXT NOT NULL DEFAULT (datetime('now')),
-      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
-    );
-
-    CREATE TABLE IF NOT EXISTS support_messages (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      ticket_id INTEGER NOT NULL REFERENCES support_tickets(id) ON DELETE CASCADE,
-      sender_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      message TEXT NOT NULL,
-      attachment_name TEXT,
-      is_internal_note INTEGER NOT NULL DEFAULT 0,
-      created_at TEXT NOT NULL DEFAULT (datetime('now'))
-    );
-
-    CREATE TABLE IF NOT EXISTS notifications (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      title TEXT NOT NULL,
-      body TEXT NOT NULL,
-      is_read INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
     CREATE TABLE IF NOT EXISTS activity_logs (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
-      user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
-      actor_email TEXT NOT NULL DEFAULT 'system',
+      user_id INTEGER,
+      actor_email TEXT NOT NULL,
       action TEXT NOT NULL,
       target_type TEXT NOT NULL,
       target_id TEXT NOT NULL,
-      ip_address TEXT NOT NULL DEFAULT '127.0.0.1',
+      ip_address TEXT NOT NULL,
       detail TEXT NOT NULL,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
@@ -553,7 +489,7 @@ export function initSchemaAndSeed(): void {
     CREATE TABLE IF NOT EXISTS password_resets (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      token_hash TEXT NOT NULL UNIQUE,
+      token_hash TEXT NOT NULL,
       expires_at TEXT NOT NULL,
       used_at TEXT,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
@@ -563,9 +499,9 @@ export function initSchemaAndSeed(): void {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       pending_email TEXT NOT NULL,
-      token_hash TEXT NOT NULL UNIQUE,
+      token_hash TEXT NOT NULL,
       expires_at TEXT NOT NULL,
-      verified_at TEXT,
+      used_at TEXT,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
@@ -577,223 +513,76 @@ export function initSchemaAndSeed(): void {
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
-    CREATE TABLE IF NOT EXISTS agent_nonces (
-      nonce TEXT PRIMARY KEY,
-      node_code TEXT NOT NULL,
-      expires_at TEXT NOT NULL,
-      created_at TEXT NOT NULL DEFAULT (datetime('now'))
-    );
-
-    CREATE TABLE IF NOT EXISTS payment_webhook_events (
+    CREATE TABLE IF NOT EXISTS support_tickets (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
-      event_id TEXT NOT NULL UNIQUE,
-      event_type TEXT NOT NULL,
-      order_number TEXT NOT NULL,
-      transaction_id TEXT,
-      status TEXT NOT NULL,
-      payload_json TEXT NOT NULL,
-      processed_at TEXT NOT NULL DEFAULT (datetime('now'))
-    );
-
-    CREATE TABLE IF NOT EXISTS backup_schedules (
-      account_id INTEGER PRIMARY KEY REFERENCES hosting_accounts(id) ON DELETE CASCADE,
-      frequency TEXT NOT NULL DEFAULT 'weekly' CHECK (frequency IN ('daily', 'weekly', 'monthly')),
-      retention_days INTEGER NOT NULL DEFAULT 30,
-      enabled INTEGER NOT NULL DEFAULT 1,
-      next_run_at TEXT NOT NULL,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      subject TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'open',
+      priority TEXT NOT NULL DEFAULT 'normal',
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
-    CREATE INDEX IF NOT EXISTS idx_hosting_accounts_user ON hosting_accounts(user_id);
-    CREATE INDEX IF NOT EXISTS idx_domains_user ON domains(user_id);
-    CREATE INDEX IF NOT EXISTS idx_activity_logs_created ON activity_logs(created_at DESC);
-    CREATE INDEX IF NOT EXISTS idx_node_metrics_node ON node_metrics(node_id, recorded_at DESC);
-    CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
+    CREATE TABLE IF NOT EXISTS support_messages (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ticket_id INTEGER NOT NULL REFERENCES support_tickets(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      body TEXT NOT NULL,
+      is_staff INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS scheduled_jobs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      account_id INTEGER REFERENCES hosting_accounts(id) ON DELETE CASCADE,
+      job_type TEXT NOT NULL,
+      payload TEXT NOT NULL DEFAULT '{}',
+      status TEXT NOT NULL DEFAULT 'pending',
+      run_at TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
   `);
 
-  const ensureColumn = (table: string, col: string, ddl: string) => {
-    const cols = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
-    if (!cols.some((c) => c.name === col)) {
-      db.exec(`ALTER TABLE ${table} ADD COLUMN ${ddl}`);
-    }
-  };
-
-  ensureColumn('database_users', 'password_hash', 'password_hash TEXT');
-  ensureColumn('ssl_certificates', 'auto_renew', 'auto_renew INTEGER NOT NULL DEFAULT 1');
-  ensureColumn('ssl_certificates', 'cert_path', 'cert_path TEXT');
-  ensureColumn('ssl_certificates', 'revoked_at', 'revoked_at TEXT');
-  ensureColumn('backups', 'error_log', 'error_log TEXT');
-  ensureColumn('provisioning_jobs', 'error_message', 'error_message TEXT');
-  ensureColumn('provisioning_jobs', 'retry_count', 'retry_count INTEGER NOT NULL DEFAULT 0');
-  ensureColumn('server_nodes', 'node_agent_url', 'node_agent_url TEXT');
-  ensureColumn('server_nodes', 'pending_agent_token_hash', 'pending_agent_token_hash TEXT');
-
-  const rolesCount = (db.prepare('SELECT COUNT(*) as c FROM roles').get() as { c: number }).c;
-  if (rolesCount === 0) {
-    const insertRole = db.prepare('INSERT INTO roles (name, description) VALUES (?, ?)');
-    insertRole.run('customer', 'Public hosting customer');
-    insertRole.run('support', 'Customer support specialist');
-    insertRole.run('admin', 'Platform administrator');
-    insertRole.run('super_admin', 'Full infrastructure & billing super admin');
-
-    const insertPerm = db.prepare('INSERT INTO permissions (code, description) VALUES (?, ?)');
-    for (const [code, desc] of [
-      ['hosting.manage_own', 'Manage own hosting accounts and websites'],
-      ['dns.manage_own', 'Manage own DNS records'],
-      ['admin.nodes', 'Manage multi-node cluster and scheduler'],
-      ['admin.billing', 'Manage orders, invoices, and hosting plans'],
-      ['admin.users', 'Manage user accounts and roles'],
-      ['admin.security', 'Inspect audit logs and security policies'],
-    ]) {
-      insertPerm.run(code, desc);
-    }
+  // Seed roles
+  const roleCount = db.prepare('SELECT COUNT(*) as c FROM roles').get() as { c: number };
+  if (roleCount.c === 0) {
+    db.prepare("INSERT INTO roles (name, description) VALUES ('super_admin', 'Full platform control'), ('admin', 'Operations admin'), ('customer', 'Hosting customer')").run();
   }
 
-  const plansCount = (db.prepare('SELECT COUNT(*) as c FROM hosting_plans').get() as { c: number }).c;
-  if (plansCount === 0) {
-    const insertPlan = db.prepare(`
-      INSERT INTO hosting_plans (
-        slug, name, tagline, tier_type, disk_mb, bandwidth_mb,
-        max_websites, max_databases, max_domains, max_subdomains,
-        monthly_price_thb, annual_price_thb, php_version
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
-    insertPlan.run('free', 'Free Hosting', 'For personal sites & testing', 'free', 500, 5120, 1, 1, 1, 1, 0, 0, '8.2');
-    insertPlan.run('starter', 'Starter', 'For growing blogs & portfolios', 'premium', 5120, 51200, 3, 5, 5, 10, 149, 1490, '8.2');
-    insertPlan.run('business', 'Business', 'For production SaaS & teams', 'premium', 20480, 204800, 10, 20, 20, 50, 399, 3990, '8.3');
-    insertPlan.run('premium', 'Premium', 'For high-traffic multi-site fleets', 'premium', 51200, 512000, 30, 50, 50, 150, 899, 8990, '8.3');
-  }
-
-  const nodeColumns = (db.prepare('PRAGMA table_info(server_nodes)').all() as Array<{ name: string }>).map((c) => c.name);
-  if (!nodeColumns.includes('vram_mb')) {
-    db.exec('ALTER TABLE server_nodes ADD COLUMN vram_mb INTEGER NOT NULL DEFAULT 65536');
-  }
-  if (!nodeColumns.includes('used_vram_mb')) {
-    db.exec('ALTER TABLE server_nodes ADD COLUMN used_vram_mb INTEGER NOT NULL DEFAULT 0');
-  }
-
-  const UNIFIED_NODE_DISK_MB = 652 * 1024; // 652 GB (667,648 MB)
-  const DEFAULT_NODE_VRAM_MB = 64 * 1024; // 64 GB NVMe-backed vRAM (65,536 MB)
-  const nodesCount = (db.prepare('SELECT COUNT(*) as c FROM server_nodes').get() as { c: number }).c;
-  if (nodesCount === 0) {
-    const totalMemMb = Math.max(2048, Math.round(os.totalmem() / 1024 / 1024));
-    const freeMemMb = Math.round(os.freemem() / 1024 / 1024);
-    const usedMemMb = Math.max(256, totalMemMb - freeMemMb);
-    const cpuCount = Math.max(1, os.cpus().length);
-    const cpuPct = Number(Math.min(100, (os.loadavg()[0] / cpuCount) * 100).toFixed(1));
-
-    const insertNode = db.prepare(`
-      INSERT INTO server_nodes (
-        node_code, name, hostname, ip_address, region, os_name, web_server, status,
-        maintenance_mode, total_disk_mb, used_disk_mb, total_ram_mb, used_ram_mb,
-        vram_mb, used_vram_mb, max_accounts, active_accounts, cpu_usage_pct, bandwidth_mbps, uptime_seconds,
-        weight, is_local_host
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
-
-    insertNode.run(
-      'node-01',
-      'Bangkok Primary Node 01 (652 GB NVMe)',
-      os.hostname() || 'sg1-core.novahost.cloud',
-      '103.214.112.14',
-      'ap-southeast-1',
-      `${os.type()} ${os.release()}`,
-      'Apache/Nginx + PHP-FPM 8.2',
-      'online',
-      0,
-      UNIFIED_NODE_DISK_MB,
-      284,
-      totalMemMb,
-      usedMemMb,
-      DEFAULT_NODE_VRAM_MB,
-      128,
-      1000,
-      1,
-      cpuPct,
-      12.4,
-      Math.round(os.uptime()),
-      120,
-      1
-    );
-
-    const hb = db.prepare(`
-      INSERT INTO node_heartbeats (node_id, status, apache_status, nginx_status, mysql_status, php_fpm_status, uptime_seconds)
-      VALUES (?, 'online', 'active', 'active', 'active', 'active', ?)
-    `);
-    hb.run(1, Math.round(os.uptime()));
-
-    const insMetric = db.prepare(`
-      INSERT INTO node_metrics (node_id, cpu_pct, ram_pct, disk_pct, network_mbps, disk_io_mbps)
-      VALUES (?, ?, ?, ?, ?, ?)
-    `);
-    insMetric.run(
-      1,
-      Number((os.loadavg()[0] * 10).toFixed(1)),
-      Number(((usedMemMb / totalMemMb) * 100).toFixed(1)),
-      Number(((284 / UNIFIED_NODE_DISK_MB) * 100).toFixed(2)),
-      12.4,
-      4.2
-    );
-  } else {
-    // Consolidate legacy seeded multi-nodes (node-02, node-03) into single 652 GB primary node (node-01)
-    const primaryNode = db.prepare("SELECT id FROM server_nodes WHERE node_code = 'node-01'").get() as
-      | { id: number }
-      | undefined;
-    if (primaryNode) {
-      const legacyNodes = db
-        .prepare("SELECT id FROM server_nodes WHERE node_code IN ('node-02', 'node-03')")
-        .all() as Array<{ id: number }>;
-      if (legacyNodes.length > 0) {
-        for (const legacy of legacyNodes) {
-          db.prepare('UPDATE hosting_accounts SET node_id = ? WHERE node_id = ?').run(primaryNode.id, legacy.id);
-          db.prepare('UPDATE provisioning_jobs SET node_id = ? WHERE node_id = ?').run(primaryNode.id, legacy.id);
-          db.prepare('DELETE FROM node_heartbeats WHERE node_id = ?').run(legacy.id);
-          db.prepare('DELETE FROM node_metrics WHERE node_id = ?').run(legacy.id);
-          db.prepare('DELETE FROM server_nodes WHERE id = ?').run(legacy.id);
-        }
-      }
-      const activeCount = (
-        db.prepare("SELECT COUNT(*) as c FROM hosting_accounts WHERE node_id = ? AND status != 'deleted'").get(primaryNode.id) as {
-          c: number;
-        }
-      ).c;
-      db.prepare(
-        "UPDATE server_nodes SET name = 'Bangkok Primary Node 01 (652 GB NVMe)', total_disk_mb = ?, vram_mb = CASE WHEN COALESCE(vram_mb, 0) <= 0 THEN ? ELSE vram_mb END, used_vram_mb = ? * 128, max_accounts = MAX(max_accounts, 1000), active_accounts = ? WHERE id = ?"
-      ).run(UNIFIED_NODE_DISK_MB, DEFAULT_NODE_VRAM_MB, activeCount, activeCount, primaryNode.id);
-    }
-  }
-
-  const dnsProvCount = (db.prepare('SELECT COUNT(*) as c FROM dns_providers').get() as { c: number }).c;
-  if (dnsProvCount === 0) {
-    const envToken = getRuntimeVariable('CLOUDFLARE_API_TOKEN')?.trim() || '';
+  const planCount = db.prepare('SELECT COUNT(*) as c FROM hosting_plans').get() as { c: number };
+  if (planCount.c === 0) {
     db.prepare(`
-      INSERT INTO dns_providers (provider_name, account_label, encrypted_api_token, default_zone_name, is_configured)
-      VALUES ('cloudflare', 'Cloudflare DNS API v4', ?, 'novahost.cloud', ?)
-    `).run(envToken ? encryptSecret(envToken) : null, envToken ? 1 : 0);
+      INSERT INTO hosting_plans (slug, name, tagline, tier_type, disk_mb, bandwidth_mb, max_websites, max_databases, max_domains, max_subdomains, monthly_price_thb, annual_price_thb, php_version, is_active)
+      VALUES
+        ('free', 'Free Hosting', 'For personal sites & testing', 'free', 1024, 10240, 1, 1, 1, 3, 0, 0, '8.3', 1),
+        ('starter', 'Starter', 'Personal sites and blogs', 'premium', 5120, 51200, 3, 3, 3, 10, 99, 990, '8.3', 1),
+        ('business', 'Business', 'Small to mid-size business', 'premium', 20480, 204800, 10, 10, 10, 30, 299, 2990, '8.3', 1),
+        ('premium', 'Premium', 'High performance, more space', 'premium', 51200, 512000, 25, 25, 25, 50, 599, 5990, '8.3', 1)
+    `).run();
   }
 
-  const settingsCount = (db.prepare('SELECT COUNT(*) as c FROM system_settings').get() as { c: number }).c;
-  if (settingsCount === 0) {
-    const insertSetting = db.prepare('INSERT INTO system_settings (setting_key, setting_value) VALUES (?, ?)');
-    insertSetting.run('platform_name', 'NOVA Public Web Hosting');
-    insertSetting.run('default_nameservers', 'ns1.novahost.cloud, ns2.novahost.cloud');
-    insertSetting.run('installer_completed', '1');
-    insertSetting.run('registration_enabled', '1');
-    insertSetting.run('free_hosting_enabled', '1');
-    insertSetting.run('payment_sandbox_mode', '1');
+  const nodeCount = db.prepare('SELECT COUNT(*) as c FROM server_nodes').get() as { c: number };
+  if (nodeCount.c === 0) {
+    db.prepare(`
+      INSERT INTO server_nodes (
+        node_code, name, hostname, ip_address, region, status,
+        total_disk_mb, total_ram_mb, vram_mb, max_accounts, weight, is_local_host
+      ) VALUES (
+        'node-01', 'Bangkok Primary Node 01 (652 GB NVMe)', ?, '127.0.0.1', 'ap-southeast-1', 'online',
+        667648, 65536, 65536, 100, 100, 1
+      )
+    `).run(require('node:os').hostname());
   }
-
-
 }
 
 export async function refreshLocalNodeMetrics(): Promise<void> {
-  if (isPostgres || isD1) {
-    // Lightweight no-op metrics refresh on Postgres; agent heartbeats own real metrics.
+  if (isD1 || isPostgres) {
+    // D1/Postgres nodes report via agent heartbeats; keep local host online if marked.
     try {
       await db.prepare(`
         UPDATE server_nodes
         SET last_heartbeat_at = datetime('now'), status = 'online'
-        WHERE is_local_host = true OR is_local_host = 1
+        WHERE is_local_host = 1
       `).run();
     } catch {
       /* ignore */

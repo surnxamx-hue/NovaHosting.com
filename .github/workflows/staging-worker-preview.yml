@@ -74,6 +74,11 @@ jobs:
           STAGING_SUPABASE_S3_BUCKET: ${{ vars.STAGING_SUPABASE_S3_BUCKET }}
         run: |
           set -euo pipefail
+          # Strip CR/LF that sometimes leaks into GitHub Environment variables
+          STAGING_APP_URL=$(printf '%s' "${STAGING_APP_URL:-}" | tr -d '\r' | xargs)
+          STAGING_SUPABASE_S3_ENDPOINT=$(printf '%s' "${STAGING_SUPABASE_S3_ENDPOINT:-}" | tr -d '\r' | xargs)
+          STAGING_SUPABASE_S3_REGION=$(printf '%s' "${STAGING_SUPABASE_S3_REGION:-}" | tr -d '\r' | xargs)
+          STAGING_SUPABASE_S3_BUCKET=$(printf '%s' "${STAGING_SUPABASE_S3_BUCKET:-}" | tr -d '\r' | xargs)
           node scripts/guard-staging-upload.mjs --env staging --config wrangler.jsonc \
             --var "APP_URL:$STAGING_APP_URL" \
             --var "SUPABASE_S3_ENDPOINT:$STAGING_SUPABASE_S3_ENDPOINT" \
@@ -96,6 +101,11 @@ jobs:
           WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/wrangler-preview-upload.jsonl
         run: |
           set -euo pipefail
+          # Strip CR that sometimes leaks into GitHub Environment variables
+          STAGING_APP_URL=$(printf '%s' "${STAGING_APP_URL:-}" | tr -d '\r' | xargs)
+          STAGING_SUPABASE_S3_ENDPOINT=$(printf '%s' "${STAGING_SUPABASE_S3_ENDPOINT:-}" | tr -d '\r' | xargs)
+          STAGING_SUPABASE_S3_REGION=$(printf '%s' "${STAGING_SUPABASE_S3_REGION:-}" | tr -d '\r' | xargs)
+          STAGING_SUPABASE_S3_BUCKET=$(printf '%s' "${STAGING_SUPABASE_S3_BUCKET:-}" | tr -d '\r' | xargs)
           if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ] || [ -z "$STAGING_APP_URL" ] || [ -z "$NOVA_SESSION_SECRET_STAGING" ]; then
             echo "Required Staging GitHub Environment credentials/variables are unavailable; refusing to upload a test version."
             exit 1

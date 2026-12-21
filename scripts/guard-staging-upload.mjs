@@ -78,7 +78,11 @@ function parseOverrides(overrides = []) {
   for (const item of overrides) {
     const separator = item.indexOf(':');
     if (separator < 1) throw new Error(`Invalid --var override: ${item}`);
-    result[item.slice(0, separator)] = item.slice(separator + 1);
+    // Trim keys/values so GitHub Environment vars with accidental CR/LF still match.
+    const key = item.slice(0, separator).trim();
+    const value = item.slice(separator + 1).trim();
+    if (!key) throw new Error(`Invalid --var override: ${item}`);
+    result[key] = value;
   }
   return result;
 }

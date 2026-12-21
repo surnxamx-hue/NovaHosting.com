@@ -156,6 +156,11 @@ jobs:
           STAGING_MAIL_FROM: ${{ vars.STAGING_MAIL_FROM }}
         run: |
           set -euo pipefail
+          # Strip CR/LF that sometimes leaks into GitHub Environment variables
+          STAGING_APP_URL=$(printf '%s' "${STAGING_APP_URL:-}" | tr -d '\r' | xargs)
+          STAGING_SUPABASE_S3_ENDPOINT=$(printf '%s' "${STAGING_SUPABASE_S3_ENDPOINT:-}" | tr -d '\r' | xargs)
+          STAGING_SUPABASE_S3_REGION=$(printf '%s' "${STAGING_SUPABASE_S3_REGION:-}" | tr -d '\r' | xargs)
+          STAGING_SUPABASE_S3_BUCKET=$(printf '%s' "${STAGING_SUPABASE_S3_BUCKET:-}" | tr -d '\r' | xargs)
           node scripts/guard-staging-upload.mjs --env staging --config wrangler.jsonc --var "APP_URL:$STAGING_APP_URL" --var "SUPABASE_S3_ENDPOINT:$STAGING_SUPABASE_S3_ENDPOINT" --var "SUPABASE_S3_REGION:$STAGING_SUPABASE_S3_REGION" --var "SUPABASE_S3_BUCKET:$STAGING_SUPABASE_S3_BUCKET" --var "MAIL_PROVIDER:$STAGING_MAIL_PROVIDER" --var "MAIL_FROM:$STAGING_MAIL_FROM"
 
       - name: Upload Staging Worker version without activation

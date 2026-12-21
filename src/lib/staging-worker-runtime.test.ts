@@ -86,7 +86,8 @@ test('Worker Domains API: rejects incomplete or inconsistent pagination',()=>{
  assert.ok(validateStagingWorkerDomainsResponse(workerDomainsPage([workerDomain()],1,51),1).errors.length>0);
  assert.ok(validateStagingWorkerDomainsResponse({...workerDomainsPage([],1,0),result_info:{page:1,per_page:50,count:0,total_count:0,total_pages:1}},1).errors.length>0);
  assert.ok(validateStagingWorkerDomainsResponse(workerDomainsPage([],2,0),2).errors.length>0);
- assert.ok(validateStagingWorkerDomainsResponse({success:true,result:[workerDomain()],result_info:{page:1,per_page:50,count:1,total_count:1}},1).errors.length>0);
+ // Cloudflare may omit total_pages; derive from total_count/per_page and accept.
+ assert.deepEqual(validateStagingWorkerDomainsResponse({success:true,result:[workerDomain()],result_info:{page:1,per_page:50,count:1,total_count:1}},1).errors,[]);
  assert.ok(validateStagingWorkerDomainsResponse({...workerDomainsPage([],1,0),result_info:{page:1,per_page:50,count:1,total_count:0,total_pages:0}},1).errors.length>0);
 });
 test('Worker Domains API: HTTP 4xx and 5xx fail closed',()=>{

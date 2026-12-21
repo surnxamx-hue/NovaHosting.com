@@ -101,16 +101,16 @@ export function validateStagingWorkerDomainsResponse(
   }
   const perPage = info.per_page as number;
   const totalCount = info.total_count as number;
-  // Cloudflare omits total_pages on some empty account-level results; the zero-count page is complete.
-  if (info.total_pages === undefined && (totalCount !== 0 || result.length !== 0 || info.count !== 0 || expectedPage !== 1)) {
+  // Cloudflare sometimes omits total_pages; derive it when total_count/per_page are present.
+  const expectedTotalPages = totalCount === 0 ? 0 : Math.ceil(totalCount / perPage);
+  const totalPages = info.total_pages === undefined ? expectedTotalPages : info.total_pages as number;
+  if (info.total_pages === undefined && totalCount !== 0 && !Number.isInteger(perPage)) {
     return { errors: ['Cloudflare Worker Domains GET response omitted pagination metadata for a non-empty result.'] };
   }
-  const totalPages = info.total_pages === undefined ? 0 : info.total_pages as number;
-  const expectedTotalPages = totalCount === 0 ? 0 : Math.ceil(totalCount / perPage);
   const expectedPageCount = totalCount === 0
     ? 0
     : Math.min(perPage, Math.max(0, totalCount - ((expectedPage - 1) * perPage)));
-  if (totalPages !== expectedTotalPages || expectedPage > Math.max(1, totalPages) ||
+  if (totalPages !== expectedTotalPages || (totalPages > 0 && expectedPage > totalPages) ||
       info.count !== expectedPageCount || result.length !== expectedPageCount) {
     return { errors: ['Cloudflare Worker Domains GET pagination metadata is inconsistent or incomplete.'] };
   }

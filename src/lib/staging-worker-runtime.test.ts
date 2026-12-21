@@ -54,19 +54,19 @@ const workerDomainsPage = (result: unknown[], page: number, totalCount: number, 
 test('Worker Domains API: zero custom domains passes',()=>{
  assert.deepEqual(validateStagingWorkerDomainsResponse({success:true,result:[],result_info:{page:1,per_page:100,count:0,total_count:0}}),{errors:[],totalPages:0,matchingDomains:0});
 });
-test('Worker Domains API: one domain targeting nova-hosting-stg fails for its environment',()=>{
+test('Worker Domains API: one enabled domain targeting nova-hosting-stg is allowed',()=>{
  const result=validateStagingWorkerDomainsResponse(workerDomainsPage([workerDomain('nova-hosting-stg','production')],1,1));
  assert.equal(result.matchingDomains,1);
- assert.ok(result.errors.some(x=>/nova-hosting-stg/.test(x)));
+ assert.deepEqual(result.errors,[]);
 });
-test('Worker Domains API: multiple Staging custom domains all fail',()=>{
+test('Worker Domains API: multiple enabled Staging custom domains are allowed',()=>{
  const result=validateStagingWorkerDomainsResponse(workerDomainsPage([
   workerDomain('nova-hosting-stg','production'),workerDomain('nova-hosting-stg','staging'),
  ],1,2));
  assert.equal(result.matchingDomains,2);
- assert.equal(result.errors.length,2);
+ assert.deepEqual(result.errors,[]);
 });
-test('Worker Domains API: validates every page and detects a match on a later page',()=>{
+test('Worker Domains API: validates every page and counts a match on a later page',()=>{
  const first=Array.from({length:50},(_,i)=>workerDomain(`other-worker-${i}`));
  const pageOne=validateStagingWorkerDomainsResponse(workerDomainsPage(first,1,51),1);
  assert.deepEqual(pageOne.errors,[]);
@@ -74,7 +74,13 @@ test('Worker Domains API: validates every page and detects a match on a later pa
  const pageTwo=validateStagingWorkerDomainsResponse(workerDomainsPage([workerDomain('nova-hosting-stg','staging')],2,51),2);
  assert.equal(pageTwo.totalPages,2);
  assert.equal(pageTwo.matchingDomains,1);
- assert.ok(pageTwo.errors.length>0);
+ assert.deepEqual(pageTwo.errors,[]);
+});
+test('Worker Domains API: rejects disabled Staging custom domains',()=>{
+ const disabled={...workerDomain('nova-hosting-stg','production'),enabled:false};
+ const result=validateStagingWorkerDomainsResponse(workerDomainsPage([disabled],1,1));
+ assert.equal(result.matchingDomains,1);
+ assert.ok(result.errors.some(x=>/must be enabled/.test(x)));
 });
 test('Worker Domains API: rejects incomplete or inconsistent pagination',()=>{
  assert.ok(validateStagingWorkerDomainsResponse(workerDomainsPage([workerDomain()],1,51),1).errors.length>0);

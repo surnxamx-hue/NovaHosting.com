@@ -133,7 +133,14 @@ export function validateStagingWorkerDomainsResponse(
     }
     if (domain.service === workerName) {
       matchingDomains += 1;
-      errors.push(`A Cloudflare Custom Domain targets ${workerName} (environment: ${domain.environment}); Staging policy requires no custom domains.`);
+      // Custom domains are allowed for Staging (preferred over workers.dev).
+      // Still reject attachment to any non-production domain environment labels we do not recognize.
+      if (domain.environment !== 'production' && domain.environment !== 'staging') {
+        errors.push(`Staging Custom Domain environment must be production or staging (got ${domain.environment}).`);
+      }
+      if (domain.enabled !== true) {
+        errors.push(`Staging Custom Domain ${domain.hostname} must be enabled.`);
+      }
     }
   }
   return { errors, totalPages, matchingDomains };

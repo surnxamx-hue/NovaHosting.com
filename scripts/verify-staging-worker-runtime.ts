@@ -60,4 +60,4 @@ if (errors.length) {
   for (const error of errors) console.error(error);
   throw new Error('Refusing to continue: Staging workers.dev, Preview URL, schedules, Custom Domains, or routes do not match policy.');
 }
-console.log(`PASS: GET-only Cloudflare runtime policy verified (workers.dev disabled, Preview URLs enabled, no schedules, no matching Custom Domains, no matching Worker routes; custom domains scanned across all pages, matching: ${customDomainsScanned}; zones scanned: ${zonesScanned}).`);
+console.log(`PASS: GET-only Cloudflare runtime policy verified (workers.dev disabled, Preview URLs enabled, no schedules, Staging Custom Domains allowed when enabled, no matching Worker routes; custom domains scanned across all pages, matching: ${customDomainsScanned}; zones scanned: ${zonesScanned}).`);

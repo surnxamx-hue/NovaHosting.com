@@ -53,11 +53,16 @@ test('parses JSONC comments and trailing commas before applying Staging resoluti
   assert.equal(parsed.env.staging.vars.flag, 'false');
 });
 
-test('APP_URL accepts only the approved HTTPS staging Worker hostname', () => {
-  for (const value of ['https://nova-hosting-stg.somwang4874.workers.dev']) {
+test('APP_URL accepts staging workers.dev and custom domains with stg/staging labels', () => {
+  for (const value of [
+    'https://nova-hosting-stg.somwang4874.workers.dev',
+    'https://stg.novahost.xyz',
+    'https://staging.example.com',
+    'https://app.stg.example.com',
+  ]) {
     const c = good();
     c.env.staging.vars.APP_URL = value;
-    assert.deepEqual(check(c), []);
+    assert.deepEqual(check(c), [], value);
   }
 });
 test('APP_URL rejects HTTP, credentials, ports, path, query, fragment, and wrong hostname', () => {

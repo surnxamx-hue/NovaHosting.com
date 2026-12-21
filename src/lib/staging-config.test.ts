@@ -26,6 +26,15 @@ test('validateAppUrl accepts a valid HTTPS staging Worker URL', () => {
   assert.deepEqual(validateAppUrl('https://nova-hosting-stg.my-account.workers.dev/', 'nova-hosting-stg'), []);
 });
 
+test('validateAppUrl accepts custom domains with a stg or staging label', () => {
+  assert.deepEqual(validateAppUrl('https://stg.novahost.xyz', 'nova-hosting-stg'), []);
+  assert.deepEqual(validateAppUrl('https://staging.example.com', 'nova-hosting-stg'), []);
+  assert.deepEqual(validateAppUrl('https://app.stg.example.com', 'nova-hosting-stg'), []);
+});
+test('validateAppUrl rejects production workers.dev and unmarked custom hosts', () => {
+  assert.ok(validateAppUrl('https://nova-hosting.acct.workers.dev', 'nova-hosting-stg').length > 0);
+  assert.ok(validateAppUrl('https://novahost.xyz', 'nova-hosting-stg').length > 0);
+});
 test('validateAppUrl rejects placeholder hostnames', () => {
   const errors = validateAppUrl('https://nova-hosting-stg.<account>.workers.dev', 'nova-hosting-stg');
   assert.ok(errors.some((error) => /placeholder/i.test(error)), errors.join('; '));

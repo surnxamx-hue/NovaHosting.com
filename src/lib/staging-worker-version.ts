@@ -1,3 +1,4 @@
+import { isAllowedStagingAppHost } from './staging-config';
 export const STAGING_VERSION_SECRET_NAMES = Object.freeze([
   'ADMIN_PASSCODE', 'NOVA_SESSION_SECRET', 'CLOUDFLARE_API_TOKEN',
   'NODE_AGENT_SHARED_SECRET', 'PAYMENT_WEBHOOK_SECRET',
@@ -28,7 +29,7 @@ function validateAppUrl(value: unknown, expected: string): string[] {
   let url: URL;
   try { url = new URL(value); } catch { return ['Worker Version APP_URL is not a valid absolute URL.']; }
   if (url.protocol !== 'https:' || url.username || url.password || url.port || url.pathname !== '/' || url.search || url.hash ||
-      !/^nova-hosting-stg\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.workers\.dev$/.test(url.hostname.toLowerCase())) {
+      !isAllowedStagingAppHost(url.hostname.toLowerCase())) {
     return ['Worker Version APP_URL does not match the approved HTTPS Staging hostname format.'];
   }
   return [];

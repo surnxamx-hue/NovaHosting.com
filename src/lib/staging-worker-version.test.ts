@@ -32,6 +32,12 @@ test('rejects Production D1 and missing required bindings',()=>{
  const wrong=baseBindings();wrong[0].database_id='93135e98-d2c6-4986-9aa1-610ee06243da';assert.ok(validateStagingWorkerVersionPayload(payload(wrong),appUrl).some(x=>/D1/.test(x)));
  assert.ok(validateStagingWorkerVersionPayload(payload(baseBindings().filter(x=>x.name!=='ASSETS')),appUrl).some(x=>/ASSETS/.test(x)));
 });
+test('accepts custom domain APP_URL with stg label when it matches STAGING_APP_URL',()=>{
+ const custom='https://stg.novahosting.com';
+ const b=baseBindings();
+ b.find(x=>x.name==='APP_URL')!.text=custom;
+ assert.deepEqual(validateStagingWorkerVersionPayload(payload(b),custom),[]);
+});
 test('rejects invalid or mismatched APP_URL',()=>{
  for(const value of ['http://nova-hosting-stg.somwang4874.workers.dev','https://user:pass@nova-hosting-stg.somwang4874.workers.dev','https://nova-hosting-stg.somwang4874.workers.dev:443','https://nova-hosting-stg.somwang4874.workers.dev/path','https://nova-hosting-stg.somwang4874.workers.dev/','https://example.com']){
   const b=baseBindings();b.find(x=>x.name==='APP_URL')!.text=value;assert.ok(validateStagingWorkerVersionPayload(payload(b),appUrl).some(x=>/APP_URL/.test(x)));

@@ -24,7 +24,7 @@ test('executes a command once and acknowledges duplicate delivery without repeat
   const docker: DockerAdapter = { execute: async () => { effects++; } };
   const worker = new NodeAgentWorker({
     controlPlaneUrl: 'https://control.example.test', nodeCode: 'NODE-1', nodeId: 2,
-    nodeToken: 'test-token', dataDir: dir, runtimeRoot: path.join(dir, 'websites'),
+    nodeToken: 'test-token', dataDir: dir, runtimeRoot: path.join(dir, 'websites'), runtimeRoot: path.join(dir, 'websites'),
   }, {
     docker,
     fetchImpl: (async (_url, init) => {
@@ -46,7 +46,7 @@ test('fails closed when a provision command has no Supabase storage preparer', a
   const reports: string[] = [];
   const worker = new NodeAgentWorker({
     controlPlaneUrl: 'https://control.example.test', nodeCode: 'NODE-1', nodeId: 2,
-    nodeToken: 'test-token', dataDir: dir,
+    nodeToken: 'test-token', dataDir: dir, runtimeRoot: path.join(dir, 'websites'),
   }, {
     docker: { execute: async () => { throw new Error('must not execute'); } },
     fetchImpl: (async (_url, init) => {
@@ -64,6 +64,6 @@ test('fails closed when a provision command has no Supabase storage preparer', a
 test('rejects non-HTTPS Control Plane URLs', () => {
   assert.throws(() => new NodeAgentWorker({
     controlPlaneUrl: 'http://control.example.test', nodeCode: 'NODE-1', nodeId: 2,
-    nodeToken: 'test-token', dataDir: '/tmp/nova-agent',
+    nodeToken: 'test-token', dataDir: '/tmp/nova-agent', runtimeRoot: '/tmp/nova-agent/websites',
   }, { docker: { execute: async () => undefined } }));
 });

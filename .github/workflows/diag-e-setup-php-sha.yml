@@ -1,0 +1,18 @@
+name: Diagnostic E - setup-php pinned SHA
+
+on:
+  push:
+    branches:
+      - diag/actions-startup-check
+
+permissions:
+  contents: read
+
+jobs:
+  setup-php-sha:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Setup PHP 8.2 using verified SHA
+        uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a
+        with:
+          php-version: "8.2"

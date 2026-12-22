@@ -169,7 +169,7 @@ test('log mail is allowed only on the approved Staging Worker host, never on a p
   process.env.NODE_ENV = 'production';
   process.env.MAIL_PROVIDER = 'log';
   try {
-    process.env.APP_URL = 'https://nstg.somwang4874.workers.dev';
+    process.env.APP_URL = 'https://nstg.novahost-6b5.workers.dev';
     await createMailSender().send({ to: 'person@example.test', subject: 'Test', text: 'Not delivered' });
     for (const url of [
       'https://novahosting.example.com', 'https://novahosting.com', 'https://evil.workers.dev',

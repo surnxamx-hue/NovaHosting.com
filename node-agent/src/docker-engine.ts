@@ -1,6 +1,6 @@
 import http from 'node:http';
 import path from 'node:path';
-import { validateCommand, type RuntimeCommand, type RuntimePayload } from './protocol';
+import type { RuntimeCommand, RuntimePayload } from './protocol';
 
 export interface DockerAdapter {
   execute(command: RuntimeCommand, preparedHostPath?: string): Promise<void>;

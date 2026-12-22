@@ -111,7 +111,7 @@ export function validateStagingWorkerDomainsResponse(
   const expectedPageCount = totalCount === 0
     ? 0
     : Math.min(perPage, Math.max(0, totalCount - ((expectedPage - 1) * perPage)));
-  if (totalPages !== expectedTotalPages || (totalPages > 0 && expectedPage > totalPages) ||
+  if (totalPages !== expectedTotalPages || expectedPage > Math.max(1, totalPages) ||
       info.count !== expectedPageCount || result.length !== expectedPageCount) {
     return { errors: ['Cloudflare Worker Domains GET pagination metadata is inconsistent or incomplete.'] };
   }

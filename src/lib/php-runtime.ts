@@ -41,7 +41,9 @@ export function validateRuntimeSpec(spec: PhpRuntimeSpec): PhpRuntimeSpec {
   if (!/^[a-z0-9][a-z0-9-]{2,31}$/i.test(spec.accountCode)) throw new Error('Invalid account code.');
   if (!DOMAIN_PATTERN.test(spec.domain)) throw new Error('Invalid website domain.');
   if (!SUPPORTED_PHP_VERSIONS.includes(spec.phpVersion)) throw new Error('Unsupported PHP version.');
-  if (spec.documentRoot !== 'public_html' && !/^public_html\/[a-zA-Z0-9._/-]+$/.test(spec.documentRoot)) {
+  const rootParts = spec.documentRoot.split('/');
+  if (rootParts[0] !== 'public_html' || rootParts.some((part) => part === '.' || part === '..' || part === '') ||
+      rootParts.some((part) => !/^[a-zA-Z0-9._-]+$/.test(part))) {
     throw new Error('Document root must remain inside public_html.');
   }
   const { cpuMillicores, memoryMb, diskMb, maxProcesses } = spec.resources;

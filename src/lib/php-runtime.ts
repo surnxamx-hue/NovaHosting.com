@@ -3,6 +3,8 @@ export type PhpVersion = (typeof SUPPORTED_PHP_VERSIONS)[number];
 export type RuntimeStatus = 'queued' | 'provisioning' | 'running' | 'stopped' | 'suspended' | 'failed' | 'deleting' | 'deleted';
 export type RuntimeAction = 'provision' | 'start' | 'stop' | 'restart' | 'suspend' | 'resume' | 'delete';
 
+import { validateSupabaseS3Endpoint } from './supabase-s3-endpoint';
+
 export interface PhpRuntimeResources {
   cpuMillicores: number;
   memoryMb: number;
@@ -95,6 +97,5 @@ export function assertSupabaseStorageConfigured(config: {
   for (const [name, value] of Object.entries(config)) {
     if (!value?.trim()) throw new Error(`Missing Supabase S3 setting: ${name}`);
   }
-  if (!/^https:\/\//i.test(config.endpoint!.trim())) throw new Error('Supabase S3 endpoint must use HTTPS.');
-  if (/r2\.cloudflarestorage\.com/i.test(config.endpoint!)) throw new Error('Cloudflare R2 is not an allowed runtime storage backend.');
+  validateSupabaseS3Endpoint(config.endpoint!);
 }

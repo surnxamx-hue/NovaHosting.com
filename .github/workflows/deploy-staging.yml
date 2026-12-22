@@ -330,6 +330,7 @@ jobs:
           const api = 'https://api.cloudflare.com/client/v4/accounts/' + account + '/workers/scripts/' + worker + '/deployments';
           const headers = { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json', Accept: 'application/json' };
           let committed = false;
+          let activationAttempted = false;
           let interrupted = false;
           process.on('SIGINT', () => { interrupted = true; });
           process.on('SIGTERM', () => { interrupted = true; });
@@ -371,6 +372,7 @@ jobs:
             const before = await activeVersion();
             if (before !== rollback) throw new Error('Safety check failed: active Staging Version is ' + before + ', not the supplied rollback Version');
             console.log('Previous active Staging Version: ' + before);
+            activationAttempted = true;
             await deploy(target);
             const afterActivation = await activeVersion();
             if (afterActivation !== target) throw new Error('Cloudflare did not report the requested Version as active at 100%');
@@ -388,7 +390,7 @@ jobs:
             console.log('PASS: Cloudflare control plane reports Version ' + target + ' active at 100% before and after both HTTP checks.');
             console.log('Note: the deployment API confirms active routing; individual HTTP responses do not expose a cryptographic per-request Version ID.');
           } finally {
-            if (!committed) {
+            if (activationAttempted && !committed) {
               console.error('Attempting Staging rollback to known-good Version ' + rollback + '...');
               try {
                 await deploy(rollback);

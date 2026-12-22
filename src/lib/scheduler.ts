@@ -17,12 +17,20 @@ export interface SchedulableNode {
   active_accounts: number;
   cpu_usage_pct: number;
   weight: number;
+  total_cpu_millicores?: number;
+  used_cpu_millicores?: number;
+  runtime_capacity?: number;
+  active_runtimes?: number;
+  supported_php_versions?: string[];
 }
 
 export interface ScheduleRequirements {
   requiredDiskMb: number;
   requiredRamMb?: number;
   preferredRegion?: string;
+  requiredCpuMillicores?: number;
+  requiredRuntimeSlots?: number;
+  requiredPhpVersion?: string;
 }
 
 export interface NodeScoreResult {
@@ -31,6 +39,8 @@ export interface NodeScoreResult {
   freeDiskMb: number;
   freeRamMb: number;
   availableSlots: number;
+  freeCpuMillicores?: number;
+  availableRuntimeSlots?: number;
 }
 
 export interface ScheduleDecision {
@@ -79,7 +89,26 @@ export function selectBestNode(
     const effectiveUsedRamMb = node.used_ram_mb + Math.max(0, Number(node.used_vram_mb ?? 0));
     const freeRamMb = effectiveTotalRamMb - effectiveUsedRamMb;
     const availableSlots = node.max_accounts - node.active_accounts;
+    const requiredCpuMillicores = req.requiredCpuMillicores ?? 0;
+    const freeCpuMillicores = node.total_cpu_millicores === undefined
+      ? undefined
+      : Math.max(0, node.total_cpu_millicores - (node.used_cpu_millicores ?? 0));
+    const availableRuntimeSlots = node.runtime_capacity === undefined
+      ? undefined
+      : Math.max(0, node.runtime_capacity - (node.active_runtimes ?? 0));
 
+    if (req.requiredPhpVersion && !(node.supported_php_versions ?? []).includes(req.requiredPhpVersion)) {
+      rejectedReasons.push({ node_code: node.node_code, reason: `PHP ${req.requiredPhpVersion} is not reported as supported` });
+      continue;
+    }
+    if (req.requiredRuntimeSlots && (availableRuntimeSlots === undefined || availableRuntimeSlots < req.requiredRuntimeSlots)) {
+      rejectedReasons.push({ node_code: node.node_code, reason: 'Insufficient or unreported runtime capacity' });
+      continue;
+    }
+    if (requiredCpuMillicores > 0 && (freeCpuMillicores === undefined || freeCpuMillicores < requiredCpuMillicores)) {
+      rejectedReasons.push({ node_code: node.node_code, reason: 'Insufficient or unreported CPU capacity' });
+      continue;
+    }
     if (availableSlots <= 0) {
       rejectedReasons.push({ node_code: node.node_code, reason: 'Account capacity reached' });
       continue;
@@ -124,6 +153,8 @@ export function selectBestNode(
       freeDiskMb,
       freeRamMb,
       availableSlots,
+      freeCpuMillicores,
+      availableRuntimeSlots,
     });
   }
 

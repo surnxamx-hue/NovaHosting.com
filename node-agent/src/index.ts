@@ -20,7 +20,7 @@ if (process.env.NOVA_NODE_AGENT_ENABLE_DOCKER !== 'true') {
   throw new Error('Docker execution is disabled. Set NOVA_NODE_AGENT_ENABLE_DOCKER=true only after node hardening and review.');
 }
 const worker = new NodeAgentWorker(config, {
-  docker: new DockerEngineAdapter(new DockerEngineClient(process.env.DOCKER_SOCKET || '/var/run/docker.sock'), runtimeRoot),
+  docker: new DockerEngineAdapter(new DockerEngineClient(process.env.DOCKER_SOCKET || '/var/run/docker.sock'), config.runtimeRoot),
   onError: (message) => process.stderr.write(`[nova-node-agent] ${message.replace(/[\r\n]/g, ' ').slice(0, 300)}\n`),
 });
 process.on('SIGINT', () => worker.stop());

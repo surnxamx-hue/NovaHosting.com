@@ -72,7 +72,7 @@ test('validateStagingConfig accepts the staging environment with a valid APP_URL
   const outcome = validateStagingConfig(stagingConfig('c736292f-95c3-48c9-bcdd-afa891c416f8'), VALID_APP_URL);
   assert.deepEqual(outcome.errors, []);
   assert.equal(outcome.result?.workerName, 'nstg');
-  assert.equal(outcome.result?.appHost, 'nstg.acct.workers.dev');
+  assert.equal(outcome.result?.appHost, 'nstg.novahost-6b5.workers.dev');
   assert.equal(outcome.result?.databaseId, 'c736292f-95c3-48c9-bcdd-afa891c416f8');
 });
 

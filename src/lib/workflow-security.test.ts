@@ -112,9 +112,7 @@ test('P0: uploaded Version ID is passed through env to the Version D1 verifier',
   assert.equal(mailConfigStep.env.STAGING_MAIL_FROM, undefined);
   assert.match(String(mailConfigStep.run), /Free Edition Staging mail provider: log/);
   assert.doesNotMatch(String(mailConfigStep.run), /MAIL_API_KEY_STAGING|STAGING_MAIL_PROVIDER|STAGING_MAIL_FROM/);
-  assert.match(String(mailConfigStep.run), /MAIL_API_KEY_STAGING/);
-  assert.match(String(mailConfigStep.run), /--arg mail "\$MAIL_API_KEY_STAGING"/);
-  assert.match(String(mailConfigStep.run), /MAIL_API_KEY:\$mail/);
+  assert.doesNotMatch(String(mailConfigStep.run), /MAIL_API_KEY:\\$mail/);
 });
 
 test('P0: Staging runtime verifier uses GET-only Cloudflare subdomain, schedule, zone, and route endpoints', () => {

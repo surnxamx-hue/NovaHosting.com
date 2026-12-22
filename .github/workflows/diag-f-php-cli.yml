@@ -1,0 +1,15 @@
+name: Diagnostic F - PHP CLI without setup action
+
+on:
+  push:
+    branches:
+      - diag/actions-startup-check
+
+permissions:
+  contents: read
+
+jobs:
+  php-cli:
+    runs-on: ubuntu-latest
+    steps:
+      - run: php -v

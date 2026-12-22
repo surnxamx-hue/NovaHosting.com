@@ -61,3 +61,12 @@ This API is a transport/outbox foundation only. It does not yet implement a Node
 ## Current implementation status
 
 The schema, runtime validation, Supabase-only storage allowlist and signed command transport are an initial foundation. They do not yet create or manage containers and are not evidence that any Hosting Node is ready. The Node Agent command polling loop, Docker operations, S3-to-volume sync, MariaDB provisioning and customer/admin runtime UI remain follow-up implementation work.
+
+
+## Node Agent worker implementation status
+
+The `node-agent/` directory contains a separate worker process. It polls the signed Control Plane API, validates command/runtime/node identity and allowlisted image/resource/path metadata, and reports command results. Docker operations are mapped to fixed Docker Engine API endpoints over a local Unix socket; no shell command or command-supplied Docker arguments are executed.
+
+The local idempotency ledger records command fingerprints before side effects. Duplicate final commands are acknowledged without repeating effects. A ledger entry left in `started` state after a crash is not replayed automatically and requires manual reconciliation.
+
+Provisioning remains disabled unless a trusted `StoragePreparer` implementation is injected to synchronize the website's Supabase S3 prefix into a path beneath `NOVA_RUNTIME_ROOT`. No such adapter is included yet. Container networking is currently `none`, with no published ports; reverse-proxy routing/TLS must be designed before customer traffic can reach containers. The Docker adapter is mock-tested only and has not been connected to a live Hosting Node.

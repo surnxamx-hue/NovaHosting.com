@@ -53,12 +53,9 @@ test('parses JSONC comments and trailing commas before applying Staging resoluti
   assert.equal(parsed.env.staging.vars.flag, 'false');
 });
 
-test('APP_URL accepts staging workers.dev and custom domains with stg/staging labels', () => {
+test('APP_URL accepts only the pinned Free Edition workers.dev host', () => {
   for (const value of [
-    'https://nstg.somwang4874.workers.dev',
-    'https://stg.novahost.xyz',
-    'https://staging.example.com',
-    'https://app.stg.example.com',
+    'https://nstg.novahost-6b5.workers.dev',
   ]) {
     const c = good();
     c.env.staging.vars.APP_URL = value;
@@ -67,13 +64,13 @@ test('APP_URL accepts staging workers.dev and custom domains with stg/staging la
 });
 test('APP_URL rejects HTTP, credentials, ports, path, query, fragment, and wrong hostname', () => {
   for (const value of [
-    'http://nstg.somwang4874.workers.dev',
-    'https://user:pass@nstg.somwang4874.workers.dev',
-    'https://nstg.somwang4874.workers.dev:8443',
-    'https://nstg.somwang4874.workers.dev/path',
-    'https://nstg.somwang4874.workers.dev/',
-    'https://nstg.somwang4874.workers.dev/?x=1',
-    'https://nstg.somwang4874.workers.dev/#fragment',
+    'http://nstg.novahost-6b5.workers.dev',
+    'https://user:pass@nstg.novahost-6b5.workers.dev',
+    'https://nstg.novahost-6b5.workers.dev:8443',
+    'https://nstg.novahost-6b5.workers.dev/path',
+    'https://nstg.novahost-6b5.workers.dev/',
+    'https://nstg.novahost-6b5.workers.dev/?x=1',
+    'https://nstg.novahost-6b5.workers.dev/#fragment',
     'https://example.com',
   ]) {
     const c = good();
@@ -86,7 +83,7 @@ test('APP_URL rejects missing value and explicit default HTTPS port', () => {
   delete missing.env.staging.vars.APP_URL;
   assert.ok(check(missing).some(x => /APP_URL/.test(x)));
   const explicitPort = good();
-  explicitPort.env.staging.vars.APP_URL = 'https://nstg.somwang4874.workers.dev:443';
+  explicitPort.env.staging.vars.APP_URL = 'https://nstg.novahost-6b5.workers.dev:443';
   assert.ok(check(explicitPort).some(x => /APP_URL/.test(x)));
 });
 

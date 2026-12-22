@@ -11,8 +11,24 @@ on:
           - no
           - staging
         default: no
+      mode:
+        description: "upload builds a Version; activate uses an existing Version ID without uploading"
+        required: true
+        type: choice
+        options:
+          - upload
+          - activate
+        default: upload
+      version_id:
+        description: "Existing Cloudflare Worker Version ID (required for activate mode)"
+        required: false
+        type: string
+      rollback_version_id:
+        description: "Known-good Staging Version ID to restore on failure"
+        required: false
+        type: string
       confirm_activate:
-        description: "Type activate to apply the uploaded version to live Staging (optional; leave empty for upload-only)"
+        description: "Legacy upload-mode option: type activate to activate the just-uploaded version"
         required: false
         default: ""
         type: string
@@ -23,6 +39,7 @@ concurrency:
 
 jobs:
   upload-staging:
+    if: ${{ inputs.mode != 'activate' }}
     name: Build, Upload & Verify Staging Worker Version
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -264,3 +281,142 @@ jobs:
             "$RUNNER_TEMP/staging-runtime-secrets.json" \
             "$RUNNER_TEMP/wrangler-version-upload.jsonl" \
             "$RUNNER_TEMP/verified-staging-version.txt"
+
+  activate-staging-version:
+    if: \${{ inputs.mode == 'activate' }}
+    name: Activate existing Version, health-check, and rollback on failure
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: staging
+    permissions:
+      contents: read
+    steps:
+      - name: Confirm Staging-only activation inputs
+        env:
+          CONFIRM_STAGING: \${{ inputs.confirm_staging }}
+          CURRENT_REF: \${{ github.ref }}
+          VERSION_ID: \${{ inputs.version_id }}
+          ROLLBACK_VERSION_ID: \${{ inputs.rollback_version_id }}
+        run: |
+          set -euo pipefail
+          [ "$CONFIRM_STAGING" = "staging" ] || { echo "Refusing: confirm_staging must be exactly staging"; exit 1; }
+          [ "$CURRENT_REF" = "refs/heads/staging" ] || { echo "Refusing: workflow must run from refs/heads/staging"; exit 1; }
+          [[ "$VERSION_ID" =~ ^[0-9a-fA-F-]{36}$ ]] || { echo "Invalid version_id"; exit 1; }
+          [[ "$ROLLBACK_VERSION_ID" =~ ^[0-9a-fA-F-]{36}$ ]] || { echo "Invalid rollback_version_id"; exit 1; }
+          [ "$VERSION_ID" != "$ROLLBACK_VERSION_ID" ] || { echo "Target and rollback Version IDs must differ"; exit 1; }
+
+      - name: Activate and verify existing Staging Version (no upload)
+        env:
+          CLOUDFLARE_API_TOKEN: \${{ secrets.CLOUDFLARE_API_TOKEN_STAGING }}
+          CLOUDFLARE_ACCOUNT_ID: \${{ vars.CLOUDFLARE_ACCOUNT_ID_STAGING }}
+          STAGING_APP_URL: \${{ vars.STAGING_APP_URL }}
+          VERSION_ID: \${{ inputs.version_id }}
+          ROLLBACK_VERSION_ID: \${{ inputs.rollback_version_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          const account = process.env.CLOUDFLARE_ACCOUNT_ID;
+          const token = process.env.CLOUDFLARE_API_TOKEN;
+          const base = process.env.STAGING_APP_URL?.replace(/\/$/, '');
+          const target = process.env.VERSION_ID;
+          const rollback = process.env.ROLLBACK_VERSION_ID;
+          const worker = 'nstg';
+          if (!account || !token || !base) throw new Error('Required Staging configuration is missing');
+          const parsed = new URL(base);
+          if (parsed.protocol !== 'https:' || parsed.hostname !== 'nstg.novahost-6b5.workers.dev') {
+            throw new Error('Refusing: STAGING_APP_URL is not the approved Staging workers.dev host');
+          }
+          const api = 'https://api.cloudflare.com/client/v4/accounts/' + account + '/workers/scripts/' + worker + '/deployments';
+          const headers = { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json', Accept: 'application/json' };
+          let committed = false;
+          let interrupted = false;
+          process.on('SIGINT', () => { interrupted = true; });
+          process.on('SIGTERM', () => { interrupted = true; });
+
+          async function cloudflare(method, body) {
+            const response = await fetch(api, { method, headers, ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(20000) });
+            const raw = await response.text();
+            let data;
+            try { data = JSON.parse(raw); } catch { throw new Error('Cloudflare API returned non-JSON HTTP ' + response.status); }
+            if (!response.ok || data.success !== true) {
+              const messages = (data.errors || []).map(x => x.message).filter(Boolean).join('; ');
+              throw new Error('Cloudflare API HTTP ' + response.status + ': ' + (messages || 'request failed'));
+            }
+            return data.result;
+          }
+          async function deploy(version) {
+            await cloudflare('POST', { strategy: 'percentage', versions: [{ version_id: version, percentage: 100 }] });
+          }
+          async function activeVersion() {
+            const result = await cloudflare('GET');
+            const deployments = Array.isArray(result) ? result : [];
+            for (const deployment of deployments) {
+              const versions = deployment.versions || [];
+              const full = versions.find(v => Number(v.percentage) === 100);
+              if (full?.version_id) return full.version_id;
+            }
+            throw new Error('Could not identify the active 100% Staging Version from Cloudflare deployments');
+          }
+          async function checkJson(path, validate) {
+            const response = await fetch(base + path, { headers: { Accept: 'application/json', 'Cache-Control': 'no-cache' }, redirect: 'error', signal: AbortSignal.timeout(15000) });
+            const raw = await response.text();
+            if (response.status !== 200) throw new Error(path + ': expected HTTP 200, received ' + response.status + '; body=' + raw.slice(0, 300));
+            let body;
+            try { body = JSON.parse(raw); } catch { throw new Error(path + ': response was not valid JSON'); }
+            validate(body);
+            console.log('PASS ' + path + ': HTTP 200 and JSON content valid');
+          }
+          try {
+            const before = await activeVersion();
+            if (before !== rollback) throw new Error('Safety check failed: active Staging Version is ' + before + ', not the supplied rollback Version');
+            console.log('Previous active Staging Version: ' + before);
+            await deploy(target);
+            const afterActivation = await activeVersion();
+            if (afterActivation !== target) throw new Error('Cloudflare did not report the requested Version as active at 100%');
+            console.log('Activated existing Version: ' + target + ' (no upload performed)');
+            await checkJson('/api/health', body => {
+              if (body?.status !== 'healthy') throw new Error('/api/health JSON status must be healthy');
+            });
+            await checkJson('/api/plans', body => {
+              if (!Array.isArray(body?.plans) || body.plans.length < 1) throw new Error('/api/plans JSON must contain a non-empty plans array');
+            });
+            const afterChecks = await activeVersion();
+            if (afterChecks !== target) throw new Error('Active Staging Version changed during health checks');
+            if (interrupted) throw new Error('Workflow interrupted during activation or health checks');
+            committed = true;
+            console.log('PASS: Cloudflare control plane reports Version ' + target + ' active at 100% before and after both HTTP checks.');
+            console.log('Note: the deployment API confirms active routing; individual HTTP responses do not expose a cryptographic per-request Version ID.');
+          } finally {
+            if (!committed) {
+              console.error('Attempting Staging rollback to known-good Version ' + rollback + '...');
+              try {
+                await deploy(rollback);
+                const restored = await activeVersion();
+                if (restored !== rollback) throw new Error('Rollback request completed but Cloudflare does not report the rollback Version active');
+                console.log('ROLLBACK PASS: Staging restored to ' + rollback);
+              } catch (error) {
+                console.error('ROLLBACK FAILED: ' + (error instanceof Error ? error.message : String(error)));
+                process.exitCode = 1;
+              }
+            }
+          }
+          if (!committed) throw new Error('Activation/health check did not pass; rollback was attempted');
+          NODE
+
+      - name: Activation summary
+        if: always()
+        env:
+          VERSION_ID: \${{ inputs.version_id }}
+          ROLLBACK_VERSION_ID: \${{ inputs.rollback_version_id }}
+        run: |
+          {
+            echo "## Staging existing-Version activation"
+            echo
+            echo "- Worker: nstg"
+            echo "- Requested Version: $VERSION_ID"
+            echo "- Rollback Version: $ROLLBACK_VERSION_ID"
+            echo "- Upload: not performed"
+            echo "- Migrations: not performed"
+            echo "- Scope: Staging only"
+          } >> "$GITHUB_STEP_SUMMARY"

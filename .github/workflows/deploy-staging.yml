@@ -160,6 +160,14 @@ jobs:
           STAGING_SUPABASE_S3_BUCKET: ${{ vars.STAGING_SUPABASE_S3_BUCKET }}
         run: |
           set -euo pipefail
+          # Normalize GitHub Environment values again in this step; step-local shell
+          # variables from the pre-upload guard do not carry over between steps.
+          STAGING_APP_URL=$(printf '%s' "${STAGING_APP_URL:-}" | tr -d '\r' | xargs)
+          STAGING_SUPABASE_S3_ENDPOINT=$(printf '%s' "${STAGING_SUPABASE_S3_ENDPOINT:-}" | tr -d '\r' | xargs)
+          STAGING_SUPABASE_S3_REGION=$(printf '%s' "${STAGING_SUPABASE_S3_REGION:-}" | tr -d '\r' | xargs)
+          STAGING_SUPABASE_S3_BUCKET=$(printf '%s' "${STAGING_SUPABASE_S3_BUCKET:-}" | tr -d '\r' | xargs)
+          # Re-run the same safety guard against the exact values passed to Wrangler.
+          node scripts/guard-staging-upload.mjs --env staging --config wrangler.jsonc --var "APP_URL:$STAGING_APP_URL" --var "SUPABASE_S3_ENDPOINT:$STAGING_SUPABASE_S3_ENDPOINT" --var "SUPABASE_S3_REGION:$STAGING_SUPABASE_S3_REGION" --var "SUPABASE_S3_BUCKET:$STAGING_SUPABASE_S3_BUCKET" --var "MAIL_PROVIDER:log"
           rm -f "$WRANGLER_OUTPUT_FILE_PATH"
           npx wrangler versions upload --env staging \
             --var "APP_URL:$STAGING_APP_URL" \

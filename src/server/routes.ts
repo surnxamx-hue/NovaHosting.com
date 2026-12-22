@@ -4398,7 +4398,7 @@ export function createApiRouter(options: { mailSender?: MailSender } = {}): expr
   router.post('/admin/php-runtimes/:id/commands', requireAuth, requireRole('admin', 'super_admin'), async (req: AuthedRequest, res) => {
     const runtimeId = Number(req.params.id);
     const { action, idempotencyKey } = req.body as { action?: RuntimeAction; idempotencyKey?: string };
-    const validAction = typeof action === 'string' &&
+    const validAction = typeof runtimeAction === 'string' &&
       ['provision', 'start', 'stop', 'restart', 'suspend', 'resume', 'delete'].includes(action);
     if (!Number.isSafeInteger(runtimeId) || runtimeId <= 0 || !validAction ||
         typeof idempotencyKey !== 'string' ||
@@ -4406,6 +4406,7 @@ export function createApiRouter(options: { mailSender?: MailSender } = {}): expr
       res.status(400).json({ error: 'Valid runtime id, action, and idempotency key are required.' });
       return;
     }
+    const runtimeAction = action as RuntimeAction;
     const runtime = await db.prepare(`
       SELECT pri.*, hw.domain_name, hw.document_root
       FROM php_runtime_instances pri JOIN hosting_websites hw ON hw.id = pri.website_id
@@ -4416,14 +4417,14 @@ export function createApiRouter(options: { mailSender?: MailSender } = {}): expr
       return;
     }
     const state = String(runtime.status) as RuntimeStatus;
-    const target: RuntimeStatus = action === 'provision' ? 'provisioning'
-      : action === 'start' || action === 'resume' || action === 'restart' ? 'running'
-        : action === 'stop' ? 'stopped' : action === 'suspend' ? 'suspended' : 'deleting';
-    const allowed = action === 'restart' ? state === 'running'
-      : action === 'delete' ? state !== 'deleted' && state !== 'deleting'
+    const target: RuntimeStatus = runtimeAction === 'provision' ? 'provisioning'
+      : runtimeAction === 'start' || runtimeAction === 'resume' || runtimeAction === 'restart' ? 'running'
+        : runtimeAction === 'stop' ? 'stopped' : runtimeAction === 'suspend' ? 'suspended' : 'deleting';
+    const allowed = runtimeAction === 'restart' ? state === 'running'
+      : runtimeAction === 'delete' ? state !== 'deleted' && state !== 'deleting'
         : canTransitionRuntime(state, target);
     if (!allowed) {
-      res.status(409).json({ error: `Action ${action} is not allowed while runtime is ${state}.` });
+      res.status(409).json({ error: `Action ${runtimeAction} is not allowed while runtime is ${state}.` });
       return;
     }
     const payload = {
@@ -4441,7 +4442,7 @@ export function createApiRouter(options: { mailSender?: MailSender } = {}): expr
       'SELECT id, runtime_id, action FROM runtime_commands WHERE idempotency_key = ?'
     ).get(idempotencyKey) as { id: number; runtime_id: number; action: string } | undefined;
     if (existing) {
-      if (Number(existing.runtime_id) !== runtimeId || existing.action !== action) {
+      if (Number(existing.runtime_id) !== runtimeId || existing.action !== runtimeAction) {
         res.status(409).json({ error: 'Idempotency key is already used for a different command.' });
         return;
       }
@@ -4451,7 +4452,7 @@ export function createApiRouter(options: { mailSender?: MailSender } = {}): expr
     const inserted = await db.prepare(`
       INSERT INTO runtime_commands (runtime_id, node_id, action, idempotency_key, payload_json)
       VALUES (?, ?, ?, ?, ?) ON CONFLICT (idempotency_key) DO NOTHING
-    `).run(runtimeId, Number(runtime.node_id), action, idempotencyKey, JSON.stringify(payload));
+    `).run(runtimeId, Number(runtime.node_id), runtimeAction, idempotencyKey, JSON.stringify(payload));
     if (!inserted.changes) {
       res.status(409).json({ error: 'Command idempotency conflict; retry with the original command key.' });
       return;
@@ -4460,7 +4461,7 @@ export function createApiRouter(options: { mailSender?: MailSender } = {}): expr
       'SELECT id, status, created_at FROM runtime_commands WHERE idempotency_key = ?'
     ).get(idempotencyKey) as { id: number; status: string; created_at: string };
     await logActivity(req.user!.id, req.user!.email, 'runtime.command_queued', 'php_runtime',
-      String(runtimeId), getClientIp(req), `Queued ${action} command ${created.id}`);
+      String(runtimeId), getClientIp(req), `Queued ${runtimeAction} command ${created.id}`);
     res.status(202).json({ ok: true, commandId: Number(created.id), status: created.status, createdAt: created.created_at });
   });
 

@@ -33,7 +33,11 @@ test('deploy-staging.yml triggers only on workflow_dispatch with staging confirm
   const triggers = getTriggers(loadWorkflow());
   assert.ok(triggers, 'workflow must define an on: trigger');
   assert.deepEqual(Object.keys(triggers), ['workflow_dispatch']);
-  assert.deepEqual(Object.keys(triggers.workflow_dispatch.inputs), ['confirm_staging', 'confirm_activate']);
+  assert.deepEqual(Object.keys(triggers.workflow_dispatch.inputs), ['confirm_staging', 'mode', 'version_id', 'rollback_version_id', 'confirm_activate']);
+  assert.equal(triggers.workflow_dispatch.inputs.mode.type, 'choice');
+  assert.deepEqual(triggers.workflow_dispatch.inputs.mode.options, ['upload', 'activate']);
+  assert.equal(triggers.workflow_dispatch.inputs.version_id.required, false);
+  assert.equal(triggers.workflow_dispatch.inputs.rollback_version_id.required, false);
   assert.equal(triggers.workflow_dispatch.inputs.confirm_staging.type, 'choice');
   assert.equal(triggers.workflow_dispatch.inputs.confirm_staging.required, true);
   assert.deepEqual(triggers.workflow_dispatch.inputs.confirm_staging.options, ['no', 'staging']);
@@ -70,16 +74,22 @@ test('P2: confirmation input is passed through env and compared exactly', () => 
   assert.match(String(confirmStep.run), /"\$CURRENT_REF"\s*=\s*"refs\/heads\/staging"/);
 });
 
-test('P0: workflow is Upload-only and contains no Activate, Migration, or Rollback step/command', () => {
-  const steps = getSteps(loadWorkflow());
-  const allStepText = steps.map((step: any) => [step.name, step.run].filter(Boolean).join('\n')).join('\n');
-
-  assert.ok(steps.some((step: any) => typeof step.run === 'string' && /wrangler versions upload/.test(step.run)),
-    'expected a Wrangler versions upload step');
-  assert.doesNotMatch(allStepText, /wrangler versions deploy|wrangler deploy(?!\s+--dry-run)|d1 migrations apply|rollback/i);
-  assert.doesNotMatch(allStepText, /activate staging worker|migration step/i);
+test('P0: workflow supports isolated Upload and existing-Version Activate modes without migrations', () => {
+  const doc = loadWorkflow();
+  const uploadSteps = doc.jobs?.['upload-staging']?.steps ?? [];
+  const activateSteps = doc.jobs?.['activate-staging-version']?.steps ?? [];
+  const uploadText = uploadSteps.map((step: any) => [step.name, step.run].filter(Boolean).join('\\n')).join('\\n');
+  const activateText = activateSteps.map((step: any) => [step.name, step.run].filter(Boolean).join('\\n')).join('\\n');
+  assert.ok(uploadSteps.some((step: any) => typeof step.run === 'string' && /wrangler versions upload/.test(step.run)), 'expected a Wrangler versions upload step');
+  assert.equal(doc.jobs?.['upload-staging']?.if, "${{ inputs.mode != 'activate' }}");
+  assert.equal(doc.jobs?.['activate-staging-version']?.if, "${{ inputs.mode == 'activate' }}");
+  assert.doesNotMatch(uploadText + '\\n' + activateText, /wrangler versions deploy|wrangler deploy(?!\\s+--dry-run)|d1 migrations apply/i);
+  assert.match(activateText, /ROLLBACK_VERSION_ID/);
+  assert.ok(activateText.includes('deploy(rollback)'));
+  assert.ok(activateText.includes('/api/health'));
+  assert.ok(activateText.includes('/api/plans'));
+  assert.match(activateText, /no upload performed/);
 });
-
 test('P0: uploaded Version ID is passed through env to the Version D1 verifier', () => {
   const steps = getSteps(loadWorkflow());
   const uploadIndex = steps.findIndex(
@@ -151,7 +161,8 @@ test('P1: temporary secret, Wrangler output, and verified-version files are remo
   assert.match(String(cleanup.run), /wrangler-version-upload\.jsonl/);
   assert.match(String(cleanup.run), /verified-staging-version\.txt/);
   assert.match(String(cleanup.run), /rm -f/);
-  assert.equal(steps.at(-1), cleanup, 'cleanup must be the final step');
+  const uploadJobSteps = loadWorkflow().jobs?.['upload-staging']?.steps ?? [];
+  assert.deepEqual(uploadJobSteps.at(-1), cleanup, 'cleanup must be the final step in the upload job');
 });
 
 test('P1: external actions are pinned to full commit SHAs with version comments', () => {
@@ -170,7 +181,7 @@ test('P1: workflow uses npm ci with the committed lockfile', () => {
   assert.ok(!steps.some((step: any) => typeof step.run === 'string' && /npm install/.test(step.run)));
 });
 
-test('P1: Optional activation is explicitly gated and report step avoids shell backtick substitution', () => {
+test('P1: legacy upload-mode optional activation remains explicitly gated and report step avoids shell backtick substitution', () => {
   const steps = getSteps(loadWorkflow());
   const activate = steps.find((step: any) => step.name === 'Optional activate verified version');
   assert.ok(activate, 'expected the optional activation step');

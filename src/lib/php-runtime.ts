@@ -1,9 +1,9 @@
+import { validateSupabaseS3Endpoint } from './supabase-s3-endpoint';
+
 export const SUPPORTED_PHP_VERSIONS = ['8.2', '8.3'] as const;
 export type PhpVersion = (typeof SUPPORTED_PHP_VERSIONS)[number];
 export type RuntimeStatus = 'queued' | 'provisioning' | 'running' | 'stopped' | 'suspended' | 'failed' | 'deleting' | 'deleted';
 export type RuntimeAction = 'provision' | 'start' | 'stop' | 'restart' | 'suspend' | 'resume' | 'delete';
-
-import { validateSupabaseS3Endpoint } from './supabase-s3-endpoint';
 
 export interface PhpRuntimeResources {
   cpuMillicores: number;

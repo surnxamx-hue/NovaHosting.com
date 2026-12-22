@@ -10,7 +10,7 @@ export interface StoragePreparer {
 }
 export type AgentConfig = {
   controlPlaneUrl: string; nodeCode: string; nodeId: number; nodeToken: string;
-  dataDir: string; pollIntervalMs?: number; pollLimit?: number;
+  dataDir: string; runtimeRoot: string; pollIntervalMs?: number; pollLimit?: number;
 };
 export type AgentDependencies = {
   docker: DockerAdapter;
@@ -83,8 +83,9 @@ export class NodeAgentWorker {
       if (command.action === 'provision') {
         if (!this.deps.storage) throw new Error('Supabase S3 sync adapter is not configured.');
         preparedPath = await this.deps.storage.prepare(command.payload);
-        const root = await realpath(path.resolve(this.config.dataDir, 'websites')).catch(async () => {
-          const dir = path.resolve(this.config.dataDir, 'websites'); await mkdir(dir, { recursive: true, mode: 0o700 }); return realpath(dir);
+        const rootPath = path.resolve(this.config.runtimeRoot);
+        const root = await realpath(rootPath).catch(async () => {
+          await mkdir(rootPath, { recursive: true, mode: 0o700 }); return realpath(rootPath);
         });
         const resolved = await realpath(preparedPath);
         if (!resolved.startsWith(root + path.sep)) throw new Error('Prepared website directory is outside the configured data root.');

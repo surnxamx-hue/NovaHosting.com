@@ -107,7 +107,7 @@ jobs:
             if (!host.includes('stg') && !host.includes('staging')) {
               throw new Error('Refusing non-staging STAGING_APP_URL host: ' + host);
             }
-            if (host === 'nova-hosting.somwang4874.workers.dev') {
+            if (host === 'nova-hosting.novahost-6b5.workers.dev') {
               throw new Error('Refusing production host');
             }
             const res = await fetch(base + '/api/health', {

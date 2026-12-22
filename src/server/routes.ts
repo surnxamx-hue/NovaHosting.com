@@ -813,7 +813,7 @@ export function createApiRouter(options: { mailSender?: MailSender } = {}): expr
     next();
   });
 
-  async function authenticateRuntimeAgent(req: Request, res: Response): Promise<{ id: number; nodeCode: string } | null> {
+  async function authenticateRuntimeAgent(req: Request, res: Response): Promise<{ id: number; nodeCode: string; maintenanceMode: boolean } | null> {
     const body = req.body as { nodeCode?: string } | undefined;
     const nodeCode = typeof body?.nodeCode === 'string' ? body.nodeCode.trim() : '';
     const timestamp = Number(req.headers['x-nova-timestamp'] || 0);
@@ -862,11 +862,7 @@ export function createApiRouter(options: { mailSender?: MailSender } = {}): expr
         return null;
       }
     }
-    if (node.maintenance_mode) {
-      res.status(409).json({ error: 'Node is in maintenance mode; runtime commands are paused.' });
-      return null;
-    }
-    return { id: node.id, nodeCode };
+    return { id: node.id, nodeCode, maintenanceMode: Boolean(node.maintenance_mode) };
   }
 
   // ========================
@@ -4290,6 +4286,10 @@ export function createApiRouter(options: { mailSender?: MailSender } = {}): expr
   router.post('/agent/runtime-commands/poll', async (req, res) => {
     const node = await authenticateRuntimeAgent(req, res);
     if (!node) return;
+    if (node.maintenanceMode) {
+      res.status(409).json({ error: 'Node is in maintenance mode; runtime command polling is paused.' });
+      return;
+    }
     const limit = Number((req.body as { limit?: number }).limit ?? 10);
     if (!Number.isInteger(limit) || limit < 1 || limit > 20) {
       res.status(400).json({ error: 'Command poll limit must be between 1 and 20.' });

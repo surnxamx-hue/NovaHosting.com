@@ -5,6 +5,11 @@ import { configureObjectBucket } from './server/object-storage';
 import { createOptionalSupabaseStorageBinding } from './server/s3-object-storage';
 import { evaluateOrigin } from './lib/origin';
 import { waitForBackgroundTasks } from './server/request-background';
+import {
+  blockPublicPhpBundleRequest,
+  withTrustedClientIp,
+  withWorkerSecurityHeaders,
+} from './lib/worker-security';
 
 async function createHandler(env: Cloudflare.Env): Promise<ExportedHandler<Cloudflare.Env>> {
   const mailEnv = env as Cloudflare.Env & { MAIL_PROVIDER?: string; MAIL_API_KEY?: string; MAIL_FROM?: string };
@@ -85,22 +90,25 @@ export default {
     ctx: ExecutionContext,
   ): Promise<Response> {
     const requestUrl = new URL(request.url);
+    const blockedResponse = blockPublicPhpBundleRequest(request);
+    if (blockedResponse) return blockedResponse;
     if ((request.method === 'GET' || request.method === 'HEAD') &&
         (requestUrl.pathname === '/verify-email' || requestUrl.pathname === '/reset-password')) {
       const assetResponse = await env.ASSETS.fetch(request);
       const headers = new Headers(assetResponse.headers);
       headers.set('Referrer-Policy', 'no-referrer');
-      return new Response(assetResponse.body, {
+      return withWorkerSecurityHeaders(new Response(assetResponse.body, {
         status: assetResponse.status,
         statusText: assetResponse.statusText,
         headers,
-      });
+      }));
     }
     handlerPromise ??= createHandler(env);
     const handler = await handlerPromise;
     if (!handler.fetch) throw new Error('Cloudflare Node HTTP server handler has no fetch handler.');
-    const response = await handler.fetch(request, env, ctx);
+    const forwardedRequest = withTrustedClientIp(request);
+    const response = await handler.fetch(forwardedRequest, env, ctx);
     ctx.waitUntil(waitForBackgroundTasks());
-    return response;
+    return withWorkerSecurityHeaders(response);
   },
 };

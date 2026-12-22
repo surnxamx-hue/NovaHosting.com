@@ -1,0 +1,16 @@
+name: Actions Startup Diagnostic
+
+on:
+  push:
+    branches:
+      - diag/actions-startup-check
+
+permissions:
+  contents: read
+
+jobs:
+  startup-check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Confirm runner startup
+        run: echo "GitHub Actions runner started successfully"

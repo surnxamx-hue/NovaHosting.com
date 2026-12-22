@@ -26,7 +26,7 @@ test('validateAppUrl accepts a valid HTTPS staging Worker URL', () => {
   assert.deepEqual(validateAppUrl('https://nstg.novahost-6b5.workers.dev/', 'nstg'), []);
 });
 
-test('validateAppUrl accepts custom domains with a stg or staging label', () => {
+test('validateAppUrl accepts only the pinned Free Edition workers.dev host', () => {
   assert.deepEqual(validateAppUrl('https://nstg.novahost-6b5.workers.dev', 'nstg'), []);
 });
 test('validateAppUrl rejects production workers.dev and unmarked custom hosts', () => {

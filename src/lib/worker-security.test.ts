@@ -1,19 +1,24 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  blockPublicPhpBundleRequest,
   isPublicPhpBundlePath,
   withTrustedClientIp,
   withWorkerSecurityHeaders,
 } from './worker-security';
 
-test('blocks the public PHP bundle path regardless of method or trailing slash', () => {
-  assert.equal(isPublicPhpBundlePath('/api/public/php-bundle'), true);
+test('returns 404 for the public PHP bundle path for every HTTP method', () => {
+  for (const method of ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']) {
+    const request = new Request('https://example.test/api/public/php-bundle', { method });
+    assert.equal(blockPublicPhpBundleRequest(request)?.status, 404);
+  }
   assert.equal(isPublicPhpBundlePath('/api/public/php-bundle/'), true);
   assert.equal(isPublicPhpBundlePath('/API/PUBLIC/PHP-BUNDLE'), true);
 });
 
 test('does not block the protected admin PHP export path', () => {
-  assert.equal(isPublicPhpBundlePath('/api/admin/export-php-bundle'), false);
+  const request = new Request('https://example.test/api/admin/export-php-bundle');
+  assert.equal(blockPublicPhpBundleRequest(request), null);
 });
 
 test('overwrites spoofable X-Forwarded-For with CF-Connecting-IP', () => {

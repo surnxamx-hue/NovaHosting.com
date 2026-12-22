@@ -4295,10 +4295,33 @@ export function createApiRouter(options: { mailSender?: MailSender } = {}): expr
       res.status(400).json({ error: 'Command poll limit must be between 1 and 20.' });
       return;
     }
+    const exhausted = await db.prepare(`
+      SELECT id, runtime_id FROM runtime_commands
+      WHERE node_id = ? AND attempts >= 5
+        AND status IN ('dispatched', 'running')
+        AND lease_expires_at < datetime('now')
+    `).all(node.id) as Array<{ id: number; runtime_id: number }>;
+    for (const command of exhausted) {
+      await db.prepare(`
+        UPDATE runtime_commands SET status = 'failed', completed_at = datetime('now'),
+          lease_expires_at = NULL, error_message = 'Node Agent retry limit reached.'
+        WHERE id = ? AND node_id = ? AND status IN ('dispatched', 'running') AND attempts >= 5
+      `).run(command.id, node.id);
+      await db.prepare(`
+        UPDATE php_runtime_instances SET status = 'failed',
+          last_error = 'Node Agent retry limit reached.', updated_at = datetime('now')
+        WHERE id = ? AND node_id = ?
+      `).run(command.runtime_id, node.id);
+      await db.prepare(`
+        INSERT INTO runtime_events (runtime_id, node_id, event_type, status)
+        VALUES (?, ?, 'command.retry_exhausted', 'failed')
+      `).run(command.runtime_id, node.id);
+    }
     const candidates = await db.prepare(`
-      SELECT id, runtime_id, node_id, action, idempotency_key, payload_json
-      FROM runtime_commands
-      WHERE node_id = ? AND attempts < 5 AND available_at <= datetime('now')
+      SELECT rc.id, rc.runtime_id, rc.node_id, rc.action, rc.idempotency_key, rc.payload_json
+      FROM runtime_commands rc
+      JOIN php_runtime_instances pri ON pri.id = rc.runtime_id AND pri.node_id = rc.node_id
+      WHERE rc.node_id = ? AND rc.attempts < 5 AND rc.available_at <= datetime('now')
         AND (status = 'queued' OR
           (status IN ('dispatched', 'running') AND lease_expires_at < datetime('now')))
       ORDER BY id ASC LIMIT ?

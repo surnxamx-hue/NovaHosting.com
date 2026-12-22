@@ -49,20 +49,28 @@ test('enforces explicit runtime lifecycle transitions', () => {
   assert.throws(() => assertRuntimeTransition('running', 'deleted'), /Invalid runtime state transition/);
 });
 
-test('requires Supabase S3 configuration and explicitly rejects Cloudflare R2 endpoints', () => {
+test('requires valid Supabase S3 configuration and rejects all other providers', () => {
   assert.throws(() => assertSupabaseStorageConfigured({}), /Missing Supabase S3 setting/);
-  assert.throws(() => assertSupabaseStorageConfigured({
-    endpoint: 'https://account.r2.cloudflarestorage.com',
-    region: 'auto',
-    bucket: 'bucket',
-    accessKeyId: 'key',
-    secretAccessKey: 'secret',
-  }), /R2 is not an allowed/);
-  assert.doesNotThrow(() => assertSupabaseStorageConfigured({
-    endpoint: 'https://project.storage.supabase.co/storage/v1/s3',
+  const credentials = {
     region: 'ap-northeast-1',
     bucket: 'nova-hosting-files',
     accessKeyId: 'key',
     secretAccessKey: 'secret',
+  };
+  assert.throws(() => assertSupabaseStorageConfigured({
+    ...credentials,
+    endpoint: 'https://account.r2.cloudflarestorage.com/storage/v1/s3',
+  }), /Only Supabase Storage/);
+  assert.throws(() => assertSupabaseStorageConfigured({
+    ...credentials,
+    endpoint: 'https://s3.amazonaws.com/storage/v1/s3',
+  }), /Only Supabase Storage/);
+  assert.doesNotThrow(() => assertSupabaseStorageConfigured({
+    ...credentials,
+    endpoint: 'https://project-ref.storage.supabase.co/storage/v1/s3',
+  }));
+  assert.doesNotThrow(() => assertSupabaseStorageConfigured({
+    ...credentials,
+    endpoint: 'https://project-ref.supabase.co/storage/v1/s3',
   }));
 });

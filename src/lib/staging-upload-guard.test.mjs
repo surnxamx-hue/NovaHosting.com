@@ -18,7 +18,7 @@ const good = () => ({
     workers_dev: true,
     assets: { directory: './dist', binding: 'ASSETS', not_found_handling: 'single-page-application', run_worker_first: ['/api/*'] },
     vars: {
-      APP_URL: 'https://nstg.somwang4874.workers.dev',
+      APP_URL: 'https://nstg.novahost-6b5.workers.dev',
       SUPABASE_S3_ENDPOINT: 'https://yplqkaoyrontgfqbkhud.storage.supabase.co/storage/v1/s3',
       SUPABASE_S3_REGION: 'ap-northeast-1',
       SUPABASE_S3_BUCKET: 'nova-hosting-files-stg',

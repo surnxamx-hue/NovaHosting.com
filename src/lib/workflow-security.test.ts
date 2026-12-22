@@ -85,6 +85,8 @@ test('P0: workflow supports isolated Upload and existing-Version Activate modes 
   assert.equal(doc.jobs?.['activate-staging-version']?.if, "${{ inputs.mode == 'activate' }}");
   assert.doesNotMatch(uploadText + '\\n' + activateText, /wrangler versions deploy|wrangler deploy(?!\\s+--dry-run)|d1 migrations apply/i);
   assert.match(activateText, /ROLLBACK_VERSION_ID/);
+  assert.match(activateText, /result\\?\.deployments/);
+  assert.match(activateText, /Array\.isArray\(result\\?\.deployments\)/);
   assert.ok(activateText.includes('deploy(rollback)'));
   assert.ok(activateText.includes('/api/health'));
   assert.ok(activateText.includes('/api/plans'));

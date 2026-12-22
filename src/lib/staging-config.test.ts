@@ -23,7 +23,7 @@ function stagingConfig(databaseId: string, name = 'nstg') {
 
 test('validateAppUrl accepts a valid HTTPS staging Worker URL', () => {
   assert.deepEqual(validateAppUrl(VALID_APP_URL, 'nstg'), []);
-  assert.deepEqual(validateAppUrl('https://nova-hosting-stg.my-account.workers.dev/', 'nstg'), []);
+  assert.deepEqual(validateAppUrl('https://nstg.my-account.workers.dev/', 'nstg'), []);
 });
 
 test('validateAppUrl accepts custom domains with a stg or staging label', () => {

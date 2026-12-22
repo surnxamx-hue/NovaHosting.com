@@ -10,7 +10,7 @@ const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
 test('parseJsonc supports full-line, inline, and block comments plus trailing commas', () => {
   const input = `{
     // full-line comment
-    "name": "nova-hosting-stg", // inline comment
+    "name": "nstg", // inline comment
     /* block
        comment */
     "urls": [

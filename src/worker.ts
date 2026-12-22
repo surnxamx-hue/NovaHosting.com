@@ -6,7 +6,7 @@ import { createOptionalSupabaseStorageBinding } from './server/s3-object-storage
 import { evaluateOrigin } from './lib/origin';
 import { waitForBackgroundTasks } from './server/request-background';
 import {
-  isPublicPhpBundlePath,
+  blockPublicPhpBundleRequest,
   withTrustedClientIp,
   withWorkerSecurityHeaders,
 } from './lib/worker-security';
@@ -90,9 +90,8 @@ export default {
     ctx: ExecutionContext,
   ): Promise<Response> {
     const requestUrl = new URL(request.url);
-    if (isPublicPhpBundlePath(requestUrl.pathname)) {
-      return withWorkerSecurityHeaders(new Response(null, { status: 404 }));
-    }
+    const blockedResponse = blockPublicPhpBundleRequest(request);
+    if (blockedResponse) return blockedResponse;
     if ((request.method === 'GET' || request.method === 'HEAD') &&
         (requestUrl.pathname === '/verify-email' || requestUrl.pathname === '/reset-password')) {
       const assetResponse = await env.ASSETS.fetch(request);

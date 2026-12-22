@@ -1,4 +1,5 @@
 export const STAGING_WORKER_NAME = 'nstg';
+export const STAGING_WORKERS_DEV_HOST = 'nstg.novahost-6b5.workers.dev';
 export const STAGING_DATABASE_NAME = 'nova-hosting-stg';
 export const STAGING_DATABASE_ID = 'c736292f-95c3-48c9-bcdd-afa891c416f8';
 export const PLACEHOLDER_DATABASE_ID = '00000000-0000-0000-0000-000000000000';
@@ -48,16 +49,11 @@ export function buildProductionWorkersDevPattern(): RegExp {
 
 /**
  * True when host is an allowed Staging APP_URL host:
- * - nova-hosting-stg.<account>.workers.dev, or
- * - a custom domain with a stg/staging DNS label (e.g. stg.example.com)
+ * - the approved Free Edition hostname nstg.novahost-6b5.workers.dev
  */
 export function isAllowedStagingAppHost(host: string, workerName = STAGING_WORKER_NAME): boolean {
   const h = host.toLowerCase();
-  if (buildStagingHostPattern(workerName).test(h)) return true;
-  // Preserve the currently published Staging workers.dev hostname during the worker-name transition.
-  if (buildStagingHostPattern('nova-hosting-stg').test(h)) return true;
-  if (buildProductionWorkersDevPattern().test(h)) return false;
-  return /(^|\.)(stg|staging)(\.|$)/.test(h);
+  return h === STAGING_WORKERS_DEV_HOST;
 }
 
 export function validateAppUrl(rawAppUrl: string | undefined | null, workerName = STAGING_WORKER_NAME): string[] {
@@ -101,7 +97,7 @@ export function validateAppUrl(rawAppUrl: string | undefined | null, workerName 
   const host = url.hostname.toLowerCase();
   if (!isAllowedStagingAppHost(host, workerName)) {
     errors.push(
-      `APP_URL host "${host}" must be ${workerName}.<account>.workers.dev or a custom domain with a stg/staging label (e.g. stg.example.com).`,
+      `APP_URL host "${host}" must be the approved Free Edition host ${STAGING_WORKERS_DEV_HOST}.`,
     );
   }
 

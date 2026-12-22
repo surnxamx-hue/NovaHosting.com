@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { validateStagingWorkerVersionPayload } from './staging-worker-version';
 type VersionBinding = { name: string; type: string; database_id?: string; text?: string };
-const appUrl = 'https://nstg.somwang4874.workers.dev';
+const appUrl = 'https://nstg.novahost-6b5.workers.dev';
 const baseBindings = (): VersionBinding[] => [
  {name:'DB',type:'d1',database_id:'c736292f-95c3-48c9-bcdd-afa891c416f8'},
  {name:'ASSETS',type:'assets'}, {name:'APP_URL',type:'plain_text',text:appUrl},
@@ -32,11 +32,12 @@ test('rejects Production D1 and missing required bindings',()=>{
  const wrong=baseBindings();wrong[0].database_id='93135e98-d2c6-4986-9aa1-610ee06243da';assert.ok(validateStagingWorkerVersionPayload(payload(wrong),appUrl).some(x=>/D1/.test(x)));
  assert.ok(validateStagingWorkerVersionPayload(payload(baseBindings().filter(x=>x.name!=='ASSETS')),appUrl).some(x=>/ASSETS/.test(x)));
 });
-test('accepts custom domain APP_URL with stg label when it matches STAGING_APP_URL',()=>{
- const custom='https://stg.novahosting.com';
+test('accepts only the pinned Free Edition workers.dev hostname',()=>{
  const b=baseBindings();
- b.find(x=>x.name==='APP_URL')!.text=custom;
- assert.deepEqual(validateStagingWorkerVersionPayload(payload(b),custom),[]);
+ assert.deepEqual(validateStagingWorkerVersionPayload(payload(b),appUrl),[]);
+ const wrong=baseBindings();
+ wrong.find(x=>x.name==='APP_URL')!.text='https://stg.novahosting.com';
+ assert.ok(validateStagingWorkerVersionPayload(payload(wrong),'https://stg.novahosting.com').length>0);
 });
 test('rejects invalid or mismatched APP_URL',()=>{
  for(const value of ['http://nstg.somwang4874.workers.dev','https://user:pass@nstg.somwang4874.workers.dev','https://nstg.somwang4874.workers.dev:443','https://nstg.somwang4874.workers.dev/path','https://nstg.somwang4874.workers.dev/','https://example.com']){

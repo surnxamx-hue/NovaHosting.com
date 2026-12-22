@@ -30,7 +30,7 @@ function isProduction(): boolean {
 // The Worker always runs with NODE_ENV=production, so "log" delivery is allowed only when
 // APP_URL is exactly the approved Staging workers.dev host (pinned to our account).
 // A real production domain can never match.
-const APPROVED_STAGING_HOST = 'nstg.somwang4874.workers.dev';
+const APPROVED_STAGING_HOST = 'nstg.novahost-6b5.workers.dev';
 function isApprovedStagingApp(): boolean {
   const appUrl = env('APP_URL');
   if (!appUrl) return false;

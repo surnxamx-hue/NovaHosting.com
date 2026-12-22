@@ -351,10 +351,12 @@ jobs:
           }
           async function activeVersion() {
             const result = await cloudflare('GET');
-            const deployments = Array.isArray(result) ? result : [];
+            const deployments = Array.isArray(result?.deployments)
+              ? result.deployments
+              : [];
             for (const deployment of deployments) {
-              const versions = deployment.versions || [];
-              const full = versions.find(v => Number(v.percentage) === 100);
+              const versions = Array.isArray(deployment?.versions) ? deployment.versions : [];
+              const full = versions.find(v => Number(v?.percentage) === 100);
               if (full?.version_id) return full.version_id;
             }
             throw new Error('Could not identify the active 100% Staging Version from Cloudflare deployments');

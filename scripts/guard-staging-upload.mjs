@@ -119,7 +119,7 @@ export function validateStagingAppUrl(rawAppUrl) {
   if (url.protocol !== 'https:' || url.username || url.password || url.port) return ['Resolved APP_URL must use HTTPS without credentials or an explicit port.'];
   if (url.pathname !== '/' || url.search || url.hash) return ['Resolved APP_URL must not contain a path, query, or fragment.'];
   const host = url.hostname.toLowerCase();
-  const workersDev = /^nstg\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.workers\.dev$/.test(host);
+  const workersDev = host === 'nstg.novahost-6b5.workers.dev';
   const productionWorkersDev = /^nova-hosting\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.workers\.dev$/.test(host);
   const customStaging = /(^|\.)(stg|staging)(\.|$)/.test(host);
   if (productionWorkersDev || (!workersDev && !customStaging)) {

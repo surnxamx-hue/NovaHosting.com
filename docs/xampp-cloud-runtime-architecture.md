@@ -36,6 +36,19 @@ The container filesystem is ephemeral. Durable website files must be synchronize
 7. Agent reports the final state; only then may the website be marked provisioned.
 8. Failed provisioning is retried with bounded backoff or compensated; it must not be reported as completed.
 
+## Node Agent command API (control-plane contract)
+
+The current branch defines a signed, per-node command transport:
+- `POST /api/agent/runtime-commands/poll` claims up to 20 queued commands for the authenticated node.
+- `POST /api/agent/runtime-commands/result` reports `running`, `completed` or `failed` for a command owned by that node.
+- `POST /api/admin/php-runtimes/:id/commands` queues an allowlisted lifecycle action for an existing runtime. It requires an admin role and a caller-supplied idempotency key.
+- Agent requests use the existing `X-Nova-Node-Token`, `X-Nova-Timestamp`, `X-Nova-Nonce` and `X-Nova-Signature` headers. The signature follows the existing Node Agent scheme over the timestamp, nonce and serialized request body. Nonces are stored in the existing replay-protection table.
+- Command claims use a lease. A lost poll response can be retried after expiry, and the stable idempotency key must be enforced by the Node Agent before any side effect. Delivery is at-least-once, not exactly-once.
+- Command payloads contain website/runtime metadata only. Supabase credentials and other secrets must be provisioned separately on the trusted Node Agent and must never be included in command JSON.
+- The Agent must never interpret a payload as a shell command. It must map the action to a fixed implementation and independently validate image, paths, resource limits and runtime ownership.
+
+This API is a transport/outbox foundation only. It does not yet implement a Node Agent worker, Docker operations, volume synchronization or MariaDB provisioning.
+
 ## Safety
 
 - Never execute customer-supplied shell commands on the host.
@@ -47,4 +60,4 @@ The container filesystem is ephemeral. Durable website files must be synchronize
 
 ## Current implementation status
 
-The schema and pure runtime validation contract are an initial foundation. They do not yet create or manage containers and are not evidence that any Hosting Node is ready. The Node Agent command endpoint, command dispatcher, S3-to-volume sync, MariaDB provisioning and customer/admin UI remain follow-up implementation work.
+The schema, runtime validation, Supabase-only storage allowlist and signed command transport are an initial foundation. They do not yet create or manage containers and are not evidence that any Hosting Node is ready. The Node Agent command polling loop, Docker operations, S3-to-volume sync, MariaDB provisioning and customer/admin runtime UI remain follow-up implementation work.

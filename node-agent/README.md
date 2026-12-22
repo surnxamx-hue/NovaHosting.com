@@ -15,7 +15,7 @@ This service is a separate Hosting Node process. It is not part of the Cloudflar
 
 ## Configuration
 
-Required: `NOVA_CONTROL_PLANE_URL` (HTTPS), `NOVA_NODE_CODE`, `NOVA_NODE_ID`, `NOVA_NODE_TOKEN`, `NOVA_RUNTIME_ROOT`, `NOVA_NODE_AGENT_ENABLE_DOCKER=true`.
+Required: `NOVA_CONTROL_PLANE_URL` (HTTPS), `NOVA_NODE_CODE`, `NOVA_NODE_ID`, `NOVA_NODE_TOKEN`, `NOVA_RUNTIME_ROOT`, `NOVA_NODE_AGENT_ENABLE_DOCKER=true`. Keep `NOVA_RUNTIME_ROOT` on a dedicated filesystem path and ensure the injected storage preparer writes only beneath it.
 
 Optional: `NOVA_NODE_AGENT_DATA_DIR`, `NOVA_NODE_AGENT_POLL_MS`, `NOVA_NODE_AGENT_ENABLE_DOCKER`, `DOCKER_SOCKET`.
 

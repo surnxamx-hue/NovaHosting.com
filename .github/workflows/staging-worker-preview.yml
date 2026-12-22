@@ -148,15 +148,22 @@ jobs:
             '{NOVA_SESSION_SECRET: $session, SUPABASE_S3_ACCESS_KEY_ID: $s3_access, SUPABASE_S3_SECRET_ACCESS_KEY: $s3_secret}' > "$SECRETS_FILE"
           rm -f "$WRANGLER_OUTPUT_FILE_PATH"
 
-          # Upload creates a version URL but does not activate or route traffic to it.
-          npx wrangler versions upload --env staging \
-            --var "APP_URL:$STAGING_APP_URL" \
-            --var "SUPABASE_S3_ENDPOINT:$STAGING_SUPABASE_S3_ENDPOINT" \
-            --var "SUPABASE_S3_REGION:$STAGING_SUPABASE_S3_REGION" \
-            --var "SUPABASE_S3_BUCKET:$STAGING_SUPABASE_S3_BUCKET" \
-            --var "MAIL_PROVIDER:log" \
-            --secrets-file "$SECRETS_FILE" \
-            --message "CI non-activating Staging test version at $GITHUB_SHA"
+          # First-time Worker names need `deploy` before `versions upload` can work.
+          UPLOAD_ARGS=(
+            --env staging
+            --var "APP_URL:$STAGING_APP_URL"
+            --var "SUPABASE_S3_ENDPOINT:$STAGING_SUPABASE_S3_ENDPOINT"
+            --var "SUPABASE_S3_REGION:$STAGING_SUPABASE_S3_REGION"
+            --var "SUPABASE_S3_BUCKET:$STAGING_SUPABASE_S3_BUCKET"
+            --var "MAIL_PROVIDER:log"
+            --secrets-file "$SECRETS_FILE"
+          )
+          if ! npx wrangler versions upload "${UPLOAD_ARGS[@]}" --message "CI non-activating Staging test version at $GITHUB_SHA"; then
+            echo "versions upload failed; attempting initial wrangler deploy for new Worker name nstg"
+            npx wrangler deploy "${UPLOAD_ARGS[@]}"
+            rm -f "$WRANGLER_OUTPUT_FILE_PATH"
+            npx wrangler versions upload "${UPLOAD_ARGS[@]}" --message "CI non-activating Staging test version at $GITHUB_SHA"
+          fi
 
           VERSION_ID="$(jq -er 'select(.type == "version-upload") | .version_id' "$WRANGLER_OUTPUT_FILE_PATH" | tail -n 1)"
           PREVIEW_URL="$(jq -er 'select(.type == "version-upload") | .preview_url' "$WRANGLER_OUTPUT_FILE_PATH" | tail -n 1)"
@@ -184,7 +191,7 @@ jobs:
             url.pathname !== '/' ||
             url.search ||
             url.hash ||
-            !/^[a-f0-9]+-nova-hosting-stg\.somwang4874\.workers\.dev$/.test(hostname)
+            !/^[a-f0-9]+-nstg\.somwang4874\.workers\.dev$/.test(hostname)
           ) {
             throw new Error('Cloudflare returned a Worker Preview URL outside the pinned Staging Cloudflare account host pattern.');
           }

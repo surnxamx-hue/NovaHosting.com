@@ -21,7 +21,7 @@ test('parseJsonc supports full-line, inline, and block comments plus trailing co
   }`;
 
   const parsed = parseJsonc(input) as any;
-  assert.equal(parsed.name, 'nstg');
+  assert.equal(parsed.name, 'nova-hosting-stg');
   assert.deepEqual(parsed.urls, [
     'https://a.example/path',
     'http://b.example//double-slash',

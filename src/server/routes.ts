@@ -49,7 +49,7 @@ import {
   checkQuotaEligibility,
 } from '../lib/security';
 import { calculateOrderQuote, calculateProrationCredit } from '../lib/billing';
-import { runtimeStatusForCompletedAction, validateRuntimeCommandResult } from './runtime-command-protocol';
+import { runtimeStatusForCompletedAction, validateRuntimeCommandEnvelope, validateRuntimeCommandResult } from './runtime-command-protocol';
 import { canTransitionRuntime, type RuntimeAction, type RuntimeStatus } from '../lib/php-runtime';
 import {
   verifyCloudflareCredentials,
@@ -4343,11 +4343,11 @@ export function createApiRouter(options: { mailSender?: MailSender } = {}): expr
         const payload = JSON.parse(row.payload_json);
         if (!payload || typeof payload !== 'object' || Array.isArray(payload) ||
             row.payload_json.length > 32_768) throw new Error('invalid payload');
-        commands.push({
+        commands.push(validateRuntimeCommandEnvelope({
           commandId: Number(row.id), runtimeId: Number(row.runtime_id),
           nodeId: Number(row.node_id), action: row.action,
           idempotencyKey: row.idempotency_key, payload,
-        });
+        }));
       } catch {
         await db.prepare(`
           UPDATE runtime_commands SET status = 'failed', completed_at = datetime('now'),

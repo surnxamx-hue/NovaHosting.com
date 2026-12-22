@@ -1,0 +1,43 @@
+name: Node Agent Checks
+
+on:
+  pull_request:
+    branches: [staging]
+    paths:
+      - "node-agent/**"
+      - "package.json"
+      - "package-lock.json"
+      - "tsconfig.json"
+      - ".github/workflows/node-agent-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: node-agent-checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  node-agent:
+    name: Node Agent Typecheck and Mock Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm install --legacy-peer-deps
+
+      - name: TypeScript typecheck
+        run: npm run lint
+
+      - name: Node Agent Mock Tests
+        run: npm run test:node-agent

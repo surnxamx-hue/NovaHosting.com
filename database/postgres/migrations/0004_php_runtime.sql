@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS runtime_commands (
   attempts INT NOT NULL DEFAULT 0,
   available_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   dispatched_at TIMESTAMPTZ,
+  lease_expires_at TIMESTAMPTZ,
   completed_at TIMESTAMPTZ,
   error_message TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()

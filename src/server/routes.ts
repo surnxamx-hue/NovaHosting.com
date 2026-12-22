@@ -4322,9 +4322,9 @@ export function createApiRouter(options: { mailSender?: MailSender } = {}): expr
       FROM runtime_commands rc
       JOIN php_runtime_instances pri ON pri.id = rc.runtime_id AND pri.node_id = rc.node_id
       WHERE rc.node_id = ? AND rc.attempts < 5 AND rc.available_at <= datetime('now')
-        AND (status = 'queued' OR
-          (status IN ('dispatched', 'running') AND lease_expires_at < datetime('now')))
-      ORDER BY id ASC LIMIT ?
+        AND (rc.status = 'queued' OR
+          (rc.status IN ('dispatched', 'running') AND rc.lease_expires_at < datetime('now')))
+      ORDER BY rc.id ASC LIMIT ?
     `).all(node.id, limit) as Array<{
       id: number; runtime_id: number; node_id: number; action: RuntimeAction;
       idempotency_key: string; payload_json: string;

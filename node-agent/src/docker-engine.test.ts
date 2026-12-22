@@ -51,7 +51,7 @@ test('Docker adapter maps suspend to a fixed stop endpoint and delete is idempot
   const fake = {
     request: async (req: { method: string; path: string }) => {
       calls.push(req.path);
-      if (req.method === 'GET') return { Id: 'container-id', Config: { Labels: { 'com.nova.runtime-id': '4' } } };
+      if (req.method === 'GET') return { Id: 'container-id', Config: { Image: 'ghcr.io/novahost/php-apache:8.2', Labels: { 'com.nova.runtime-id': '4', 'com.nova.website-id': '8' } } };
       return {};
     },
   } as unknown as DockerEngineClient;

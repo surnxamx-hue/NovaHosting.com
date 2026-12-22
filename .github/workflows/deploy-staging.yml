@@ -88,9 +88,6 @@ jobs:
           CLOUDFLARE_DNS_API_TOKEN_STAGING: ${{ secrets.CLOUDFLARE_DNS_API_TOKEN_STAGING }}
           NODE_AGENT_SHARED_SECRET_STAGING: ${{ secrets.NODE_AGENT_SHARED_SECRET_STAGING }}
           PAYMENT_WEBHOOK_SECRET_STAGING: ${{ secrets.PAYMENT_WEBHOOK_SECRET_STAGING }}
-          MAIL_API_KEY_STAGING: ${{ secrets.MAIL_API_KEY_STAGING }}
-          STAGING_MAIL_PROVIDER: ${{ vars.STAGING_MAIL_PROVIDER }}
-          STAGING_MAIL_FROM: ${{ vars.STAGING_MAIL_FROM }}
           SUPABASE_S3_ACCESS_KEY_ID_STAGING: ${{ secrets.SUPABASE_S3_ACCESS_KEY_ID_STAGING }}
           SUPABASE_S3_SECRET_ACCESS_KEY_STAGING: ${{ secrets.SUPABASE_S3_SECRET_ACCESS_KEY_STAGING }}
           STAGING_SUPABASE_S3_ENDPOINT: ${{ vars.STAGING_SUPABASE_S3_ENDPOINT }}
@@ -118,10 +115,7 @@ jobs:
             echo "STAGING_SUPABASE_S3_BUCKET must be exactly nova-hosting-files-stg"
             exit 1
           }
-          [ "${STAGING_MAIL_PROVIDER:-}" = "resend" ] || { echo "Missing or invalid Staging variable STAGING_MAIL_PROVIDER; set it to resend"; exit 1; }
-          [ -n "${STAGING_MAIL_FROM:-}" ] || { echo "Missing Staging variable STAGING_MAIL_FROM"; exit 1; }
-          [ -n "${MAIL_API_KEY_STAGING:-}" ] || { echo "Missing Staging secret MAIL_API_KEY_STAGING"; exit 1; }
-          case "$STAGING_MAIL_FROM" in *@novahost.xyz) ;; *) echo "STAGING_MAIL_FROM must use the verified novahost.xyz sender domain"; exit 1 ;; esac
+          echo "Free Edition Staging mail provider: log (no external email delivery or mail API key)."
           if { [ -n "$SUPABASE_S3_ACCESS_KEY_ID_STAGING" ] && [ -z "$SUPABASE_S3_SECRET_ACCESS_KEY_STAGING" ]; } || { [ -z "$SUPABASE_S3_ACCESS_KEY_ID_STAGING" ] && [ -n "$SUPABASE_S3_SECRET_ACCESS_KEY_STAGING" ]; }; then
             echo "Set both Staging S3 credentials or leave both empty"
             exit 1
@@ -139,10 +133,9 @@ jobs:
             --arg dns "$CLOUDFLARE_DNS_API_TOKEN_STAGING" \
             --arg node "$NODE_AGENT_SHARED_SECRET_STAGING" \
             --arg payment "$PAYMENT_WEBHOOK_SECRET_STAGING" \
-            --arg mail "$MAIL_API_KEY_STAGING" \
             --arg s3id "$SUPABASE_S3_ACCESS_KEY_ID_STAGING" \
             --arg s3secret "$SUPABASE_S3_SECRET_ACCESS_KEY_STAGING" \
-            '{ADMIN_PASSCODE:$admin,NOVA_SESSION_SECRET:$session,CLOUDFLARE_API_TOKEN:$dns,NODE_AGENT_SHARED_SECRET:$node,PAYMENT_WEBHOOK_SECRET:$payment,MAIL_API_KEY:$mail,SUPABASE_S3_ACCESS_KEY_ID:$s3id,SUPABASE_S3_SECRET_ACCESS_KEY:$s3secret} | with_entries(select(.value != ""))' > "$SECRETS_FILE"
+            '{ADMIN_PASSCODE:$admin,NOVA_SESSION_SECRET:$session,CLOUDFLARE_API_TOKEN:$dns,NODE_AGENT_SHARED_SECRET:$node,PAYMENT_WEBHOOK_SECRET:$payment,SUPABASE_S3_ACCESS_KEY_ID:$s3id,SUPABASE_S3_SECRET_ACCESS_KEY:$s3secret} | with_entries(select(.value != ""))' > "$SECRETS_FILE"
           chmod 600 "$SECRETS_FILE"
           echo "STAGING_RUNTIME_SECRETS_FILE=$SECRETS_FILE" >> "$GITHUB_ENV"
 
@@ -152,8 +145,6 @@ jobs:
           STAGING_SUPABASE_S3_ENDPOINT: ${{ vars.STAGING_SUPABASE_S3_ENDPOINT }}
           STAGING_SUPABASE_S3_REGION: ${{ vars.STAGING_SUPABASE_S3_REGION }}
           STAGING_SUPABASE_S3_BUCKET: ${{ vars.STAGING_SUPABASE_S3_BUCKET }}
-          STAGING_MAIL_PROVIDER: ${{ vars.STAGING_MAIL_PROVIDER }}
-          STAGING_MAIL_FROM: ${{ vars.STAGING_MAIL_FROM }}
         run: |
           set -euo pipefail
           # Strip CR/LF that sometimes leaks into GitHub Environment variables
@@ -161,7 +152,7 @@ jobs:
           STAGING_SUPABASE_S3_ENDPOINT=$(printf '%s' "${STAGING_SUPABASE_S3_ENDPOINT:-}" | tr -d '\r' | xargs)
           STAGING_SUPABASE_S3_REGION=$(printf '%s' "${STAGING_SUPABASE_S3_REGION:-}" | tr -d '\r' | xargs)
           STAGING_SUPABASE_S3_BUCKET=$(printf '%s' "${STAGING_SUPABASE_S3_BUCKET:-}" | tr -d '\r' | xargs)
-          node scripts/guard-staging-upload.mjs --env staging --config wrangler.jsonc --var "APP_URL:$STAGING_APP_URL" --var "SUPABASE_S3_ENDPOINT:$STAGING_SUPABASE_S3_ENDPOINT" --var "SUPABASE_S3_REGION:$STAGING_SUPABASE_S3_REGION" --var "SUPABASE_S3_BUCKET:$STAGING_SUPABASE_S3_BUCKET" --var "MAIL_PROVIDER:$STAGING_MAIL_PROVIDER" --var "MAIL_FROM:$STAGING_MAIL_FROM"
+          node scripts/guard-staging-upload.mjs --env staging --config wrangler.jsonc --var "APP_URL:$STAGING_APP_URL" --var "SUPABASE_S3_ENDPOINT:$STAGING_SUPABASE_S3_ENDPOINT" --var "SUPABASE_S3_REGION:$STAGING_SUPABASE_S3_REGION" --var "SUPABASE_S3_BUCKET:$STAGING_SUPABASE_S3_BUCKET" --var "MAIL_PROVIDER:log"
 
       - name: Upload Staging Worker version without activation
         id: upload
@@ -173,8 +164,6 @@ jobs:
           STAGING_SUPABASE_S3_ENDPOINT: ${{ vars.STAGING_SUPABASE_S3_ENDPOINT }}
           STAGING_SUPABASE_S3_REGION: ${{ vars.STAGING_SUPABASE_S3_REGION }}
           STAGING_SUPABASE_S3_BUCKET: ${{ vars.STAGING_SUPABASE_S3_BUCKET }}
-          STAGING_MAIL_PROVIDER: ${{ vars.STAGING_MAIL_PROVIDER }}
-          STAGING_MAIL_FROM: ${{ vars.STAGING_MAIL_FROM }}
         run: |
           set -euo pipefail
           rm -f "$WRANGLER_OUTPUT_FILE_PATH"
@@ -183,8 +172,7 @@ jobs:
             --var "SUPABASE_S3_ENDPOINT:$STAGING_SUPABASE_S3_ENDPOINT" \
             --var "SUPABASE_S3_REGION:$STAGING_SUPABASE_S3_REGION" \
             --var "SUPABASE_S3_BUCKET:$STAGING_SUPABASE_S3_BUCKET" \
-            --var "MAIL_PROVIDER:$STAGING_MAIL_PROVIDER" \
-            --var "MAIL_FROM:$STAGING_MAIL_FROM" \
+            --var "MAIL_PROVIDER:log" \
             --secrets-file "$STAGING_RUNTIME_SECRETS_FILE"
           VERSION_ID="$(jq -r 'select(.type == "version-upload") | .version_id' "$WRANGLER_OUTPUT_FILE_PATH" | tail -n 1)"
           [ -n "$VERSION_ID" ] && [ "$VERSION_ID" != "null" ] || {
@@ -244,7 +232,7 @@ jobs:
             const base = process.env.STAGING_APP_URL?.replace(/\\/$/, '');
             if (!base) throw new Error('STAGING_APP_URL missing');
             const host = new URL(base).hostname;
-            if (host === 'nova-hosting.somwang4874.workers.dev') throw new Error('Refusing production host');
+            if (host === 'nova-hosting.novahost-6b5.workers.dev') throw new Error('Refusing production host');
             const res = await fetch(base + '/api/health', { headers: { Accept: 'application/json' }, redirect: 'error' });
             const text = await res.text();
             if (res.status !== 200) throw new Error('Health HTTP ' + res.status + ': ' + text.slice(0, 200));

@@ -54,23 +54,28 @@ export class DockerEngineAdapter implements DockerAdapter {
         return;
       case 'start':
       case 'resume':
-        await this.start(p.runtimeId); return;
+        await this.start(p); return;
       case 'stop':
       case 'suspend':
-        await this.stop(p.runtimeId); return;
+        await this.stop(p); return;
       case 'restart':
-        await this.restart(p.runtimeId); return;
+        await this.restart(p); return;
       case 'delete':
-        await this.remove(p.runtimeId); return;
+        await this.remove(p); return;
     }
   }
 
-  private async getOwnedContainer(runtimeId: number): Promise<{ Id: string } | null> {
+  private async getOwnedContainer(payload: RuntimePayload): Promise<{ Id: string } | null> {
     try {
-      const found = await this.docker.request<{ Id: string; Config?: { Labels?: Record<string, string> } }>({
-        method: 'GET', path: `/containers/${encodeURIComponent(containerName(runtimeId))}/json`,
+      const found = await this.docker.request<{ Id: string; Config?: { Image?: string; Labels?: Record<string, string> } }>({
+        method: 'GET', path: `/containers/${encodeURIComponent(containerName(payload.runtimeId))}/json`,
       });
-      if (found.Config?.Labels?.['com.nova.runtime-id'] !== String(runtimeId)) throw new Error('Docker container ownership label mismatch.');
+      const labels = found.Config?.Labels;
+      if (labels?.['com.nova.runtime-id'] !== String(payload.runtimeId) ||
+          labels?.['com.nova.website-id'] !== String(payload.websiteId) ||
+          found.Config?.Image !== IMAGE_BY_VERSION[payload.phpVersion]) {
+        throw new Error('Docker container ownership or image identity mismatch.');
+      }
       return found;
     } catch (error) {
       if ((error as { statusCode?: number }).statusCode === 404) return null;
@@ -82,8 +87,8 @@ export class DockerEngineAdapter implements DockerAdapter {
     const base = path.resolve(this.runtimeRoot);
     const volume = path.resolve(hostPath);
     if (!volume.startsWith(base + path.sep)) throw new Error('Prepared website path escapes runtime root.');
-    const existing = await this.getOwnedContainer(p.runtimeId);
-    if (existing) { await this.start(p.runtimeId); return; }
+    const existing = await this.getOwnedContainer(p);
+    if (existing) { await this.start(p); return; }
     const created = await this.docker.request<{ Id: string }>({
       method: 'POST', path: '/containers/create?name=' + encodeURIComponent(containerName(p.runtimeId)),
       body: {
@@ -110,22 +115,22 @@ export class DockerEngineAdapter implements DockerAdapter {
     });
     await this.docker.request({ method: 'POST', path: `/containers/${created.Id}/start` });
   }
-  private async start(id: number) {
-    const c = await this.getOwnedContainer(id); if (!c) throw new Error('Runtime container does not exist.');
+  private async start(p: RuntimePayload) {
+    const c = await this.getOwnedContainer(p); if (!c) throw new Error('Runtime container does not exist.');
     try { await this.docker.request({ method: 'POST', path: `/containers/${c.Id}/start` }); }
     catch (e) { if (!String(e).includes('304')) throw e; }
   }
-  private async stop(id: number) {
-    const c = await this.getOwnedContainer(id); if (!c) return;
+  private async stop(p: RuntimePayload) {
+    const c = await this.getOwnedContainer(p); if (!c) return;
     try { await this.docker.request({ method: 'POST', path: `/containers/${c.Id}/stop?t=10` }); }
     catch (e) { if (!String(e).includes('304')) throw e; }
   }
-  private async restart(id: number) {
-    const c = await this.getOwnedContainer(id); if (!c) throw new Error('Runtime container does not exist.');
+  private async restart(p: RuntimePayload) {
+    const c = await this.getOwnedContainer(p); if (!c) throw new Error('Runtime container does not exist.');
     await this.docker.request({ method: 'POST', path: `/containers/${c.Id}/restart?t=10` });
   }
-  private async remove(id: number) {
-    const c = await this.getOwnedContainer(id); if (!c) return;
+  private async remove(p: RuntimePayload) {
+    const c = await this.getOwnedContainer(p); if (!c) return;
     await this.docker.request({ method: 'DELETE', path: `/containers/${c.Id}?force=true&v=true` });
   }
 }

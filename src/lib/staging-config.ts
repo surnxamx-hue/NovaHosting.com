@@ -54,6 +54,8 @@ export function buildProductionWorkersDevPattern(): RegExp {
 export function isAllowedStagingAppHost(host: string, workerName = STAGING_WORKER_NAME): boolean {
   const h = host.toLowerCase();
   if (buildStagingHostPattern(workerName).test(h)) return true;
+  // Preserve the currently published Staging workers.dev hostname during the worker-name transition.
+  if (buildStagingHostPattern('nova-hosting-stg').test(h)) return true;
   if (buildProductionWorkersDevPattern().test(h)) return false;
   return /(^|\.)(stg|staging)(\.|$)/.test(h);
 }

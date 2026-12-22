@@ -72,6 +72,8 @@ test('APP_URL rejects HTTP, credentials, ports, path, query, fragment, and wrong
     'https://nstg.novahost-6b5.workers.dev/?x=1',
     'https://nstg.novahost-6b5.workers.dev/#fragment',
     'https://example.com',
+    'https://stg.novahost.xyz',
+    'https://nstg.other-account.workers.dev',
   ]) {
     const c = good();
     c.env.staging.vars.APP_URL = value;

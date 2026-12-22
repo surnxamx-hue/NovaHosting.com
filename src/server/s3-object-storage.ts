@@ -13,6 +13,7 @@ import type {
   ListObjectsV2CommandInput,
   PutObjectCommandInput,
 } from '@aws-sdk/client-s3';
+import { validateSupabaseS3Endpoint } from '../lib/supabase-s3-endpoint';
 import type { ObjectBucketBinding, StoredObject } from './object-storage';
 
 interface S3ObjectMetadata {
@@ -176,10 +177,7 @@ export function createSupabaseStorageBinding(config: SupabaseStorageConfig): Obj
   const bucket = requiredConfig(config.bucket, 'SUPABASE_S3_BUCKET');
   const accessKeyId = requiredConfig(config.accessKeyId, 'SUPABASE_S3_ACCESS_KEY_ID');
   const secretAccessKey = requiredConfig(config.secretAccessKey, 'SUPABASE_S3_SECRET_ACCESS_KEY');
-  const parsedEndpoint = new URL(endpoint);
-  if (parsedEndpoint.protocol !== 'https:') {
-    throw new Error('Supabase S3 endpoint must use HTTPS.');
-  }
+  validateSupabaseS3Endpoint(endpoint);
 
   const s3 = new S3Client({
     endpoint,

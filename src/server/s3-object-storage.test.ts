@@ -66,20 +66,39 @@ test('S3 object binding maps metadata and supports missing objects', async () =>
   assert.deepEqual(calls.map(({ operation }) => operation), ['put', 'get', 'get', 'list', 'head', 'delete']);
 });
 
-test('Supabase S3 configuration requires credentials and an HTTPS endpoint', () => {
+test('Supabase S3 configuration requires credentials and a Supabase HTTPS endpoint', () => {
   assert.throws(() => createSupabaseStorageBinding({}), /SUPABASE_S3_ENDPOINT/);
-  assert.throws(() => createSupabaseStorageBinding({
-    endpoint: 'http://localhost:9000',
+  const credentials = {
     region: 'us-east-1',
     bucket: 'tenant-files',
     accessKeyId: 'key',
     secretAccessKey: 'secret',
-  }), /must use HTTPS/);
+  };
+  assert.throws(() => createSupabaseStorageBinding({
+    ...credentials,
+    endpoint: 'http://project-ref.supabase.co/storage/v1/s3',
+  }), /HTTPS/);
+  assert.throws(() => createSupabaseStorageBinding({
+    ...credentials,
+    endpoint: 'https://account.r2.cloudflarestorage.com/storage/v1/s3',
+  }), /Only Supabase Storage/);
+  assert.throws(() => createSupabaseStorageBinding({
+    ...credentials,
+    endpoint: 'https://s3.amazonaws.com/storage/v1/s3',
+  }), /Only Supabase Storage/);
+  assert.throws(() => createSupabaseStorageBinding({
+    ...credentials,
+    endpoint: 'https://project-ref.supabase.co/',
+  }), /path must be/);
+  assert.doesNotThrow(() => createSupabaseStorageBinding({
+    ...credentials,
+    endpoint: 'https://project-ref.storage.supabase.co/storage/v1/s3',
+  }));
 });
 
 test('optional Supabase storage is disabled only when both S3 credentials are absent', () => {
   assert.equal(createOptionalSupabaseStorageBinding({
-    endpoint: 'https://project.storage.supabase.co/storage/v1/s3',
+    endpoint: 'https://project-ref.storage.supabase.co/storage/v1/s3',
     region: 'ap-northeast-1',
     bucket: 'tenant-files',
   }), null);

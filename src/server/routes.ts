@@ -49,6 +49,8 @@ import {
   checkQuotaEligibility,
 } from '../lib/security';
 import { calculateOrderQuote, calculateProrationCredit } from '../lib/billing';
+import { runtimeStatusForCompletedAction, validateRuntimeCommandEnvelope, validateRuntimeCommandResult } from './runtime-command-protocol';
+import { canTransitionRuntime, type RuntimeAction, type RuntimeStatus } from '../lib/php-runtime';
 import {
   verifyCloudflareCredentials,
   syncDnsRecordToCloudflare,
@@ -799,7 +801,9 @@ export function createApiRouter(options: { mailSender?: MailSender } = {}): expr
       (routePath === '/admin/nodes' && method === 'POST') ||
       /^\/admin\/nodes\/\d+\/(?:agent-credential(?:\/rotate)?|service-restart)$/.test(routePath);
 
-    if (routePath.startsWith('/agent/') || nodeAgentManagementRoute) {
+    const runtimeCommandManagementRoute = /^\/admin\/php-runtimes\/\d+\/commands$/.test(routePath);
+
+    if (routePath.startsWith('/agent/') || nodeAgentManagementRoute || runtimeCommandManagementRoute) {
       return requireRuntimeFeature(
         'NODE_AGENT_ENABLED',
         'Node Agent operations are disabled by the runtime feature flag.',
@@ -808,6 +812,58 @@ export function createApiRouter(options: { mailSender?: MailSender } = {}): expr
 
     next();
   });
+
+  async function authenticateRuntimeAgent(req: Request, res: Response): Promise<{ id: number; nodeCode: string; maintenanceMode: boolean } | null> {
+    const body = req.body as { nodeCode?: string } | undefined;
+    const nodeCode = typeof body?.nodeCode === 'string' ? body.nodeCode.trim() : '';
+    const timestamp = Number(req.headers['x-nova-timestamp'] || 0);
+    const signature = String(req.headers['x-nova-signature'] || '');
+    const nodeToken = String(req.headers['x-nova-node-token'] || '');
+    const nonce = String(req.headers['x-nova-nonce'] || '');
+    if (!/^[a-z0-9][a-z0-9_-]{2,63}$/i.test(nodeCode) || !nonce || nonce.length > 200) {
+      res.status(400).json({ error: 'Invalid Node Agent identity or nonce.' });
+      return null;
+    }
+    const node = await db.prepare(
+      'SELECT id, agent_token_hash, pending_agent_token_hash, maintenance_mode FROM server_nodes WHERE node_code = ?'
+    ).get(nodeCode) as {
+      id: number; agent_token_hash: string | null;
+      pending_agent_token_hash: string | null; maintenance_mode: number;
+    } | undefined;
+    if (!node) {
+      res.status(404).json({ error: 'Unregistered node.' });
+      return null;
+    }
+    const activeValid = matchesNodeCredential(nodeToken, node.agent_token_hash);
+    const pendingValid = matchesNodeCredential(nodeToken, node.pending_agent_token_hash);
+    const rawBody = JSON.stringify(req.body || {});
+    if ((!activeValid && !pendingValid) ||
+        !verifyNodeAgentSignature(nodeToken, timestamp, nonce, rawBody, signature)) {
+      res.status(401).json({ error: 'Invalid or expired Node Agent signature/token.' });
+      return null;
+    }
+    const nonceResult = await db.prepare(`
+      INSERT INTO agent_nonces (nonce, node_code, expires_at)
+      VALUES (?, ?, ?)
+      ON CONFLICT (nonce) DO NOTHING
+    `).run(nonce, nodeCode, new Date(Date.now() + 600_000).toISOString());
+    if (!nonceResult.changes) {
+      res.status(401).json({ error: 'Replayed Node Agent request rejected.' });
+      return null;
+    }
+    if (pendingValid) {
+      const activated = await db.prepare(`
+        UPDATE server_nodes SET agent_token_hash = pending_agent_token_hash,
+          pending_agent_token_hash = NULL
+        WHERE id = ? AND pending_agent_token_hash = ?
+      `).run(node.id, node.pending_agent_token_hash);
+      if (!activated.changes) {
+        res.status(401).json({ error: 'Node Agent credential rotation is no longer valid.' });
+        return null;
+      }
+    }
+    return { id: node.id, nodeCode, maintenanceMode: Boolean(node.maintenance_mode) };
+  }
 
   // ========================
   // 1. PUBLIC ENDPOINTS
@@ -4222,6 +4278,214 @@ export function createApiRouter(options: { mailSender?: MailSender } = {}): expr
     `).run(node.id, Number(cpuPct), ramPct, diskPct, Number(bandwidthMbps || 0));
 
     res.json({ ok: true, status: computedStatus, overloaded, receivedAt: new Date().toISOString() });
+  });
+
+  // ========================
+  // 11A. ISOLATED PHP RUNTIME COMMAND API
+  // ========================
+  router.post('/agent/runtime-commands/poll', async (req, res) => {
+    const node = await authenticateRuntimeAgent(req, res);
+    if (!node) return;
+    if (node.maintenanceMode) {
+      res.status(409).json({ error: 'Node is in maintenance mode; runtime command polling is paused.' });
+      return;
+    }
+    const limit = Number((req.body as { limit?: number }).limit ?? 10);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 20) {
+      res.status(400).json({ error: 'Command poll limit must be between 1 and 20.' });
+      return;
+    }
+    const exhausted = await db.prepare(`
+      SELECT id, runtime_id FROM runtime_commands
+      WHERE node_id = ? AND attempts >= 5
+        AND status IN ('dispatched', 'running')
+        AND lease_expires_at < datetime('now')
+    `).all(node.id) as Array<{ id: number; runtime_id: number }>;
+    for (const command of exhausted) {
+      await db.prepare(`
+        UPDATE runtime_commands SET status = 'failed', completed_at = datetime('now'),
+          lease_expires_at = NULL, error_message = 'Node Agent retry limit reached.'
+        WHERE id = ? AND node_id = ? AND status IN ('dispatched', 'running') AND attempts >= 5
+      `).run(command.id, node.id);
+      await db.prepare(`
+        UPDATE php_runtime_instances SET status = 'failed',
+          last_error = 'Node Agent retry limit reached.', updated_at = datetime('now')
+        WHERE id = ? AND node_id = ?
+      `).run(command.runtime_id, node.id);
+      await db.prepare(`
+        INSERT INTO runtime_events (runtime_id, node_id, event_type, status)
+        VALUES (?, ?, 'command.retry_exhausted', 'failed')
+      `).run(command.runtime_id, node.id);
+    }
+    const candidates = await db.prepare(`
+      SELECT rc.id, rc.runtime_id, rc.node_id, rc.action, rc.idempotency_key, rc.payload_json
+      FROM runtime_commands rc
+      JOIN php_runtime_instances pri ON pri.id = rc.runtime_id AND pri.node_id = rc.node_id
+      WHERE rc.node_id = ? AND rc.attempts < 5 AND rc.available_at <= datetime('now')
+        AND (rc.status = 'queued' OR
+          (rc.status IN ('dispatched', 'running') AND rc.lease_expires_at < datetime('now')))
+      ORDER BY rc.id ASC LIMIT ?
+    `).all(node.id, limit) as Array<{
+      id: number; runtime_id: number; node_id: number; action: RuntimeAction;
+      idempotency_key: string; payload_json: string;
+    }>;
+    const commands: Array<Record<string, unknown>> = [];
+    for (const row of candidates) {
+      const claimed = await db.prepare(`
+        UPDATE runtime_commands SET status = 'dispatched', attempts = attempts + 1,
+          dispatched_at = datetime('now'), lease_expires_at = datetime('now', '+60 seconds')
+        WHERE id = ? AND node_id = ? AND attempts < 5
+          AND (status = 'queued' OR
+            (status IN ('dispatched', 'running') AND lease_expires_at < datetime('now')))
+      `).run(row.id, node.id);
+      if (!claimed.changes) continue;
+      try {
+        const payload = JSON.parse(row.payload_json);
+        if (!payload || typeof payload !== 'object' || Array.isArray(payload) ||
+            row.payload_json.length > 32_768) throw new Error('invalid payload');
+        commands.push(validateRuntimeCommandEnvelope({
+          commandId: Number(row.id), runtimeId: Number(row.runtime_id),
+          nodeId: Number(row.node_id), action: row.action,
+          idempotencyKey: row.idempotency_key, payload,
+        }));
+      } catch {
+        await db.prepare(`
+          UPDATE runtime_commands SET status = 'failed', completed_at = datetime('now'),
+            lease_expires_at = NULL, error_message = 'Invalid stored command payload.'
+          WHERE id = ? AND node_id = ?
+        `).run(row.id, node.id);
+        await db.prepare(`
+          UPDATE php_runtime_instances SET status = 'failed',
+            last_error = 'Invalid stored command payload.', updated_at = datetime('now')
+          WHERE id = ? AND node_id = ?
+        `).run(row.runtime_id, node.id);
+      }
+    }
+    res.json({ ok: true, nodeCode: node.nodeCode, commands });
+  });
+
+  router.post('/agent/runtime-commands/result', async (req, res) => {
+    const node = await authenticateRuntimeAgent(req, res);
+    if (!node) return;
+    let result: ReturnType<typeof validateRuntimeCommandResult>;
+    try {
+      result = validateRuntimeCommandResult(req.body);
+    } catch (error) {
+      res.status(400).json({ error: error instanceof Error ? error.message : 'Invalid command result.' });
+      return;
+    }
+    const command = await db.prepare(`
+      SELECT id, runtime_id, action, status FROM runtime_commands
+      WHERE id = ? AND node_id = ?
+    `).get(result.commandId, node.id) as {
+      id: number; runtime_id: number; action: RuntimeAction; status: string;
+    } | undefined;
+    if (!command) {
+      res.status(404).json({ error: 'Runtime command not found for this node.' });
+      return;
+    }
+    if (command.status === 'completed' || command.status === 'failed') {
+      res.json({ ok: true, duplicate: true, status: command.status });
+      return;
+    }
+    if (command.status !== 'dispatched' && command.status !== 'running') {
+      res.status(409).json({ error: 'Runtime command is not in a reportable state.' });
+      return;
+    }
+    if (result.status === 'running') {
+      const statements = [
+        { sql: "UPDATE runtime_commands SET status = 'running', lease_expires_at = datetime('now', '+15 minutes') WHERE id = ? AND node_id = ? AND status IN ('dispatched', 'running')", params: [command.id, node.id] },
+        { sql: "UPDATE php_runtime_instances SET status = CASE WHEN ? = 'provision' AND status = 'queued' THEN 'provisioning' ELSE status END, updated_at = datetime('now') WHERE id = ? AND node_id = ?", params: [command.action, command.runtime_id, node.id] },
+        { sql: "INSERT INTO runtime_events (runtime_id, node_id, event_type, status) VALUES (?, ?, 'command.running', 'running')", params: [command.runtime_id, node.id] },
+      ];
+      await runAtomic(statements, async () => {
+        for (const s of statements) await db.prepare(s.sql).run(...s.params);
+      });
+      res.json({ ok: true, status: 'running' });
+      return;
+    }
+    const runtimeStatus: RuntimeStatus = result.status === 'failed'
+      ? 'failed' : runtimeStatusForCompletedAction(command.action);
+    const safeError = result.status === 'failed' ? 'Node Agent reported command failure.' : null;
+    const statements = [
+      { sql: 'UPDATE runtime_commands SET status = ?, completed_at = datetime(\'now\'), lease_expires_at = NULL, error_message = ? WHERE id = ? AND node_id = ? AND status IN (\'dispatched\', \'running\')', params: [result.status, safeError, command.id, node.id] },
+      { sql: "UPDATE php_runtime_instances SET status = ?, last_error = ?, updated_at = datetime('now') WHERE id = ? AND node_id = ?", params: [runtimeStatus, safeError, command.runtime_id, node.id] },
+      { sql: 'INSERT INTO runtime_events (runtime_id, node_id, event_type, status) VALUES (?, ?, ?, ?)', params: [command.runtime_id, node.id, `command.${result.status}`, result.status] },
+    ];
+    await runAtomic(statements, async () => {
+      for (const s of statements) await db.prepare(s.sql).run(...s.params);
+    });
+    res.json({ ok: true, status: result.status, runtimeStatus });
+  });
+
+  router.post('/admin/php-runtimes/:id/commands', requireAuth, requireRole('admin', 'super_admin'), async (req: AuthedRequest, res) => {
+    const runtimeId = Number(req.params.id);
+    const { action, idempotencyKey } = req.body as { action?: RuntimeAction; idempotencyKey?: string };
+    const validAction = typeof action === 'string' &&
+      ['provision', 'start', 'stop', 'restart', 'suspend', 'resume', 'delete'].includes(action);
+    if (!Number.isSafeInteger(runtimeId) || runtimeId <= 0 || !validAction ||
+        typeof idempotencyKey !== 'string' ||
+        !/^[a-zA-Z0-9][a-zA-Z0-9._:-]{7,189}$/.test(idempotencyKey)) {
+      res.status(400).json({ error: 'Valid runtime id, action, and idempotency key are required.' });
+      return;
+    }
+    const runtimeAction = action as RuntimeAction;
+    const runtime = await db.prepare(`
+      SELECT pri.*, hw.domain_name, hw.document_root
+      FROM php_runtime_instances pri JOIN hosting_websites hw ON hw.id = pri.website_id
+      WHERE pri.id = ?
+    `).get(runtimeId) as Record<string, unknown> | undefined;
+    if (!runtime) {
+      res.status(404).json({ error: 'PHP runtime not found.' });
+      return;
+    }
+    const state = String(runtime.status) as RuntimeStatus;
+    const target: RuntimeStatus = runtimeAction === 'provision' ? 'provisioning'
+      : runtimeAction === 'start' || runtimeAction === 'resume' || runtimeAction === 'restart' ? 'running'
+        : runtimeAction === 'stop' ? 'stopped' : runtimeAction === 'suspend' ? 'suspended' : 'deleting';
+    const allowed = runtimeAction === 'restart' ? state === 'running'
+      : runtimeAction === 'delete' ? state !== 'deleted' && state !== 'deleting'
+        : canTransitionRuntime(state, target);
+    if (!allowed) {
+      res.status(409).json({ error: `Action ${runtimeAction} is not allowed while runtime is ${state}.` });
+      return;
+    }
+    const payload = {
+      runtimeId: Number(runtime.id), runtimeKey: String(runtime.runtime_key),
+      websiteId: Number(runtime.website_id), accountId: Number(runtime.account_id),
+      nodeId: Number(runtime.node_id), domain: String(runtime.domain_name),
+      documentRoot: String(runtime.document_root), phpVersion: String(runtime.php_version),
+      image: String(runtime.image), storagePrefix: String(runtime.storage_prefix),
+      resources: {
+        cpuMillicores: Number(runtime.cpu_millicores), memoryMb: Number(runtime.memory_mb),
+        diskMb: Number(runtime.disk_mb), maxProcesses: Number(runtime.max_processes),
+      },
+    };
+    const existing = await db.prepare(
+      'SELECT id, runtime_id, action FROM runtime_commands WHERE idempotency_key = ?'
+    ).get(idempotencyKey) as { id: number; runtime_id: number; action: string } | undefined;
+    if (existing) {
+      if (Number(existing.runtime_id) !== runtimeId || existing.action !== runtimeAction) {
+        res.status(409).json({ error: 'Idempotency key is already used for a different command.' });
+        return;
+      }
+      res.json({ ok: true, commandId: Number(existing.id), duplicate: true });
+      return;
+    }
+    const inserted = await db.prepare(`
+      INSERT INTO runtime_commands (runtime_id, node_id, action, idempotency_key, payload_json)
+      VALUES (?, ?, ?, ?, ?) ON CONFLICT (idempotency_key) DO NOTHING
+    `).run(runtimeId, Number(runtime.node_id), runtimeAction, idempotencyKey, JSON.stringify(payload));
+    if (!inserted.changes) {
+      res.status(409).json({ error: 'Command idempotency conflict; retry with the original command key.' });
+      return;
+    }
+    const created = await db.prepare(
+      'SELECT id, status, created_at FROM runtime_commands WHERE idempotency_key = ?'
+    ).get(idempotencyKey) as { id: number; status: string; created_at: string };
+    await logActivity(req.user!.id, req.user!.email, 'runtime.command_queued', 'php_runtime',
+      String(runtimeId), getClientIp(req), `Queued ${runtimeAction} command ${created.id}`);
+    res.status(202).json({ ok: true, commandId: Number(created.id), status: created.status, createdAt: created.created_at });
   });
 
   // ========================

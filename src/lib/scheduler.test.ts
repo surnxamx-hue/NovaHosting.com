@@ -98,3 +98,47 @@ test('selectBestNode prevents disk over-allocation and rejects CPU >= 95% overlo
     true
   );
 });
+
+test('selectBestNode enforces reported PHP version, CPU and runtime capacity for PHP hosting', () => {
+  const phpNodes: SchedulableNode[] = [
+    {
+      ...baseNodes[1],
+      id: 10,
+      node_code: 'php-node-low-cpu',
+      total_cpu_millicores: 2000,
+      used_cpu_millicores: 1800,
+      runtime_capacity: 20,
+      active_runtimes: 4,
+      supported_php_versions: ['8.2', '8.3'],
+    },
+    {
+      ...baseNodes[1],
+      id: 11,
+      node_code: 'php-node-ready',
+      total_cpu_millicores: 8000,
+      used_cpu_millicores: 1000,
+      runtime_capacity: 20,
+      active_runtimes: 4,
+      supported_php_versions: ['8.2', '8.3'],
+    },
+  ];
+  const result = selectBestNode(phpNodes, {
+    requiredDiskMb: 500,
+    requiredRamMb: 512,
+    requiredCpuMillicores: 1000,
+    requiredRuntimeSlots: 1,
+    requiredPhpVersion: '8.3',
+  });
+  assert.equal(result.selected?.node.node_code, 'php-node-ready');
+  assert.equal(result.rejectedReasons.some((reason) => reason.node_code === 'php-node-low-cpu'), true);
+});
+
+test('selectBestNode fails closed when PHP runtime capacity is not reported', () => {
+  const result = selectBestNode([baseNodes[1]], {
+    requiredDiskMb: 500,
+    requiredRuntimeSlots: 1,
+    requiredPhpVersion: '8.3',
+  });
+  assert.equal(result.selected, null);
+  assert.match(result.rejectedReasons[0]?.reason ?? '', /not reported as supported/);
+});

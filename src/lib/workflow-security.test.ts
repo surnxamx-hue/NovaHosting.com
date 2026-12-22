@@ -75,15 +75,21 @@ test('P2: confirmation input is passed through env and compared exactly', () => 
 });
 
 test('P0: workflow supports isolated Upload and existing-Version Activate modes without migrations', () => {
-  const steps = getSteps(loadWorkflow());
-  const allStepText = steps.map((step: any) => [step.name, step.run].filter(Boolean).join('\n')).join('\n');
-
-  assert.ok(steps.some((step: any) => typeof step.run === 'string' && /wrangler versions upload/.test(step.run)),
-    'expected a Wrangler versions upload step');
-  assert.doesNotMatch(allStepText, /wrangler versions deploy|wrangler deploy(?!\s+--dry-run)|d1 migrations apply|rollback/i);
-  assert.doesNotMatch(allStepText, /activate staging worker|migration step/i);
+  const doc = loadWorkflow();
+  const uploadSteps = doc.jobs?.['upload-staging']?.steps ?? [];
+  const activateSteps = doc.jobs?.['activate-staging-version']?.steps ?? [];
+  const uploadText = uploadSteps.map((step: any) => [step.name, step.run].filter(Boolean).join('\\n')).join('\\n');
+  const activateText = activateSteps.map((step: any) => [step.name, step.run].filter(Boolean).join('\\n')).join('\\n');
+  assert.ok(uploadSteps.some((step: any) => typeof step.run === 'string' && /wrangler versions upload/.test(step.run)), 'expected a Wrangler versions upload step');
+  assert.equal(doc.jobs?.['upload-staging']?.if, "${{ inputs.mode != 'activate' }}");
+  assert.equal(doc.jobs?.['activate-staging-version']?.if, "${{ inputs.mode == 'activate' }}");
+  assert.doesNotMatch(uploadText + '\\n' + activateText, /wrangler versions deploy|wrangler deploy(?!\\s+--dry-run)|d1 migrations apply/i);
+  assert.match(activateText, /ROLLBACK_VERSION_ID/);
+  assert.match(activateText, /deploy\\(rollback\\)/);
+  assert.match(activateText, /api\\/health/);
+  assert.match(activateText, /api\\/plans/);
+  assert.match(activateText, /no upload performed/);
 });
-
 test('P0: uploaded Version ID is passed through env to the Version D1 verifier', () => {
   const steps = getSteps(loadWorkflow());
   const uploadIndex = steps.findIndex(
@@ -156,7 +162,7 @@ test('P1: temporary secret, Wrangler output, and verified-version files are remo
   assert.match(String(cleanup.run), /verified-staging-version\.txt/);
   assert.match(String(cleanup.run), /rm -f/);
   const uploadJobSteps = loadWorkflow().jobs?.['upload-staging']?.steps ?? [];
-  assert.equal(uploadJobSteps.at(-1), cleanup, 'cleanup must be the final step in the upload job');
+  assert.deepEqual(uploadJobSteps.at(-1), cleanup, 'cleanup must be the final step in the upload job');
 });
 
 test('P1: external actions are pinned to full commit SHAs with version comments', () => {

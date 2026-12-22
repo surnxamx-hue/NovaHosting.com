@@ -1,6 +1,14 @@
 name: Node Agent Checks
 
 on:
+  push:
+    branches: [feat/xampp-cloud-runtime-v1]
+    paths:
+      - "node-agent/**"
+      - "package.json"
+      - "package-lock.json"
+      - "tsconfig.json"
+      - ".github/workflows/node-agent-ci.yml"
   pull_request:
     branches: [staging]
     paths:

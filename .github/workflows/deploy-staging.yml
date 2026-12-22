@@ -283,7 +283,7 @@ jobs:
             "$RUNNER_TEMP/verified-staging-version.txt"
 
   activate-staging-version:
-    if: \${{ inputs.mode == 'activate' }}
+    if: ${{ inputs.mode == 'activate' }}
     name: Activate existing Version, health-check, and rollback on failure
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -293,10 +293,10 @@ jobs:
     steps:
       - name: Confirm Staging-only activation inputs
         env:
-          CONFIRM_STAGING: \${{ inputs.confirm_staging }}
-          CURRENT_REF: \${{ github.ref }}
-          VERSION_ID: \${{ inputs.version_id }}
-          ROLLBACK_VERSION_ID: \${{ inputs.rollback_version_id }}
+          CONFIRM_STAGING: ${{ inputs.confirm_staging }}
+          CURRENT_REF: ${{ github.ref }}
+          VERSION_ID: ${{ inputs.version_id }}
+          ROLLBACK_VERSION_ID: ${{ inputs.rollback_version_id }}
         run: |
           set -euo pipefail
           [ "$CONFIRM_STAGING" = "staging" ] || { echo "Refusing: confirm_staging must be exactly staging"; exit 1; }
@@ -307,11 +307,11 @@ jobs:
 
       - name: Activate and verify existing Staging Version (no upload)
         env:
-          CLOUDFLARE_API_TOKEN: \${{ secrets.CLOUDFLARE_API_TOKEN_STAGING }}
-          CLOUDFLARE_ACCOUNT_ID: \${{ vars.CLOUDFLARE_ACCOUNT_ID_STAGING }}
-          STAGING_APP_URL: \${{ vars.STAGING_APP_URL }}
-          VERSION_ID: \${{ inputs.version_id }}
-          ROLLBACK_VERSION_ID: \${{ inputs.rollback_version_id }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_STAGING }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID_STAGING }}
+          STAGING_APP_URL: ${{ vars.STAGING_APP_URL }}
+          VERSION_ID: ${{ inputs.version_id }}
+          ROLLBACK_VERSION_ID: ${{ inputs.rollback_version_id }}
         shell: bash
         run: |
           set -euo pipefail
@@ -409,8 +409,8 @@ jobs:
       - name: Activation summary
         if: always()
         env:
-          VERSION_ID: \${{ inputs.version_id }}
-          ROLLBACK_VERSION_ID: \${{ inputs.rollback_version_id }}
+          VERSION_ID: ${{ inputs.version_id }}
+          ROLLBACK_VERSION_ID: ${{ inputs.rollback_version_id }}
         run: |
           {
             echo "## Staging existing-Version activation"

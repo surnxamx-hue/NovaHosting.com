@@ -158,12 +158,7 @@ jobs:
             --var "MAIL_PROVIDER:log"
             --secrets-file "$SECRETS_FILE"
           )
-          if ! npx wrangler versions upload "${UPLOAD_ARGS[@]}" --message "CI non-activating Staging test version at $GITHUB_SHA"; then
-            echo "versions upload failed; attempting initial wrangler deploy for new Worker name nstg"
-            npx wrangler deploy "${UPLOAD_ARGS[@]}"
-            rm -f "$WRANGLER_OUTPUT_FILE_PATH"
-            npx wrangler versions upload "${UPLOAD_ARGS[@]}" --message "CI non-activating Staging test version at $GITHUB_SHA"
-          fi
+          npx wrangler versions upload "${UPLOAD_ARGS[@]}" --message "CI non-activating Staging test version at $GITHUB_SHA"
 
           VERSION_ID="$(jq -er 'select(.type == "version-upload") | .version_id' "$WRANGLER_OUTPUT_FILE_PATH" | tail -n 1)"
           PREVIEW_URL="$(jq -er 'select(.type == "version-upload") | .preview_url' "$WRANGLER_OUTPUT_FILE_PATH" | tail -n 1)"

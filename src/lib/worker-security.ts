@@ -19,11 +19,11 @@ export function blockPublicPhpBundleRequest(request: Request): Response | null {
   return withWorkerSecurityHeaders(new Response(null, { status: 404 }));
 }
 
-export function withTrustedClientIp(request: Request): Request {
+export function withTrustedClientIp<T extends Request>(request: T): T {
   const cloudflareClientIp = request.headers.get('CF-Connecting-IP');
   if (cloudflareClientIp === null) return request;
 
   const headers = new Headers(request.headers);
   headers.set('X-Forwarded-For', cloudflareClientIp);
-  return new Request(request, { headers });
+  return new Request(request, { headers }) as T;
 }

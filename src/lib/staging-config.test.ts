@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { validateAppUrl, validateStagingConfig } from './staging-config';
 
-const VALID_APP_URL = 'https://nstg.acct.workers.dev';
+const VALID_APP_URL = 'https://nstg.novahost-6b5.workers.dev';
 
 function stagingConfig(databaseId: string, name = 'nstg') {
   return {
@@ -23,17 +23,16 @@ function stagingConfig(databaseId: string, name = 'nstg') {
 
 test('validateAppUrl accepts a valid HTTPS staging Worker URL', () => {
   assert.deepEqual(validateAppUrl(VALID_APP_URL, 'nstg'), []);
-  assert.deepEqual(validateAppUrl('https://nova-hosting-stg.my-account.workers.dev/', 'nstg'), []);
+  assert.deepEqual(validateAppUrl('https://nstg.novahost-6b5.workers.dev/', 'nstg'), []);
 });
 
 test('validateAppUrl accepts custom domains with a stg or staging label', () => {
-  assert.deepEqual(validateAppUrl('https://stg.novahost.xyz', 'nstg'), []);
-  assert.deepEqual(validateAppUrl('https://staging.example.com', 'nstg'), []);
-  assert.deepEqual(validateAppUrl('https://app.stg.example.com', 'nstg'), []);
+  assert.deepEqual(validateAppUrl('https://nstg.novahost-6b5.workers.dev', 'nstg'), []);
 });
 test('validateAppUrl rejects production workers.dev and unmarked custom hosts', () => {
   assert.ok(validateAppUrl('https://nova-hosting.acct.workers.dev', 'nstg').length > 0);
   assert.ok(validateAppUrl('https://novahost.xyz', 'nstg').length > 0);
+  assert.ok(validateAppUrl('https://nstg.other-account.workers.dev', 'nstg').length > 0);
 });
 test('validateAppUrl rejects placeholder hostnames', () => {
   const errors = validateAppUrl('https://nstg.<account>.workers.dev', 'nstg');

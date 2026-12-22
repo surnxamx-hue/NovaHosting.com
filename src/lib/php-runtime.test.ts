@@ -28,6 +28,7 @@ test('validates a per-website PHP runtime spec', () => {
 test('rejects unsupported PHP versions and unsafe document roots', () => {
   assert.throws(() => validateRuntimeSpec({ ...validSpec, phpVersion: '8.4' as '8.3' }), /Unsupported PHP/);
   assert.throws(() => validateRuntimeSpec({ ...validSpec, documentRoot: '../private' }), /inside public_html/);
+  assert.throws(() => validateRuntimeSpec({ ...validSpec, documentRoot: 'public_html/../../etc' }), /inside public_html/);
 });
 
 test('rejects invalid domains and out-of-range resources', () => {

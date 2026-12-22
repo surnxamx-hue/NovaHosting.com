@@ -4398,7 +4398,7 @@ export function createApiRouter(options: { mailSender?: MailSender } = {}): expr
   router.post('/admin/php-runtimes/:id/commands', requireAuth, requireRole('admin', 'super_admin'), async (req: AuthedRequest, res) => {
     const runtimeId = Number(req.params.id);
     const { action, idempotencyKey } = req.body as { action?: RuntimeAction; idempotencyKey?: string };
-    const validAction = typeof runtimeAction === 'string' &&
+    const validAction = typeof action === 'string' &&
       ['provision', 'start', 'stop', 'restart', 'suspend', 'resume', 'delete'].includes(action);
     if (!Number.isSafeInteger(runtimeId) || runtimeId <= 0 || !validAction ||
         typeof idempotencyKey !== 'string' ||

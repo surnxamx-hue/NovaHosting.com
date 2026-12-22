@@ -24,7 +24,7 @@ test('executes a command once and acknowledges duplicate delivery without repeat
   const docker: DockerAdapter = { execute: async () => { effects++; } };
   const worker = new NodeAgentWorker({
     controlPlaneUrl: 'https://control.example.test', nodeCode: 'NODE-1', nodeId: 2,
-    nodeToken: 'test-token', dataDir: dir,
+    nodeToken: 'test-token', dataDir: dir, runtimeRoot: path.join(dir, 'websites'),
   }, {
     docker,
     fetchImpl: (async (_url, init) => {

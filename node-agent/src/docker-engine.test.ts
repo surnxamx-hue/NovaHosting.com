@@ -29,13 +29,14 @@ test('Docker adapter uses fixed Engine API requests and hardened container limit
   const create = calls.find((call) => call.path.startsWith('/containers/create'));
   assert.ok(create);
   assert.equal(create.method, 'POST');
-  assert.equal(create.body.HostConfig.NetworkMode, 'none');
-  assert.equal(create.body.HostConfig.PidsLimit, 64);
-  assert.equal(create.body.HostConfig.Memory, 512 * 1024 * 1024);
-  assert.equal(create.body.HostConfig.NanoCpus, 500_000_000);
-  assert.deepEqual(create.body.HostConfig.CapDrop, ['ALL']);
-  assert.deepEqual(create.body.HostConfig.SecurityOpt, ['no-new-privileges:true']);
-  assert.equal(create.body.HostConfig.Binds[0], '/srv/nova-runtime/4:/var/www/html:rw');
+  const body = create.body as any;
+  assert.equal(body.HostConfig.NetworkMode, 'none');
+  assert.equal(body.HostConfig.PidsLimit, 64);
+  assert.equal(body.HostConfig.Memory, 512 * 1024 * 1024);
+  assert.equal(body.HostConfig.NanoCpus, 500_000_000);
+  assert.deepEqual(body.HostConfig.CapDrop, ['ALL']);
+  assert.deepEqual(body.HostConfig.SecurityOpt, ['no-new-privileges:true']);
+  assert.equal(body.HostConfig.Binds[0], '/srv/nova-runtime/4:/var/www/html:rw');
   assert.equal(calls.at(-1)?.path, '/containers/container-id/start');
 });
 

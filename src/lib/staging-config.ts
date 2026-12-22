@@ -1,4 +1,4 @@
-export const STAGING_WORKER_NAME = 'nova-hosting-stg';
+export const STAGING_WORKER_NAME = 'nstg';
 export const STAGING_DATABASE_NAME = 'nova-hosting-stg';
 export const STAGING_DATABASE_ID = 'c736292f-95c3-48c9-bcdd-afa891c416f8';
 export const PLACEHOLDER_DATABASE_ID = '00000000-0000-0000-0000-000000000000';

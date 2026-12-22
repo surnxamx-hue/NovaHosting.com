@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { evaluateOrigin } from './origin';
 
-const APP_URL = 'https://nova-hosting-stg.acct.workers.dev';
-const STAGING_HOST = 'nova-hosting-stg.acct.workers.dev';
-const PLACEHOLDER_APP_URL = 'https://nova-hosting-stg.<account>.workers.dev';
+const APP_URL = 'https://nstg.acct.workers.dev';
+const STAGING_HOST = 'nstg.acct.workers.dev';
+const PLACEHOLDER_APP_URL = 'https://nstg.<account>.workers.dev';
 
 for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
   test(`${method} allows same-origin and configured APP_URL origins`, () => {

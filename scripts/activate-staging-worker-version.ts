@@ -12,7 +12,7 @@
  */
 
 const PRODUCTION_WORKER_NAMES = new Set(['nova-hosting']);
-const DEFAULT_STAGING_WORKER = 'nova-hosting-stg';
+const DEFAULT_STAGING_WORKER = 'nstg';
 
 function fail(message: string): never {
   console.error(message);

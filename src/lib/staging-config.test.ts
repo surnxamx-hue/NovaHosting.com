@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { validateAppUrl, validateStagingConfig } from './staging-config';
 
-const VALID_APP_URL = 'https://nova-hosting-stg.acct.workers.dev';
+const VALID_APP_URL = 'https://nstg.acct.workers.dev';
 
-function stagingConfig(databaseId: string, name = 'nova-hosting-stg') {
+function stagingConfig(databaseId: string, name = 'nstg') {
   return {
     d1_databases: [
       { binding: 'DB', database_name: 'nova-hosting', database_id: 'prod-database-id' },
@@ -22,37 +22,37 @@ function stagingConfig(databaseId: string, name = 'nova-hosting-stg') {
 }
 
 test('validateAppUrl accepts a valid HTTPS staging Worker URL', () => {
-  assert.deepEqual(validateAppUrl(VALID_APP_URL, 'nova-hosting-stg'), []);
-  assert.deepEqual(validateAppUrl('https://nova-hosting-stg.my-account.workers.dev/', 'nova-hosting-stg'), []);
+  assert.deepEqual(validateAppUrl(VALID_APP_URL, 'nstg'), []);
+  assert.deepEqual(validateAppUrl('https://nova-hosting-stg.my-account.workers.dev/', 'nstg'), []);
 });
 
 test('validateAppUrl accepts custom domains with a stg or staging label', () => {
-  assert.deepEqual(validateAppUrl('https://stg.novahost.xyz', 'nova-hosting-stg'), []);
-  assert.deepEqual(validateAppUrl('https://staging.example.com', 'nova-hosting-stg'), []);
-  assert.deepEqual(validateAppUrl('https://app.stg.example.com', 'nova-hosting-stg'), []);
+  assert.deepEqual(validateAppUrl('https://stg.novahost.xyz', 'nstg'), []);
+  assert.deepEqual(validateAppUrl('https://staging.example.com', 'nstg'), []);
+  assert.deepEqual(validateAppUrl('https://app.stg.example.com', 'nstg'), []);
 });
 test('validateAppUrl rejects production workers.dev and unmarked custom hosts', () => {
-  assert.ok(validateAppUrl('https://nova-hosting.acct.workers.dev', 'nova-hosting-stg').length > 0);
-  assert.ok(validateAppUrl('https://novahost.xyz', 'nova-hosting-stg').length > 0);
+  assert.ok(validateAppUrl('https://nova-hosting.acct.workers.dev', 'nstg').length > 0);
+  assert.ok(validateAppUrl('https://novahost.xyz', 'nstg').length > 0);
 });
 test('validateAppUrl rejects placeholder hostnames', () => {
-  const errors = validateAppUrl('https://nova-hosting-stg.<account>.workers.dev', 'nova-hosting-stg');
+  const errors = validateAppUrl('https://nstg.<account>.workers.dev', 'nstg');
   assert.ok(errors.some((error) => /placeholder/i.test(error)), errors.join('; '));
 });
 
 test('validateAppUrl rejects a missing APP_URL', () => {
-  assert.ok(validateAppUrl(undefined, 'nova-hosting-stg').some((error) => /required/i.test(error)));
-  assert.ok(validateAppUrl('   ', 'nova-hosting-stg').some((error) => /required/i.test(error)));
-  assert.ok(validateAppUrl(null, 'nova-hosting-stg').some((error) => /required/i.test(error)));
+  assert.ok(validateAppUrl(undefined, 'nstg').some((error) => /required/i.test(error)));
+  assert.ok(validateAppUrl('   ', 'nstg').some((error) => /required/i.test(error)));
+  assert.ok(validateAppUrl(null, 'nstg').some((error) => /required/i.test(error)));
 });
 
 test('validateAppUrl rejects invalid URLs', () => {
-  const errors = validateAppUrl('not a url', 'nova-hosting-stg');
+  const errors = validateAppUrl('not a url', 'nstg');
   assert.ok(errors.some((error) => /not a valid absolute URL/i.test(error)), errors.join('; '));
 });
 
 test('validateAppUrl rejects HTTP instead of HTTPS', () => {
-  const errors = validateAppUrl('http://nova-hosting-stg.acct.workers.dev', 'nova-hosting-stg');
+  const errors = validateAppUrl('http://nstg.acct.workers.dev', 'nstg');
   assert.ok(errors.some((error) => /HTTPS/i.test(error)), errors.join('; '));
 });
 
@@ -60,20 +60,20 @@ test('validateAppUrl rejects hosts that do not match the staging Worker hostname
   for (const value of [
     'https://nova-hosting.acct.workers.dev',
     'https://evil.example.com',
-    'https://nova-hosting-stg.acct.workers.dev:8443',
-    'https://nova-hosting-stg.acct.workers.dev/path',
-    'https://user:pass@nova-hosting-stg.acct.workers.dev',
-    'https://nova-hosting-stg.acct.workers.dev?x=1',
+    'https://nstg.acct.workers.dev:8443',
+    'https://nstg.acct.workers.dev/path',
+    'https://user:pass@nstg.acct.workers.dev',
+    'https://nstg.acct.workers.dev?x=1',
   ]) {
-    assert.ok(validateAppUrl(value, 'nova-hosting-stg').length > 0, `expected rejection: ${value}`);
+    assert.ok(validateAppUrl(value, 'nstg').length > 0, `expected rejection: ${value}`);
   }
 });
 
 test('validateStagingConfig accepts the staging environment with a valid APP_URL', () => {
   const outcome = validateStagingConfig(stagingConfig('c736292f-95c3-48c9-bcdd-afa891c416f8'), VALID_APP_URL);
   assert.deepEqual(outcome.errors, []);
-  assert.equal(outcome.result?.workerName, 'nova-hosting-stg');
-  assert.equal(outcome.result?.appHost, 'nova-hosting-stg.acct.workers.dev');
+  assert.equal(outcome.result?.workerName, 'nstg');
+  assert.equal(outcome.result?.appHost, 'nstg.acct.workers.dev');
   assert.equal(outcome.result?.databaseId, 'c736292f-95c3-48c9-bcdd-afa891c416f8');
 });
 
@@ -92,7 +92,7 @@ test('validateStagingConfig rejects any D1 database id other than the pinned Sta
 
 test('validateStagingConfig rejects staging environments with placeholders in vars', () => {
   const config = stagingConfig('c736292f-95c3-48c9-bcdd-afa891c416f8') as any;
-  config.env.staging.vars.SOME_URL = 'https://nova-hosting-stg.<account>.workers.dev';
+  config.env.staging.vars.SOME_URL = 'https://nstg.<account>.workers.dev';
   const outcome = validateStagingConfig(config, VALID_APP_URL);
   assert.ok(outcome.errors.some((error) => /placeholder/i.test(error)), outcome.errors.join('; '));
 });

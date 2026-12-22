@@ -14,11 +14,11 @@ const good = () => ({
   },
   d1_databases: [{ binding: 'DB', database_name: 'nova-hosting', database_id: '93135e98-d2c6-4986-9aa1-610ee06243da' }],
   env: { staging: {
-    name: 'nova-hosting-stg',
-    workers_dev: false,
+    name: 'nstg',
+    workers_dev: true,
     assets: { directory: './dist', binding: 'ASSETS', not_found_handling: 'single-page-application', run_worker_first: ['/api/*'] },
     vars: {
-      APP_URL: 'https://nova-hosting-stg.somwang4874.workers.dev',
+      APP_URL: 'https://nstg.somwang4874.workers.dev',
       SUPABASE_S3_ENDPOINT: 'https://yplqkaoyrontgfqbkhud.storage.supabase.co/storage/v1/s3',
       SUPABASE_S3_REGION: 'ap-northeast-1',
       SUPABASE_S3_BUCKET: 'nova-hosting-files-stg',
@@ -55,7 +55,7 @@ test('parses JSONC comments and trailing commas before applying Staging resoluti
 
 test('APP_URL accepts staging workers.dev and custom domains with stg/staging labels', () => {
   for (const value of [
-    'https://nova-hosting-stg.somwang4874.workers.dev',
+    'https://nstg.somwang4874.workers.dev',
     'https://stg.novahost.xyz',
     'https://staging.example.com',
     'https://app.stg.example.com',
@@ -67,13 +67,13 @@ test('APP_URL accepts staging workers.dev and custom domains with stg/staging la
 });
 test('APP_URL rejects HTTP, credentials, ports, path, query, fragment, and wrong hostname', () => {
   for (const value of [
-    'http://nova-hosting-stg.somwang4874.workers.dev',
-    'https://user:pass@nova-hosting-stg.somwang4874.workers.dev',
-    'https://nova-hosting-stg.somwang4874.workers.dev:8443',
-    'https://nova-hosting-stg.somwang4874.workers.dev/path',
-    'https://nova-hosting-stg.somwang4874.workers.dev/',
-    'https://nova-hosting-stg.somwang4874.workers.dev/?x=1',
-    'https://nova-hosting-stg.somwang4874.workers.dev/#fragment',
+    'http://nstg.somwang4874.workers.dev',
+    'https://user:pass@nstg.somwang4874.workers.dev',
+    'https://nstg.somwang4874.workers.dev:8443',
+    'https://nstg.somwang4874.workers.dev/path',
+    'https://nstg.somwang4874.workers.dev/',
+    'https://nstg.somwang4874.workers.dev/?x=1',
+    'https://nstg.somwang4874.workers.dev/#fragment',
     'https://example.com',
   ]) {
     const c = good();
@@ -86,17 +86,23 @@ test('APP_URL rejects missing value and explicit default HTTPS port', () => {
   delete missing.env.staging.vars.APP_URL;
   assert.ok(check(missing).some(x => /APP_URL/.test(x)));
   const explicitPort = good();
-  explicitPort.env.staging.vars.APP_URL = 'https://nova-hosting-stg.somwang4874.workers.dev:443';
+  explicitPort.env.staging.vars.APP_URL = 'https://nstg.somwang4874.workers.dev:443';
   assert.ok(check(explicitPort).some(x => /APP_URL/.test(x)));
 });
 
-test('requires explicit workers_dev false and blocks missing or enabled values', () => {
-  for (const value of [undefined, true]) {
-    const c = good();
-    if (value === undefined) delete c.env.staging.workers_dev;
-    else c.env.staging.workers_dev = value;
-    assert.ok(check(c).some(x => /workers_dev/.test(x)));
-  }
+test('requires explicit workers_dev boolean', () => {
+  const missing = good();
+  delete missing.env.staging.workers_dev;
+  assert.ok(check(missing).some(x => /workers_dev/.test(x)));
+  const badType = good();
+  badType.env.staging.workers_dev = 'false';
+  assert.ok(check(badType).some(x => /workers_dev/.test(x)));
+  const enabled = good();
+  enabled.env.staging.workers_dev = true;
+  assert.deepEqual(check(enabled), []);
+  const disabled = good();
+  disabled.env.staging.workers_dev = false;
+  assert.deepEqual(check(disabled), []);
 });
 test('blocks route, routes, cron schedules, and unknown triggers', () => {
   for (const mutate of [
@@ -126,9 +132,9 @@ test('requires the approved ASSETS binding and blocks unexpected assets binding 
   assert.ok(check(c).some(x => /ASSETS/.test(x)));
 });
 
-test('does not inherit workers_dev false from top-level config when env.staging omits it', () => {
+test('does not inherit workers_dev from top-level config when env.staging omits it', () => {
   const c = good();
   c.workers_dev = false;
   delete c.env.staging.workers_dev;
-  assert.ok(check(c).some(x => /env.staging.workers_dev must be explicitly false/.test(x)));
+  assert.ok(check(c).some(x => /workers_dev/.test(x)));
 });

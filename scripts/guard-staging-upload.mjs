@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 
 export const STAGING_EXPECTED = Object.freeze({
-  workerName: 'nova-hosting-stg',
+  workerName: 'nstg',
   databaseName: 'nova-hosting-stg',
   databaseId: 'c736292f-95c3-48c9-bcdd-afa891c416f8',
   productionDatabaseId: '93135e98-d2c6-4986-9aa1-610ee06243da',
@@ -119,11 +119,11 @@ export function validateStagingAppUrl(rawAppUrl) {
   if (url.protocol !== 'https:' || url.username || url.password || url.port) return ['Resolved APP_URL must use HTTPS without credentials or an explicit port.'];
   if (url.pathname !== '/' || url.search || url.hash) return ['Resolved APP_URL must not contain a path, query, or fragment.'];
   const host = url.hostname.toLowerCase();
-  const workersDev = /^nova-hosting-stg\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.workers\.dev$/.test(host);
+  const workersDev = /^nstg\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.workers\.dev$/.test(host);
   const productionWorkersDev = /^nova-hosting\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.workers\.dev$/.test(host);
   const customStaging = /(^|\.)(stg|staging)(\.|$)/.test(host);
   if (productionWorkersDev || (!workersDev && !customStaging)) {
-    return ['Resolved APP_URL hostname must be nova-hosting-stg.<account>.workers.dev or a custom domain with a stg/staging label.'];
+    return ['Resolved APP_URL hostname must be nstg.<account>.workers.dev or a custom domain with a stg/staging label.'];
   }
   return [];
 }
@@ -158,7 +158,7 @@ function validateResolvedAllowlist(resolved) {
   for (const key of DISALLOWED_BINDING_CONFIG_KEYS) {
     if (Object.prototype.hasOwnProperty.call(resolved, key)) errors.push(`Resolved binding type/config "${key}" is not allowlisted for Staging.`);
   }
-  if (resolved.workers_dev !== false) errors.push('Resolved Staging workers_dev must be false.');
+  if (typeof resolved.workers_dev !== 'boolean') errors.push('Resolved Staging workers_dev must be a boolean.');
   if (Object.prototype.hasOwnProperty.call(resolved, 'route')) errors.push('Staging must not define a Worker route.');
   if (Object.prototype.hasOwnProperty.call(resolved, 'routes')) errors.push('Staging must not define Worker routes.');
   if (Object.prototype.hasOwnProperty.call(resolved, 'triggers')) {
@@ -189,9 +189,9 @@ export function validateStagingUpload({ config, environment, overrides = [] }) {
   try { resolved = resolveStagingConfig(config, overrides); }
   catch (error) { return [...errors, error instanceof Error ? error.message : 'Unable to resolve env.staging.']; }
 
-  if (resolved.name !== STAGING_EXPECTED.workerName) errors.push('Resolved Worker name must be nova-hosting-stg.');
+  if (resolved.name !== STAGING_EXPECTED.workerName) errors.push('Resolved Worker name must be nstg.');
   errors.push(...validateResolvedAllowlist(resolved));
-  if (config?.env?.staging?.workers_dev !== false) errors.push('env.staging.workers_dev must be explicitly false; missing or true is blocked.');
+  if (typeof config?.env?.staging?.workers_dev !== 'boolean') errors.push('env.staging.workers_dev must be an explicit boolean.');
 
   const databases = resolved.d1_databases;
   if (databases.length !== 1 || databases[0]?.binding !== 'DB') {

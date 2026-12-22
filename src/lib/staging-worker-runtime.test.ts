@@ -6,12 +6,13 @@ import {
  validateStagingZonesResponse, validateStagingRoutesResponse, validateStagingRouteCoverage,
  validateStagingWorkerDomainsResponse, validateStagingWorkerDomainsHttpStatus,
 } from './staging-worker-runtime';
-test('accepts workers.dev disabled while Preview URLs remain enabled',()=>{
+test('accepts workers.dev enabled or disabled while Preview URLs remain enabled',()=>{
  assert.deepEqual(validateStagingSubdomainResponse({success:true,result:{enabled:false,previews_enabled:true}}),[]);
+ assert.deepEqual(validateStagingSubdomainResponse({success:true,result:{enabled:true,previews_enabled:true}}),[]);
 });
 test('fails closed on missing subdomain fields or wrong policy',()=>{
  assert.ok(validateStagingSubdomainResponse({success:true,result:{enabled:false}}).length>0);
- assert.ok(validateStagingSubdomainResponse({success:true,result:{enabled:true,previews_enabled:true}}).length>0);
+ assert.deepEqual(validateStagingSubdomainResponse({success:true,result:{enabled:true,previews_enabled:true}}),[]);
  assert.ok(validateStagingSubdomainResponse({success:true,result:{enabled:false,previews_enabled:false}}).length>0);
 });
 test('requires schedules array and rejects any cron schedule',()=>{
@@ -33,7 +34,7 @@ test('requires complete zone pagination metadata and valid zone IDs',()=>{
 });
 test('requires route array and rejects routes targeting the Staging Worker',()=>{
  assert.deepEqual(validateStagingRoutesResponse({success:true,result:[]}),[]);
- assert.ok(validateStagingRoutesResponse({success:true,result:[{id:'r1',pattern:'example.com/*',script:'nova-hosting-stg'}]}).length>0);
+ assert.ok(validateStagingRoutesResponse({success:true,result:[{id:'r1',pattern:'example.com/*',script:'nstg'}]}).length>0);
  assert.ok(validateStagingRoutesResponse({success:true,result:[{id:'r1'}]}).length>0);
  assert.ok(validateStagingRoutesResponse({success:true,result:{not:'an array'}}).length>0);
 });
@@ -55,13 +56,13 @@ test('Worker Domains API: zero custom domains passes',()=>{
  assert.deepEqual(validateStagingWorkerDomainsResponse({success:true,result:[],result_info:{page:1,per_page:100,count:0,total_count:0}}),{errors:[],totalPages:0,matchingDomains:0});
 });
 test('Worker Domains API: one enabled domain targeting nova-hosting-stg is allowed',()=>{
- const result=validateStagingWorkerDomainsResponse(workerDomainsPage([workerDomain('nova-hosting-stg','production')],1,1));
+ const result=validateStagingWorkerDomainsResponse(workerDomainsPage([workerDomain('nstg','production')],1,1));
  assert.equal(result.matchingDomains,1);
  assert.deepEqual(result.errors,[]);
 });
 test('Worker Domains API: multiple enabled Staging custom domains are allowed',()=>{
  const result=validateStagingWorkerDomainsResponse(workerDomainsPage([
-  workerDomain('nova-hosting-stg','production'),workerDomain('nova-hosting-stg','staging'),
+  workerDomain('nstg','production'),workerDomain('nstg','staging'),
  ],1,2));
  assert.equal(result.matchingDomains,2);
  assert.deepEqual(result.errors,[]);
@@ -71,13 +72,13 @@ test('Worker Domains API: validates every page and counts a match on a later pag
  const pageOne=validateStagingWorkerDomainsResponse(workerDomainsPage(first,1,51),1);
  assert.deepEqual(pageOne.errors,[]);
  assert.equal(pageOne.totalPages,2);
- const pageTwo=validateStagingWorkerDomainsResponse(workerDomainsPage([workerDomain('nova-hosting-stg','staging')],2,51),2);
+ const pageTwo=validateStagingWorkerDomainsResponse(workerDomainsPage([workerDomain('nstg','staging')],2,51),2);
  assert.equal(pageTwo.totalPages,2);
  assert.equal(pageTwo.matchingDomains,1);
  assert.deepEqual(pageTwo.errors,[]);
 });
 test('Worker Domains API: rejects disabled Staging custom domains',()=>{
- const disabled={...workerDomain('nova-hosting-stg','production'),enabled:false};
+ const disabled={...workerDomain('nstg','production'),enabled:false};
  const result=validateStagingWorkerDomainsResponse(workerDomainsPage([disabled],1,1));
  assert.equal(result.matchingDomains,1);
  assert.ok(result.errors.some(x=>/must be enabled/.test(x)));
@@ -99,7 +100,7 @@ test('Worker Domains API: HTTP 4xx and 5xx fail closed',()=>{
 test('Worker Domains API: malformed, unknown, and non-success schemas fail closed',()=>{
  assert.ok(validateStagingWorkerDomainsResponse({success:false,result:[],result_info:{page:1,per_page:50,count:0,total_count:0,total_pages:0}}).errors.length>0);
  assert.ok(validateStagingWorkerDomainsResponse({success:true,result:{not:'an array'},result_info:{page:1,per_page:50,count:0,total_count:0,total_pages:0}}).errors.length>0);
- assert.ok(validateStagingWorkerDomainsResponse(workerDomainsPage([{service:'nova-hosting-stg'}],1,1)).errors.length>0);
+ assert.ok(validateStagingWorkerDomainsResponse(workerDomainsPage([{service:'nstg'}],1,1)).errors.length>0);
  assert.ok(validateStagingWorkerDomainsResponse(workerDomainsPage([{...workerDomain(),enabled:'true'}],1,1)).errors.length>0);
 });
 

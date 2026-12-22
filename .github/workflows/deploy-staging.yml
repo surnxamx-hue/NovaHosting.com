@@ -260,7 +260,7 @@ jobs:
             printf '%s\n' \
               "## Staging version uploaded and verified" \
               "" \
-              "- Worker: nova-hosting-stg" \
+              "- Worker: nstg" \
               "- Version ID: $VERSION_ID" \
               "- Activation: $([ \"$CONFIRM_ACTIVATE\" = activate ] && echo performed || echo not performed)" \
               "- Migrations: not performed"

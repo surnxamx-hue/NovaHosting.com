@@ -1,6 +1,6 @@
 const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
 const apiToken = process.env.CLOUDFLARE_API_TOKEN;
-const workerName = 'nova-hosting-stg';
+const workerName = 'nstg';
 if (!accountId || !apiToken) throw new Error('Cloudflare Staging read-only runtime verification credentials are missing.');
 const apiBase = 'https://api.cloudflare.com/client/v4';
 async function get(path: string): Promise<unknown> {

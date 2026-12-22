@@ -12,7 +12,8 @@ export function validateStagingSubdomainResponse(payload: unknown): string[] {
     return ['Cloudflare subdomain GET response is missing enabled/previews_enabled fields.'];
   }
   const errors: string[] = [];
-  if (result.enabled !== false) errors.push('Staging workers.dev subdomain must be disabled.');
+  // Free staging may use workers.dev; Preview URLs must stay enabled for smoke tests.
+  if (typeof result.enabled !== 'boolean') errors.push('Staging workers.dev enabled flag must be a boolean.');
   if (result.previews_enabled !== true) errors.push('Staging Worker Preview URLs must remain enabled for the smoke test.');
   return errors;
 }
@@ -55,7 +56,7 @@ export function validateStagingZonesResponse(payload: unknown, expectedPage = 1)
   }
   return { errors: [], zones, totalPages };
 }
-export function validateStagingRoutesResponse(payload: unknown, workerName = 'nova-hosting-stg'): string[] {
+export function validateStagingRoutesResponse(payload: unknown, workerName = 'nstg'): string[] {
   const result = getResult(payload);
   if (!Array.isArray(result)) return ['Cloudflare Worker Routes GET response is missing result array.'];
   const errors: string[] = [];
@@ -69,7 +70,7 @@ export function validateStagingRoutesResponse(payload: unknown, workerName = 'no
       errors.push('Cloudflare Worker Routes GET response contains an invalid script field.');
       continue;
     }
-    if (route.script === workerName) errors.push('A Cloudflare route targets nova-hosting-stg; Staging policy requires no routes.');
+    if (route.script === workerName) errors.push('A Cloudflare route targets nstg; Staging policy requires no routes.');
   }
   return errors;
 }
@@ -86,7 +87,7 @@ export function validateStagingRouteCoverage(zones: unknown): string[] {
 export function validateStagingWorkerDomainsResponse(
   payload: unknown,
   expectedPage = 1,
-  workerName = 'nova-hosting-stg',
+  workerName = 'nstg',
 ): { errors: string[]; totalPages?: number; matchingDomains?: number } {
   const envelope = asRecord(payload);
   const result = getResult(payload);

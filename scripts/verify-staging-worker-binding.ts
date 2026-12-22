@@ -3,7 +3,7 @@ import { validateStagingWorkerVersionPayload } from '../src/lib/staging-worker-v
 const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
 const apiToken = process.env.CLOUDFLARE_API_TOKEN;
 const expectedAppUrl = process.env.STAGING_APP_URL;
-const workerName = 'nova-hosting-stg';
+const workerName = 'nstg';
 const versionId = process.argv[2];
 if (!accountId || !apiToken) throw new Error('Cloudflare Staging verification credentials are missing.');
 if (!expectedAppUrl) throw new Error('STAGING_APP_URL is required for uploaded Version verification.');

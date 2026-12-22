@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { validateStagingWorkerVersionPayload } from './staging-worker-version';
 type VersionBinding = { name: string; type: string; database_id?: string; text?: string };
-const appUrl = 'https://nova-hosting-stg.somwang4874.workers.dev';
+const appUrl = 'https://nstg.somwang4874.workers.dev';
 const baseBindings = (): VersionBinding[] => [
  {name:'DB',type:'d1',database_id:'c736292f-95c3-48c9-bcdd-afa891c416f8'},
  {name:'ASSETS',type:'assets'}, {name:'APP_URL',type:'plain_text',text:appUrl},
@@ -39,7 +39,7 @@ test('accepts custom domain APP_URL with stg label when it matches STAGING_APP_U
  assert.deepEqual(validateStagingWorkerVersionPayload(payload(b),custom),[]);
 });
 test('rejects invalid or mismatched APP_URL',()=>{
- for(const value of ['http://nova-hosting-stg.somwang4874.workers.dev','https://user:pass@nova-hosting-stg.somwang4874.workers.dev','https://nova-hosting-stg.somwang4874.workers.dev:443','https://nova-hosting-stg.somwang4874.workers.dev/path','https://nova-hosting-stg.somwang4874.workers.dev/','https://example.com']){
+ for(const value of ['http://nstg.somwang4874.workers.dev','https://user:pass@nstg.somwang4874.workers.dev','https://nstg.somwang4874.workers.dev:443','https://nstg.somwang4874.workers.dev/path','https://nstg.somwang4874.workers.dev/','https://example.com']){
   const b=baseBindings();b.find(x=>x.name==='APP_URL')!.text=value;assert.ok(validateStagingWorkerVersionPayload(payload(b),appUrl).some(x=>/APP_URL/.test(x)));
  }
 });

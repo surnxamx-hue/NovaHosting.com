@@ -7,7 +7,7 @@ import {
 } from './cloudflare-worker-api';
 
 const ACCOUNT = '1234567890abcdef1234567890abcdef';
-const WORKER = 'nova-hosting-stg';
+const WORKER = 'nstg';
 const VERSION = '18f97339-c287-4872-9bdd-e2135c07ec12';
 const STAGING_ID = 'c736292f-95c3-48c9-bcdd-afa891c416f8';
 

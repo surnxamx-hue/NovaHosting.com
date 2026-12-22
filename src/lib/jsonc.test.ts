@@ -21,7 +21,7 @@ test('parseJsonc supports full-line, inline, and block comments plus trailing co
   }`;
 
   const parsed = parseJsonc(input) as any;
-  assert.equal(parsed.name, 'nova-hosting-stg');
+  assert.equal(parsed.name, 'nstg');
   assert.deepEqual(parsed.urls, [
     'https://a.example/path',
     'http://b.example//double-slash',
@@ -53,6 +53,6 @@ test('parseJsonc parses the repository wrangler.jsonc without modifying it', () 
   const after = fs.readFileSync(configPath, 'utf8');
 
   assert.equal(parsed.name, 'nova-hosting');
-  assert.equal(parsed.env.staging.name, 'nova-hosting-stg');
+  assert.equal(parsed.env.staging.name, 'nstg');
   assert.equal(before, after, 'parsing must not rewrite wrangler.jsonc');
 });

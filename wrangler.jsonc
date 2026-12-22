@@ -49,8 +49,8 @@
   },
   "env": {
     "staging": {
-      "name": "nova-hosting-stg",
-      "workers_dev": false,
+      "name": "nstg",
+      "workers_dev": true,
       "vars": {
         "SUPABASE_S3_ENDPOINT": "https://yplqkaoyrontgfqbkhud.storage.supabase.co/storage/v1/s3",
         "SUPABASE_S3_REGION": "ap-northeast-1",

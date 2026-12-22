@@ -169,15 +169,15 @@ test('log mail is allowed only on the approved Staging Worker host, never on a p
   process.env.NODE_ENV = 'production';
   process.env.MAIL_PROVIDER = 'log';
   try {
-    process.env.APP_URL = 'https://nova-hosting-stg.somwang4874.workers.dev';
+    process.env.APP_URL = 'https://nstg.somwang4874.workers.dev';
     await createMailSender().send({ to: 'person@example.test', subject: 'Test', text: 'Not delivered' });
     for (const url of [
       'https://novahosting.example.com', 'https://novahosting.com', 'https://evil.workers.dev',
-      'http://nova-hosting-stg.somwang4874.workers.dev', '',
-      'https://nova-hosting-stg.evil.workers.dev',
-      'https://nova-hosting-stg.somwang4874.workers.dev.evil.com',
-      'https://nova-hosting-stg.somwang4874.workers.dev:8443',
-      'https://user@nova-hosting-stg.somwang4874.workers.dev',
+      'http://nstg.somwang4874.workers.dev', '',
+      'https://nstg.evil.workers.dev',
+      'https://nstg.somwang4874.workers.dev.evil.com',
+      'https://nstg.somwang4874.workers.dev:8443',
+      'https://user@nstg.somwang4874.workers.dev',
       'not a url',
     ]) {
       process.env.APP_URL = url;

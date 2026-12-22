@@ -138,7 +138,7 @@ jobs:
             printf '%s\n' \
               '## Staging Worker activated' \
               '' \
-              '- Worker: nova-hosting-stg' \
+              '- Worker: nstg' \
               "- Version ID: $VERSION_ID" \
               "- APP_URL: $STAGING_APP_URL" \
               '- Migrations: not performed' \

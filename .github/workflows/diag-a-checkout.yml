@@ -1,0 +1,16 @@
+name: Diagnostic A - Checkout Action
+
+on:
+  push:
+    branches:
+      - diag/actions-startup-check
+
+permissions:
+  contents: read
+
+jobs:
+  diagnostic-a:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: echo "diag-a checkout action completed"

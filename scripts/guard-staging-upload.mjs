@@ -121,9 +121,8 @@ export function validateStagingAppUrl(rawAppUrl) {
   const host = url.hostname.toLowerCase();
   const workersDev = host === 'nstg.novahost-6b5.workers.dev';
   const productionWorkersDev = /^nova-hosting\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.workers\.dev$/.test(host);
-  const customStaging = /(^|\.)(stg|staging)(\.|$)/.test(host);
-  if (productionWorkersDev || (!workersDev && !customStaging)) {
-    return ['Resolved APP_URL hostname must be nstg.<account>.workers.dev or a custom domain with a stg/staging label.'];
+  if (productionWorkersDev || !workersDev) {
+    return ['Resolved APP_URL hostname must be exactly nstg.novahost-6b5.workers.dev.'];
   }
   return [];
 }

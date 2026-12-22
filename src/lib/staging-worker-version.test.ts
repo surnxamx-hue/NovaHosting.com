@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { validateStagingWorkerVersionPayload } from './staging-worker-version';
 type VersionBinding = { name: string; type: string; database_id?: string; text?: string };
-const appUrl = 'https://nstg.somwang4874.workers.dev';
+const appUrl = 'https://nstg.novahost-6b5.workers.dev';
 const baseBindings = (): VersionBinding[] => [
  {name:'DB',type:'d1',database_id:'c736292f-95c3-48c9-bcdd-afa891c416f8'},
  {name:'ASSETS',type:'assets'}, {name:'APP_URL',type:'plain_text',text:appUrl},

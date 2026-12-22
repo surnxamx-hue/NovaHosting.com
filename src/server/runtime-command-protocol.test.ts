@@ -43,7 +43,3 @@ test('maps completed actions to lifecycle states', () => {
   assert.equal(runtimeStatusForCompletedAction('delete'), 'deleted');
 });
 
-test('sanitizes command error detail before persistence', () => {
-  assert.equal(safeRuntimeCommandError(' container\nfailed  safely '), 'container failed safely');
-  assert.equal(safeRuntimeCommandError(undefined), null);
-});

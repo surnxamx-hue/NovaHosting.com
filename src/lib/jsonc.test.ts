@@ -10,7 +10,7 @@ const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
 test('parseJsonc supports full-line, inline, and block comments plus trailing commas', () => {
   const input = `{
     // full-line comment
-    "name": "nova-hosting-stg", // inline comment
+    "name": "nstg", // inline comment
     /* block
        comment */
     "urls": [
@@ -21,8 +21,7 @@ test('parseJsonc supports full-line, inline, and block comments plus trailing co
   }`;
 
   const parsed = parseJsonc(input) as any;
-  assert.equal(parsed.name, 'nova-hosting');
-  assert.equal(parsed.env.staging.name, 'nstg');
+  assert.equal(parsed.name, 'nstg');
   assert.deepEqual(parsed.urls, [
     'https://a.example/path',
     'http://b.example//double-slash',

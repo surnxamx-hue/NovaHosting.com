@@ -611,7 +611,21 @@ export function initSchemaAndSeed(): void {
     CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
   `);
 
+  // Identifier allowlist only — never pass user-controlled table/column names here.
+  const ENSURE_COLUMN_TABLES = new Set([
+    'database_users',
+    'ssl_certificates',
+    'backups',
+    'provisioning_jobs',
+    'server_nodes',
+  ]);
   const ensureColumn = (table: string, col: string, ddl: string) => {
+    if (!ENSURE_COLUMN_TABLES.has(table)) {
+      throw new Error(`ensureColumn refused non-allowlisted table: ${table}`);
+    }
+    if (!/^[a-z_][a-z0-9_]*$/i.test(col)) {
+      throw new Error(`ensureColumn refused invalid column identifier: ${col}`);
+    }
     const cols = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
     if (!cols.some((c) => c.name === col)) {
       db.exec(`ALTER TABLE ${table} ADD COLUMN ${ddl}`);

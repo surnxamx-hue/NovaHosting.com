@@ -11,11 +11,23 @@ const ALLOWED_EXTENSIONS = new Set([
 const BLOCKED_FILENAMES = new Set(['.ssh', 'authorized_keys', 'id_rsa', 'id_ed25519', 'shadow', 'passwd']);
 
 export function resolveSafeTenantPath(baseDir: string, requestedRelPath: string): string {
+  if (typeof requestedRelPath !== 'string') {
+    throw new Error('Invalid path type.');
+  }
   if (requestedRelPath.includes('\0')) {
     throw new Error('Invalid null byte in path.');
   }
+  // Reject Windows drive-letter and UNC forms before resolve.
+  const slashNormalized = requestedRelPath.replaceAll('\\', '/');
+  if (/^[a-zA-Z]:/.test(slashNormalized) || slashNormalized.startsWith('//')) {
+    throw new Error('Absolute paths are not allowed inside tenant sandbox.');
+  }
   const resolvedBase = path.resolve(baseDir);
-  const cleaned = requestedRelPath.replaceAll('\\', '/').replace(/^\/+/, '');
+  const cleaned = slashNormalized.replace(/^\/+/, '');
+  // Reject encoded parent-directory sequences that might appear in poorly decoded clients.
+  if (/(^|\/)\.\.(%2f|%5c|\/|$)/i.test(cleaned) || /(%2e){2}/i.test(cleaned)) {
+    throw new Error('Path traversal denied: encoded parent segment.');
+  }
   const candidate = path.resolve(resolvedBase, cleaned || '.');
 
   if (candidate !== resolvedBase && !candidate.startsWith(resolvedBase + path.sep)) {

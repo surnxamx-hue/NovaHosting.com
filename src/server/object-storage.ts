@@ -46,22 +46,45 @@ export function getObjectBucket(): ObjectBucketBinding | null {
   return bucketBinding;
 }
 
-export function tenantObjectKey(accountCode: string, relativePath = ''): string {
+/** Tenant account codes used as storage key segments must be simple identifiers. */
+export function assertSafeTenantAccountCode(accountCode: string): string {
+  const code = String(accountCode ?? '').trim();
+  if (!code || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(code)) {
+    throw new Error('Invalid tenant account code for storage key.');
+  }
+  return code;
+}
+
+/**
+ * Normalize a user-supplied relative path for object-storage keys.
+ * Rejects null bytes, absolute paths, Windows drive letters, and `..` segments.
+ */
+export function normalizeRelativeStoragePath(relativePath = ''): string {
+  if (relativePath.includes('\0')) {
+    throw new Error('Invalid null byte in path.');
+  }
   const normalized = relativePath.replaceAll('\\', '/').replace(/^\/+/, '');
+  if (/^[a-zA-Z]:/.test(normalized)) {
+    throw new Error('Absolute Windows paths are not allowed.');
+  }
   const parts = normalized.split('/').filter((part) => part && part !== '.');
   if (parts.some((part) => part === '..')) {
     throw new Error('Path traversal is not allowed.');
   }
-  return `tenants/${accountCode}/public_html/${parts.join('/')}`;
+  return parts.join('/');
+}
+
+export function tenantObjectKey(accountCode: string, relativePath = ''): string {
+  const code = assertSafeTenantAccountCode(accountCode);
+  const normalized = normalizeRelativeStoragePath(relativePath);
+  return normalized
+    ? `tenants/${code}/public_html/${normalized}`
+    : `tenants/${code}/public_html/`;
 }
 
 export function systemObjectKey(relativePath: string): string {
-  const normalized = relativePath.replaceAll('\\', '/').replace(/^\/+/, '');
-  const parts = normalized.split('/').filter((part) => part && part !== '.');
-  if (parts.some((part) => part === '..')) {
-    throw new Error('Path traversal is not allowed.');
-  }
-  return `system/${parts.join('/')}`;
+  const normalized = normalizeRelativeStoragePath(relativePath);
+  return normalized ? `system/${normalized}` : 'system/';
 }
 
 export function tenantFolderPrefix(accountCode: string, relativePath = ''): string {

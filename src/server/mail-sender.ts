@@ -1,3 +1,4 @@
+import { STAGING_WORKERS_DEV_HOST } from '../lib/staging-config';
 import { getRuntimeVariable } from './d1-runtime';
 
 export interface MailMessage {
@@ -30,7 +31,8 @@ function isProduction(): boolean {
 // The Worker always runs with NODE_ENV=production, so "log" delivery is allowed only when
 // APP_URL is exactly the approved Staging workers.dev host (pinned to our account).
 // A real production domain can never match.
-const APPROVED_STAGING_HOST = 'nstg.novahost-6b5.workers.dev';
+// Single source of truth: STAGING_WORKERS_DEV_HOST in src/lib/staging-config.ts
+const APPROVED_STAGING_HOST = STAGING_WORKERS_DEV_HOST;
 function isApprovedStagingApp(): boolean {
   const appUrl = env('APP_URL');
   if (!appUrl) return false;

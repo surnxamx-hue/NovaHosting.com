@@ -29,6 +29,10 @@ test('resolveSafeTenantPath confines paths and blocks traversal + symlinks', () 
     assert.throws(() => resolveSafeTenantPath(base, '../acct-2/secret.txt'));
     assert.throws(() => resolveSafeTenantPath(base, 'public_html/\0evil.txt'));
     assert.throws(() => resolveSafeTenantPath(base, 'public_html/id_ed25519'));
+    assert.throws(() => resolveSafeTenantPath(base, 'C:\\Windows\\system32\\drivers'));
+    assert.throws(() => resolveSafeTenantPath(base, 'public_html\\..\\..\\outside.txt'));
+    assert.throws(() => resolveSafeTenantPath(base, 'public_html/%2e%2e/secret.txt'));
+    assert.throws(() => resolveSafeTenantPath(base, 'public_html/%2e%2e%2fsecret.txt'));
 
     const outsideTarget = path.join(os.tmpdir(), 'nova-outside-target.txt');
     fs.writeFileSync(outsideTarget, 'secret', 'utf8');

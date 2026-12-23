@@ -1,0 +1,66 @@
+# Phase 17D-A2 — DNS isolation reproduction (test-only, windows-latest)
+name: Nova Phase 17D-A2 DNS Isolation Reproduction
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [phase17d-a2/dns-isolation-reproduction]
+    paths:
+      - 'src/server/phase17d-a2-dns-isolation-reproduction.integration.test.ts'
+      - '.github/workflows/nova-phase17d-a2-dns-reproduction.yml'
+
+concurrency:
+  group: nova-phase17d-a2-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  windows-dns-reproduction:
+    name: Windows DNS isolation reproduction
+    runs-on: windows-latest
+    timeout-minutes: 40
+    if: github.ref == 'refs/heads/phase17d-a2/dns-isolation-reproduction'
+
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Install dependencies
+        shell: pwsh
+        run: npm ci --legacy-peer-deps
+
+      - name: Phase 17D-A2 DNS reproduction
+        shell: pwsh
+        run: npx --no-install tsx --test src/server/phase17d-a2-dns-isolation-reproduction.integration.test.ts
+
+      - name: Phase 17C suite (unchanged)
+        shell: pwsh
+        run: npx --no-install tsx --test src/server/phase17c-authorization-coverage.integration.test.ts
+
+      - name: Phase 17B regression
+        shell: pwsh
+        run: npx --no-install tsx --test src/server/full-api-authorization.integration.test.ts
+
+      - name: Phase 16F regression
+        shell: pwsh
+        run: npx --no-install tsx --test src/server/tenant-isolation.integration.test.ts
+
+      - name: Full test suite
+        shell: pwsh
+        run: npm test
+
+      - name: Lint
+        shell: pwsh
+        run: npm run lint
+
+      - name: Build
+        shell: pwsh
+        env:
+          NODE_ENV: production
+        run: npm run build

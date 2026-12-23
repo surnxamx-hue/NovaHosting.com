@@ -88,7 +88,7 @@ jobs:
           node --input-type=module <<'NODE'
           const account = process.env.CLOUDFLARE_ACCOUNT_ID;
           const token = process.env.CLOUDFLARE_API_TOKEN;
-          const base = process.env.STAGING_APP_URL?.replace(/\\/$/, '');
+          const base = process.env.STAGING_APP_URL?.replace(/\/$/, '');
           const target = process.env.VERSION_ID;
           const worker = 'nstg';
           if (!account || !token || !base || !target) throw new Error('Required Staging configuration is missing');

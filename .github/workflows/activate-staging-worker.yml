@@ -28,46 +28,36 @@ permissions:
 
 jobs:
   activate-staging:
-    name: Activate verified Staging Worker version
+    name: Activate verified Staging Worker version with automatic rollback
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: staging
 
     steps:
-      - name: Confirm staging + activate gates
+      - name: Confirm Staging-only activation inputs
         env:
           CONFIRM_STAGING: ${{ github.event.inputs.confirm_staging }}
           CONFIRM_ACTIVATE: ${{ github.event.inputs.confirm_activate }}
-          VERSION_ID: ${{ github.event.inputs.version_id }}
+          VERSION_ID_INPUT: ${{ github.event.inputs.version_id }}
           CURRENT_REF: ${{ github.ref }}
         run: |
           set -euo pipefail
-          [ "$CONFIRM_STAGING" = "staging" ] || {
-            echo "Refusing: confirm_staging must be exactly staging"
+          [ "$CONFIRM_STAGING" = "staging" ] || { echo "Refusing: confirm_staging must be exactly staging"; exit 1; }
+          [ "$CONFIRM_ACTIVATE" = "activate" ] || { echo "Refusing: confirm_activate must be exactly activate"; exit 1; }
+          [ "$CURRENT_REF" = "refs/heads/staging" ] || { echo "Refusing: workflow must run from refs/heads/staging"; exit 1; }
+          VERSION_ID="$(printf '%s' "${VERSION_ID_INPUT:-}" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
+          [[ "$VERSION_ID" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]] || {
+            echo "Refusing: version_id must be a valid UUID after whitespace normalization"
             exit 1
           }
-          [ "$CONFIRM_ACTIVATE" = "activate" ] || {
-            echo "Refusing: confirm_activate must be exactly activate"
-            exit 1
-          }
-          [ "$CURRENT_REF" = "refs/heads/staging" ] || {
-            echo "Refusing: must run from refs/heads/staging (got $CURRENT_REF)"
-            exit 1
-          }
-          echo "$VERSION_ID" | grep -Eq '^[0-9a-fA-F-]{8,}$' || {
-            echo "Refusing: version_id format invalid"
-            exit 1
-          }
+          echo "VERSION_ID=$VERSION_ID" >> "$GITHUB_ENV"
 
       - name: Require Staging Account ID
         env:
           CF_ACCOUNT_ID_STAGING: ${{ vars.CLOUDFLARE_ACCOUNT_ID_STAGING }}
         run: |
           set -euo pipefail
-          if [ -z "${CF_ACCOUNT_ID_STAGING:-}" ]; then
-            echo "Missing vars.CLOUDFLARE_ACCOUNT_ID_STAGING"
-            exit 1
-          fi
+          [ -n "${CF_ACCOUNT_ID_STAGING:-}" ] || { echo "Missing vars.CLOUDFLARE_ACCOUNT_ID_STAGING"; exit 1; }
 
       - name: Checkout staging (actions/checkout v4.2.2)
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -79,68 +69,150 @@ jobs:
           cache: npm
 
       - name: Install dependencies
-        run: npm install --legacy-peer-deps
+        run: npm ci
 
       - name: Validate Staging configuration
         env:
           STAGING_APP_URL: ${{ vars.STAGING_APP_URL }}
         run: npx tsx scripts/validate-staging-config.ts
 
-      - name: Activate version on nova-hosting-stg
+      - name: Activate, health-check, and automatically rollback on failure
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_STAGING }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID_STAGING }}
-          VERSION_ID: ${{ github.event.inputs.version_id }}
-        run: |
-          set -euo pipefail
-          npx tsx scripts/activate-staging-worker-version.ts "$VERSION_ID"
-
-      - name: HTTP health check (staging URL only)
-        env:
           STAGING_APP_URL: ${{ vars.STAGING_APP_URL }}
+        shell: bash
         run: |
           set -euo pipefail
-          node --input-type=module -e "
-            const base = process.env.STAGING_APP_URL?.replace(/\/$/, '');
-            if (!base) throw new Error('STAGING_APP_URL missing');
-            const host = new URL(base).hostname;
-            if (!host.includes('stg') && !host.includes('staging')) {
-              throw new Error('Refusing non-staging STAGING_APP_URL host: ' + host);
-            }
-            if (host === 'nova-hosting.novahost-6b5.workers.dev') {
-              throw new Error('Refusing production host');
-            }
-            const res = await fetch(base + '/api/health', {
-              headers: { Accept: 'application/json', 'User-Agent': 'nova-activate-staging-health' },
-              redirect: 'manual',
-            });
-            if (res.status === 302 || res.status === 401) {
-              console.log('Health endpoint reachable (Access gate HTTP ' + res.status + '); activation accepted.');
-              process.exit(0);
-            }
-            const text = await res.text();
-            if (res.status !== 200) {
-              throw new Error('Health HTTP ' + res.status + ': ' + text.slice(0, 200));
-            }
-            const body = JSON.parse(text);
-            if (body.status !== 'healthy') {
-              throw new Error('Unexpected health payload status: ' + body.status);
-            }
-            console.log('Health OK', JSON.stringify({ status: body.status }));
-          "
+          node --input-type=module <<'NODE'
+          const account = process.env.CLOUDFLARE_ACCOUNT_ID;
+          const token = process.env.CLOUDFLARE_API_TOKEN;
+          const base = process.env.STAGING_APP_URL?.replace(/\/$/, '');
+          const target = process.env.VERSION_ID;
+          const worker = 'nstg';
+          if (!account || !token || !base || !target) throw new Error('Required Staging configuration is missing');
+          const parsed = new URL(base);
+          if (parsed.protocol !== 'https:' || parsed.hostname !== 'nstg.novahost-6b5.workers.dev') {
+            throw new Error('Refusing: STAGING_APP_URL is not the approved Staging workers.dev host');
+          }
+          const api = 'https://api.cloudflare.com/client/v4/accounts/' + account + '/workers/scripts/' + worker + '/deployments';
+          const headers = { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json', Accept: 'application/json' };
+          let rollbackVersion = null;
+          let activationAttempted = false;
+          let committed = false;
+          let interrupted = false;
+          process.on('SIGINT', () => { interrupted = true; });
+          process.on('SIGTERM', () => { interrupted = true; });
 
-      - name: Summary
+          async function cloudflare(method, body) {
+            const response = await fetch(api, {
+              method, headers,
+              ...(body ? { body: JSON.stringify(body) } : {}),
+              signal: AbortSignal.timeout(20000),
+            });
+            const raw = await response.text();
+            let data;
+            try { data = JSON.parse(raw); }
+            catch { throw new Error('Cloudflare API returned non-JSON HTTP ' + response.status); }
+            if (!response.ok || data.success !== true) {
+              const messages = (data.errors || []).map(x => x.message).filter(Boolean).join('; ');
+              throw new Error('Cloudflare API HTTP ' + response.status + ': ' + (messages || 'request failed'));
+            }
+            return data.result;
+          }
+
+          async function activeVersion() {
+            const result = await cloudflare('GET');
+            const deployments = Array.isArray(result?.deployments) ? result.deployments : [];
+            for (const deployment of deployments) {
+              const versions = Array.isArray(deployment?.versions) ? deployment.versions : [];
+              const full = versions.find(v => Number(v?.percentage) === 100);
+              if (full?.version_id) return full.version_id;
+            }
+            throw new Error('Could not identify the active 100% Staging Version from Cloudflare deployments');
+          }
+
+          async function deploy(version) {
+            await cloudflare('POST', {
+              strategy: 'percentage',
+              versions: [{ version_id: version, percentage: 100 }],
+            });
+          }
+
+          async function checkJson(path, validate) {
+            const response = await fetch(base + path, {
+              headers: { Accept: 'application/json', 'Cache-Control': 'no-cache' },
+              redirect: 'error',
+              signal: AbortSignal.timeout(15000),
+            });
+            const raw = await response.text();
+            if (response.status !== 200) {
+              throw new Error(path + ': expected HTTP 200, received ' + response.status + '; body=' + raw.slice(0, 300));
+            }
+            let body;
+            try { body = JSON.parse(raw); }
+            catch { throw new Error(path + ': response was not valid JSON'); }
+            validate(body);
+            console.log('PASS ' + path + ': HTTP 200 and JSON content valid');
+          }
+
+          try {
+            rollbackVersion = await activeVersion();
+            if (rollbackVersion === target) {
+              console.log('Requested Version is already active; running health checks without changing routing.');
+            } else {
+              activationAttempted = true;
+              await deploy(target);
+            }
+            const activeAfterActivation = await activeVersion();
+            if (activeAfterActivation !== target) {
+              throw new Error('Cloudflare does not report the requested Version active at 100%');
+            }
+            console.log('Target Version active at 100%: ' + target);
+            await checkJson('/api/health', body => {
+              if (body?.status !== 'healthy') throw new Error('/api/health JSON status must be healthy');
+            });
+            await checkJson('/api/plans', body => {
+              if (!Array.isArray(body?.plans) || body.plans.length < 1) {
+                throw new Error('/api/plans JSON must contain a non-empty plans array');
+              }
+            });
+            const activeAfterChecks = await activeVersion();
+            if (activeAfterChecks !== target) throw new Error('Active Staging Version changed during health checks');
+            if (interrupted) throw new Error('Workflow interrupted during activation or health checks');
+            committed = true;
+            console.log('PASS: requested Staging Version is active at 100% and both HTTP checks passed.');
+          } finally {
+            if (activationAttempted && !committed && rollbackVersion) {
+              console.error('Attempting automatic Staging rollback to the previously active Version ' + rollbackVersion + '...');
+              try {
+                await deploy(rollbackVersion);
+                const restored = await activeVersion();
+                if (restored !== rollbackVersion) {
+                  throw new Error('Cloudflare does not report the previous Version active after rollback');
+                }
+                console.log('ROLLBACK PASS: Staging restored to ' + rollbackVersion);
+              } catch (error) {
+                console.error('ROLLBACK FAILED: ' + (error instanceof Error ? error.message : String(error)));
+                process.exitCode = 1;
+              }
+            }
+          }
+          if (!committed) throw new Error('Activation/health checks did not pass; automatic rollback was attempted when activation had started.');
+          NODE
+
+      - name: Activation summary
+        if: always()
         env:
-          VERSION_ID: ${{ github.event.inputs.version_id }}
           STAGING_APP_URL: ${{ vars.STAGING_APP_URL }}
         run: |
           {
-            printf '%s\n' \
-              '## Staging Worker activated' \
-              '' \
-              '- Worker: nstg' \
-              "- Version ID: $VERSION_ID" \
-              "- APP_URL: $STAGING_APP_URL" \
-              '- Migrations: not performed' \
-              '- Production: not touched'
+            echo "## Staging Worker activation"
+            echo
+            echo "- Worker: nstg"
+            echo "- Requested Version ID: ${VERSION_ID:-not validated}"
+            echo "- APP_URL: $STAGING_APP_URL"
+            echo "- Rollback: automatic to the previously active Version if activation or checks fail"
+            echo "- Migrations: not performed"
+            echo "- Production: not touched"
           } >> "$GITHUB_STEP_SUMMARY"

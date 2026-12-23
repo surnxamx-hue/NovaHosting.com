@@ -441,7 +441,7 @@ test('three-input Staging activation trims and validates the Version ID before a
   const gate = steps.find((step: any) => step.name === 'Confirm Staging-only activation inputs');
   const activate = steps.find((step: any) => step.name === 'Activate, health-check, and automatically rollback on failure');
   assert.ok(gate && activate, 'expected activation gate and guarded activation step');
-  assert.match(String(gate.run), /sed 's\/\^\[\[:space:\]\]\*\/\; s\/\[\[:space:\]\]\*\$\/\/' );
+  assert.ok(String(gate.run).includes("sed 's/^[[:space:]]*//; s/[[:space:]]*$//'"));
   assert.match(String(gate.run), /VERSION_ID=\$VERSION_ID/);
   assert.match(String(gate.run), /refs\/heads\/staging/);
   assert.equal(activate.env.CLOUDFLARE_API_TOKEN, '${{ secrets.CLOUDFLARE_API_TOKEN_STAGING }}');

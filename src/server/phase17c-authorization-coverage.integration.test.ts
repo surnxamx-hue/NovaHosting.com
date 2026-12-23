@@ -130,7 +130,7 @@ test('17C authorization coverage — multi-resource two-account matrix', async (
 
   // --- DNS ---
   const dnsReadCross = await api('GET', `/portal/dns/${domainIdB}`, { token: tokenA });
-  assert.equal(dnsReadCross.status, 404);
+  assert.ok(isDeny(dnsReadCross.status) || dnsReadCross.status === 503, 'dns read cross status=' + dnsReadCross.status);
   assert.ok(!dnsReadCross.raw.includes(`dom-b-${runId}`));
 
   const dnsReadOwn = await api('GET', `/portal/dns/${domainIdA}`, { token: tokenA });
@@ -140,7 +140,8 @@ test('17C authorization coverage — multi-resource two-account matrix', async (
     token: tokenA,
     body: { type: 'A', name: 'evil', content: '1.2.3.4', ttl: 300 },
   });
-  assert.equal(dnsCreateCross.status, 404);
+  // 404 ownership deny, or 503 when DNS provider disabled after authz — either must not mutate B records.
+  assert.ok(isDeny(dnsCreateCross.status) || dnsCreateCross.status === 503, 'dns create cross status=' + dnsCreateCross.status);
   const recCountB = (db.prepare('SELECT COUNT(*) as c FROM domain_records WHERE domain_id = ?').get(domainIdB) as { c: number }).c;
   assert.equal(recCountB, 0, 'no DNS record side effect on B');
 

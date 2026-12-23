@@ -88,6 +88,9 @@ test('P0: workflow supports isolated Upload and existing-Version Activate modes 
   assert.ok(activateText.includes('result?.deployments'));
   assert.ok(activateText.includes('Array.isArray(result?.deployments)'));
   assert.ok(activateText.includes('deploy(rollback)'));
+  assert.match(activateText, /VERSION_ID=.*sed 's\/\^\[\[:space:\]\]\*\/\; s\/\[\[:space:\]\]\*\$\/\/'/);
+  assert.match(activateText, /ROLLBACK_VERSION_ID=.*sed 's\/\^\[\[:space:\]\]\*\/\; s\/\[\[:space:\]\]\*\$\/\/'/);
+  assert.match(activateText, /echo "VERSION_ID=\$VERSION_ID"[^]*echo "ROLLBACK_VERSION_ID=\$ROLLBACK_VERSION_ID"/);
   assert.ok(activateText.includes('/api/health'));
   assert.ok(activateText.includes('/api/plans'));
   assert.match(activateText, /no upload performed/);

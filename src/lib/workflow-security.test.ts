@@ -415,3 +415,55 @@ test('Staging upload workflows run the GET-only runtime verifier after upload an
   const previewSmoke = previewSteps.findIndex((step: any) => step.name === 'Live Cloudflare Access-protected Worker Preview smoke tests (GET only)');
   assert.ok(previewUpload >= 0 && previewRuntime > previewUpload && previewSmoke > previewRuntime);
 });
+
+
+const activateStagingWorkflowPath = path.join(repoRoot, '.github', 'workflows', 'activate-staging-worker.yml');
+
+test('three-input Staging activation workflow is manual-only and retains the exact UI fields', () => {
+  const doc = parse(fs.readFileSync(activateStagingWorkflowPath, 'utf8'));
+  const triggers = getTriggers(doc);
+  assert.ok(triggers, 'activation workflow must define a trigger');
+  assert.deepEqual(Object.keys(triggers), ['workflow_dispatch']);
+  assert.deepEqual(Object.keys(triggers.workflow_dispatch.inputs), [
+    'confirm_staging',
+    'version_id',
+    'confirm_activate',
+  ]);
+  for (const key of ['confirm_staging', 'version_id', 'confirm_activate']) {
+    assert.equal(triggers.workflow_dispatch.inputs[key].required, true);
+    assert.equal(triggers.workflow_dispatch.inputs[key].default, '');
+  }
+});
+
+test('three-input Staging activation trims and validates the Version ID before any Cloudflare mutation', () => {
+  const doc = parse(fs.readFileSync(activateStagingWorkflowPath, 'utf8'));
+  const steps = getSteps(doc);
+  const gate = steps.find((step: any) => step.name === 'Confirm Staging-only activation inputs');
+  const activate = steps.find((step: any) => step.name === 'Activate, health-check, and automatically rollback on failure');
+  assert.ok(gate && activate, 'expected activation gate and guarded activation step');
+  assert.match(String(gate.run), /sed 's\/\^\[\[:space:\]\]\*\/\; s\/\[\[:space:\]\]\*\$\/\/' );
+  assert.match(String(gate.run), /VERSION_ID=\$VERSION_ID/);
+  assert.match(String(gate.run), /refs\/heads\/staging/);
+  assert.equal(activate.env.CLOUDFLARE_API_TOKEN, '${{ secrets.CLOUDFLARE_API_TOKEN_STAGING }}');
+  assert.equal(activate.env.CLOUDFLARE_ACCOUNT_ID, '${{ vars.CLOUDFLARE_ACCOUNT_ID_STAGING }}');
+  assert.match(String(activate.run), /const worker = 'nstg'/);
+  assert.match(String(activate.run), /nstg\.novahost-6b5\.workers\.dev/);
+  assert.match(String(activate.run), /rollbackVersion = await activeVersion\(\)/);
+  assert.match(String(activate.run), /await deploy\(rollbackVersion\)/);
+  assert.match(String(activate.run), /ROLLBACK PASS/);
+  assert.match(String(activate.run), /\/api\/health/);
+  assert.match(String(activate.run), /\/api\/plans/);
+  assert.match(String(activate.run), /method, headers/);
+  assert.match(String(activate.run), /strategy: 'percentage'/);
+  assert.doesNotMatch(String(activate.run), /d1 migrations apply|wrangler deploy|workers\/scripts\/nova-hosting\//i);
+});
+
+test('three-input Staging activation has no Production credentials or automatic deployment triggers', () => {
+  const doc = parse(fs.readFileSync(activateStagingWorkflowPath, 'utf8'));
+  assert.equal(doc.jobs['activate-staging'].environment, 'staging');
+  const steps = getSteps(doc);
+  const scripts = steps.map((step: any) => typeof step.run === 'string' ? step.run : '').join('\n');
+  assert.doesNotMatch(scripts, /CLOUDFLARE_API_TOKEN_PRODUCTION|nova-hosting\.novahost-6b5\.workers\.dev/);
+  assert.doesNotMatch(scripts, /d1 migrations apply|wrangler deploy/i);
+  assert.ok(steps.some((step: any) => step.name === 'Activation summary' && step.if === 'always()'));
+});

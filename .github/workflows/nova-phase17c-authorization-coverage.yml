@@ -1,0 +1,72 @@
+# Phase 17C — Authorization coverage completion (Windows, local-only tests)
+name: Nova Phase 17C Authorization Coverage
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [phase17c/authorization-coverage-completion]
+    paths:
+      - 'src/server/phase17c-authorization-coverage.integration.test.ts'
+      - 'src/server/full-api-authorization.integration.test.ts'
+      - 'src/server/tenant-isolation.integration.test.ts'
+      - '.github/workflows/nova-phase17c-authorization-coverage.yml'
+
+concurrency:
+  group: nova-phase17c-auth-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  windows-auth-coverage:
+    name: Windows authorization coverage
+    runs-on: windows-latest
+    timeout-minutes: 40
+    if: github.ref == 'refs/heads/phase17c/authorization-coverage-completion'
+
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Install dependencies
+        shell: pwsh
+        run: npm ci --legacy-peer-deps
+
+      - name: Phase 17C coverage suite
+        shell: pwsh
+        run: npx --no-install tsx --test src/server/phase17c-authorization-coverage.integration.test.ts
+
+      - name: Phase 17B regression
+        shell: pwsh
+        run: npx --no-install tsx --test src/server/full-api-authorization.integration.test.ts
+
+      - name: Phase 16F regression
+        shell: pwsh
+        run: npx --no-install tsx --test src/server/tenant-isolation.integration.test.ts
+
+      - name: Security unit tests
+        shell: pwsh
+        run: |
+          npx --no-install tsx --test `
+            src/lib/security.test.ts `
+            src/server/object-storage-path.test.ts `
+            src/server/security/ownership.test.ts
+
+      - name: Full test suite
+        shell: pwsh
+        run: npm test
+
+      - name: Lint
+        shell: pwsh
+        run: npm run lint
+
+      - name: Build
+        shell: pwsh
+        env:
+          NODE_ENV: production
+        run: npm run build

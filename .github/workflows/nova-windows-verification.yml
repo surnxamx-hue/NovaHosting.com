@@ -1,0 +1,95 @@
+# Phase 15 — Windows cloud verification (read-only CI)
+# Local working-tree file. Does NOT run on GitHub until committed+pushed with approval.
+name: Nova Windows Verification
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_staging:
+        description: "Type staging to confirm target branch scope"
+        required: true
+        default: ""
+        type: string
+
+concurrency:
+  group: nova-windows-verification-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  windows-verify:
+    name: Windows security + test + build
+    runs-on: windows-latest
+    timeout-minutes: 30
+    if: github.ref == 'refs/heads/staging'
+
+    steps:
+      - name: Confirm staging gate
+        env:
+          CONFIRM: ${{ github.event.inputs.confirm_staging }}
+        shell: pwsh
+        run: |
+          if ($env:CONFIRM -ne "staging") {
+            Write-Error "Refusing: confirm_staging must be exactly 'staging'"
+            exit 1
+          }
+
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Environment report
+        shell: pwsh
+        run: |
+          Write-Host "OS:" (Get-CimInstance Win32_OperatingSystem).Caption
+          node -v
+          npm -v
+          git --version
+
+      - name: Install dependencies
+        shell: pwsh
+        run: npm ci --legacy-peer-deps
+
+      - name: Security unit tests (committed tree)
+        shell: pwsh
+        run: |
+          npx tsx --version
+          # Committed baseline always has security.test.ts.
+          # Optional Phase 12 paths run only when present on the checked-out commit.
+          $files = New-Object System.Collections.Generic.List[string]
+          [void]$files.Add('src/lib/security.test.ts')
+          if (Test-Path 'src/server/object-storage-path.test.ts') { [void]$files.Add('src/server/object-storage-path.test.ts') }
+          if (Test-Path 'src/server/security/ownership.test.ts') { [void]$files.Add('src/server/security/ownership.test.ts') }
+          npx tsx --test @($files.ToArray())
+
+      - name: Full test suite
+        shell: pwsh
+        run: npm test
+
+      - name: Lint / typecheck
+        shell: pwsh
+        run: npm run lint
+
+      - name: Production build
+        shell: pwsh
+        env:
+          NODE_ENV: production
+        run: npm run build
+
+      - name: Upload non-secret package manifests only
+        if: always()
+        uses: actions/upload-artifact@4cec3d8aa04e39d1ff479979fe2f38d64c7d9b5a # v4.6.1
+        with:
+          name: nova-phase16a-windows-verification
+          retention-days: 14
+          path: |
+            package.json
+            package-lock.json
+          if-no-files-found: warn

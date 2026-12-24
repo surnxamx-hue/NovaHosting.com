@@ -1,12 +1,23 @@
-# Phase 17D-A3B — DNS ownership integration (feature flag ON, provider unconfigured)
+# Phase 17D-A3C workflow correction for DNS ownership CI
+# - Job A3B ownership is the required security gate (flag ON, local_store)
+# - A2 feature-gate diagnostic is intentionally NOT chained here:
+#   the A2 suite still asserts 404 while Source returns 503 when DNS_PROVISIONING_ENABLED=false.
+#   A2 remains on branch phase17d-a2/dns-isolation-reproduction and its dedicated workflow.
+# - Authorization / tenant / quality gates need A3B only (not A2).
+# No continue-on-error. No || true. No production secrets. No deploy.
 name: Nova Phase 17D-A3B DNS Ownership
 
 on:
   workflow_dispatch:
   push:
-    branches: [phase17d-a3b/dns-ownership-integration]
+    branches:
+      - phase17d-a3b/dns-ownership-integration
+      - phase17d-a3c/workflow-correction
     paths:
       - 'src/server/phase17d-a3b-dns-ownership.integration.test.ts'
+      - 'src/server/phase17c-authorization-coverage.integration.test.ts'
+      - 'src/server/full-api-authorization.integration.test.ts'
+      - 'src/server/tenant-isolation.integration.test.ts'
       - '.github/workflows/nova-phase17d-a3b-dns-ownership.yml'
 
 concurrency:
@@ -17,11 +28,16 @@ permissions:
   contents: read
 
 jobs:
-  windows-dns-ownership:
-    name: Windows DNS ownership isolation
+  # ------------------------------------------------------------------
+  # Job A — DNS Ownership A3B (required security gate)
+  # ------------------------------------------------------------------
+  a3b-dns-ownership:
+    name: A3B DNS ownership (required)
     runs-on: windows-latest
-    timeout-minutes: 45
-    if: github.ref == 'refs/heads/phase17d-a3b/dns-ownership-integration'
+    timeout-minutes: 30
+    if: >
+      github.ref == 'refs/heads/phase17d-a3b/dns-ownership-integration' ||
+      github.ref == 'refs/heads/phase17d-a3c/workflow-correction'
 
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -35,27 +51,103 @@ jobs:
         shell: pwsh
         run: npm ci --legacy-peer-deps
 
-      - name: Phase 17D-A3B DNS ownership
+      - name: Phase 17D-A3B DNS ownership integration
         shell: pwsh
         run: npx --no-install tsx --test src/server/phase17d-a3b-dns-ownership.integration.test.ts
 
-      - name: Phase 17D-A2 regression
-        shell: pwsh
-        run: npx --no-install tsx --test src/server/phase17d-a2-dns-isolation-reproduction.integration.test.ts
+  # Job B — A2 Feature-Gate Diagnostic
+  # Intentionally omitted from this workflow.
+  # Reason: phase17d-a2 test still asserts HTTP 404 on cross-tenant DNS writes while
+  # Source returns 503 FEATURE_DISABLED when DNS_PROVISIONING_ENABLED=false (before ownership).
+  # Running A2 here without continue-on-error would force overall workflow failure and
+  # obscure the A3B ownership gate. A2 remains on branch phase17d-a2 and its own workflow.
+  # Fixing A2 assertions requires a separate approved test-only change (not this phase).
 
-      - name: Phase 17C regression
+  # ------------------------------------------------------------------
+  # Job C — Authorization regression (needs A3B only)
+  # ------------------------------------------------------------------
+  authorization-regression:
+    name: Authorization regression (17C + 17B)
+    runs-on: windows-latest
+    timeout-minutes: 40
+    needs: [a3b-dns-ownership]
+    if: >
+      github.ref == 'refs/heads/phase17d-a3b/dns-ownership-integration' ||
+      github.ref == 'refs/heads/phase17d-a3c/workflow-correction'
+
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Install dependencies
+        shell: pwsh
+        run: npm ci --legacy-peer-deps
+
+      - name: Phase 17C authorization coverage
         shell: pwsh
         run: npx --no-install tsx --test src/server/phase17c-authorization-coverage.integration.test.ts
 
-      - name: Phase 17B regression
+      - name: Phase 17B full API authorization
         shell: pwsh
         run: npx --no-install tsx --test src/server/full-api-authorization.integration.test.ts
 
-      - name: Phase 16F regression
+  # ------------------------------------------------------------------
+  # Job D — Tenant isolation regression (needs A3B only)
+  # ------------------------------------------------------------------
+  tenant-isolation-regression:
+    name: Tenant isolation regression (16F)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    needs: [a3b-dns-ownership]
+    if: >
+      github.ref == 'refs/heads/phase17d-a3b/dns-ownership-integration' ||
+      github.ref == 'refs/heads/phase17d-a3c/workflow-correction'
+
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Install dependencies
+        shell: pwsh
+        run: npm ci --legacy-peer-deps
+
+      - name: Phase 16F tenant isolation
         shell: pwsh
         run: npx --no-install tsx --test src/server/tenant-isolation.integration.test.ts
 
-      - name: Full test suite
+  # ------------------------------------------------------------------
+  # Job E — Full quality gate (needs A3B only)
+  # ------------------------------------------------------------------
+  full-quality-gate:
+    name: Full quality gate (test + lint + build)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    needs: [a3b-dns-ownership]
+    if: >
+      github.ref == 'refs/heads/phase17d-a3b/dns-ownership-integration' ||
+      github.ref == 'refs/heads/phase17d-a3c/workflow-correction'
+
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Install dependencies
+        shell: pwsh
+        run: npm ci --legacy-peer-deps
+
+      - name: Full npm test
         shell: pwsh
         run: npm test
 

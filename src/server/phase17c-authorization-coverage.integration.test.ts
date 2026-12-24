@@ -268,6 +268,35 @@ test('17C authorization coverage — multi-resource two-account matrix', async (
   assert.ok(isDeny((await api('POST', '/admin/backups/trigger', { token: tokenA, body: {} })).status));
 
   // --- Billing ---
+  // Feature-disabled path (PAYMENTS_ENABLED=false): expect 503 FEATURE_DISABLED, no mutation.
+  process.env.PAYMENTS_ENABLED = 'false';
+  {
+    let subIdFeat: number | null = null;
+    try {
+      const sIns = db.prepare(`
+        INSERT INTO subscriptions (user_id, account_id, plan_id, billing_cycle, auto_renew, status, current_period_end)
+        VALUES (?, ?, ?, 'monthly', 1, 'active', datetime('now', '+30 days'))
+      `).run(userB.id, acctB.id, freePlan.id);
+      subIdFeat = Number(sIns.lastInsertRowid);
+    } catch {
+      subIdFeat = null;
+    }
+    if (subIdFeat) {
+      const cancelFeat = await api('POST', `/portal/billing/subscriptions/${subIdFeat}/cancel`, { token: tokenA, body: {} });
+      assert.equal(cancelFeat.status, 503, cancelFeat.raw);
+      assert.equal(cancelFeat.json.code, 'FEATURE_DISABLED');
+      assert.equal(cancelFeat.json.feature, 'PAYMENTS_ENABLED');
+      const rowFeat = db.prepare('SELECT status, auto_renew FROM subscriptions WHERE id = ?').get(subIdFeat) as {
+        status: string;
+        auto_renew: number;
+      };
+      assert.equal(rowFeat.status, 'active');
+      assert.equal(Number(rowFeat.auto_renew), 1);
+    }
+  }
+
+  // Ownership path: enable payments feature only in-process (no live provider required for cancel/toggle).
+  process.env.PAYMENTS_ENABLED = 'true';
   assert.ok(isDeny((await api('GET', '/portal/billing')).status));
   const billA = await api('GET', '/portal/billing', { token: tokenA });
   assert.ok(billA.status === 200 || isDeny(billA.status) || billA.status === 400);
@@ -284,9 +313,11 @@ test('17C authorization coverage — multi-resource two-account matrix', async (
   }
   if (subIdB) {
     const cancelCross = await api('POST', `/portal/billing/subscriptions/${subIdB}/cancel`, { token: tokenA, body: {} });
-    assert.ok(isDeny(cancelCross.status));
+    assert.notEqual(cancelCross.status, 503, 'payments flag on must reach ownership');
+    assert.equal(cancelCross.status, 404, cancelCross.raw);
     const toggleCross = await api('POST', `/portal/billing/subscriptions/${subIdB}/toggle-renew`, { token: tokenA, body: {} });
-    assert.ok(isDeny(toggleCross.status));
+    assert.notEqual(toggleCross.status, 503);
+    assert.equal(toggleCross.status, 404, toggleCross.raw);
     const subRow = db.prepare('SELECT status, auto_renew FROM subscriptions WHERE id = ?').get(subIdB) as {
       status: string;
       auto_renew: number;
@@ -296,6 +327,7 @@ test('17C authorization coverage — multi-resource two-account matrix', async (
   }
   assert.ok(isDeny((await api('GET', '/admin/billing', { token: tokenA })).status));
   assert.ok(isDeny((await api('POST', '/admin/billing/run-renewals', { token: tokenA, body: {} })).status));
+  process.env.PAYMENTS_ENABLED = 'false';
 
   // Webhook with payments disabled — must not look like successful payment processing
   const hook = await api('POST', '/billing/webhook', { body: { id: 'evt-17c', type: 'x' } });

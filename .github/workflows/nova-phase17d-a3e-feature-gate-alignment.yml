@@ -1,0 +1,169 @@
+# Phase 17D-A3G — Feature-gate alignment verification (Windows)
+# Dedicated to branch phase17d-a3e/integration-test-feature-gate-alignment.
+# Local temp DB / localhost only. No deploy, migration, secrets, or remote bindings.
+# No continue-on-error. No || true.
+name: Nova Phase 17D-A3E Feature Gate Alignment
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - phase17d-a3e/integration-test-feature-gate-alignment
+    paths:
+      - 'src/server/phase17c-authorization-coverage.integration.test.ts'
+      - 'src/server/phase17d-a2-dns-isolation-reproduction.integration.test.ts'
+      - 'src/server/phase17d-a3b-dns-ownership.integration.test.ts'
+      - 'src/server/full-api-authorization.integration.test.ts'
+      - 'src/server/tenant-isolation.integration.test.ts'
+      - '.github/workflows/nova-phase17d-a3e-feature-gate-alignment.yml'
+
+concurrency:
+  group: nova-phase17d-a3e-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # ------------------------------------------------------------------
+  # Job A — A3B DNS ownership (required security gate, flag ON + local_store)
+  # ------------------------------------------------------------------
+  a3b-dns-ownership:
+    name: A3B DNS ownership (required)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    if: github.ref == 'refs/heads/phase17d-a3e/integration-test-feature-gate-alignment'
+
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Install dependencies
+        shell: pwsh
+        run: npm ci --legacy-peer-deps
+
+      - name: Phase 17D-A3B DNS ownership integration
+        shell: pwsh
+        run: npx --no-install tsx --test src/server/phase17d-a3b-dns-ownership.integration.test.ts
+
+  # ------------------------------------------------------------------
+  # Job B — A2 feature-gate vs ownership (aligned in A3E)
+  # ------------------------------------------------------------------
+  a2-dns-isolation:
+    name: A2 DNS feature-gate alignment
+    runs-on: windows-latest
+    timeout-minutes: 30
+    needs: [a3b-dns-ownership]
+    if: github.ref == 'refs/heads/phase17d-a3e/integration-test-feature-gate-alignment'
+
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Install dependencies
+        shell: pwsh
+        run: npm ci --legacy-peer-deps
+
+      - name: Phase 17D-A2 DNS isolation (feature disabled + ownership)
+        shell: pwsh
+        run: npx --no-install tsx --test src/server/phase17d-a2-dns-isolation-reproduction.integration.test.ts
+
+  # ------------------------------------------------------------------
+  # Job C — Authorization regression (17C + 17B)
+  # ------------------------------------------------------------------
+  authorization-regression:
+    name: Authorization regression (17C + 17B)
+    runs-on: windows-latest
+    timeout-minutes: 40
+    needs: [a3b-dns-ownership]
+    if: github.ref == 'refs/heads/phase17d-a3e/integration-test-feature-gate-alignment'
+
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Install dependencies
+        shell: pwsh
+        run: npm ci --legacy-peer-deps
+
+      - name: Phase 17C authorization coverage
+        shell: pwsh
+        run: npx --no-install tsx --test src/server/phase17c-authorization-coverage.integration.test.ts
+
+      - name: Phase 17B full API authorization
+        shell: pwsh
+        run: npx --no-install tsx --test src/server/full-api-authorization.integration.test.ts
+
+  # ------------------------------------------------------------------
+  # Job D — Tenant isolation regression (16F)
+  # ------------------------------------------------------------------
+  tenant-isolation-regression:
+    name: Tenant isolation regression (16F)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    needs: [a3b-dns-ownership]
+    if: github.ref == 'refs/heads/phase17d-a3e/integration-test-feature-gate-alignment'
+
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Install dependencies
+        shell: pwsh
+        run: npm ci --legacy-peer-deps
+
+      - name: Phase 16F tenant isolation
+        shell: pwsh
+        run: npx --no-install tsx --test src/server/tenant-isolation.integration.test.ts
+
+  # ------------------------------------------------------------------
+  # Job E — Full quality gate
+  # ------------------------------------------------------------------
+  full-quality-gate:
+    name: Full quality gate (test + lint + build)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    needs: [a3b-dns-ownership]
+    if: github.ref == 'refs/heads/phase17d-a3e/integration-test-feature-gate-alignment'
+
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Install dependencies
+        shell: pwsh
+        run: npm ci --legacy-peer-deps
+
+      - name: Full npm test
+        shell: pwsh
+        run: npm test
+
+      - name: Lint
+        shell: pwsh
+        run: npm run lint
+
+      - name: Build
+        shell: pwsh
+        env:
+          NODE_ENV: production
+        run: npm run build

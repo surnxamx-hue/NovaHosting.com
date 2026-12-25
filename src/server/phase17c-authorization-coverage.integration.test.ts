@@ -345,8 +345,13 @@ test('17C authorization coverage — multi-resource two-account matrix', async (
   }
 
   // --- Node agent ---
+  // Feature gate runs before auth/signature checks (routes.ts requireRuntimeFeature on /agent/*).
+  // With NODE_AGENT_ENABLED=false (this suite default), expect 503 FEATURE_DISABLED — not isDeny.
+  assert.equal(process.env.NODE_AGENT_ENABLED, 'false');
   const hb = await api('POST', '/agent/heartbeat', { body: { node_code: 'nope', status: 'ok' } });
-  assert.ok(isDeny(hb.status) || hb.status === 400 || hb.status === 500);
+  assert.equal(hb.status, 503, hb.raw);
+  assert.equal(hb.json.code, 'FEATURE_DISABLED');
+  assert.equal(hb.json.feature, 'NODE_AGENT_ENABLED');
 
   // --- Admin RBAC sample ---
   for (const ep of ['/admin/overview', '/admin/users', '/admin/hosting', '/admin/settings', '/admin/security']) {

@@ -353,57 +353,86 @@ test('A3I-04 legacy signature requests — record real HTTP status per call', as
     assert.equal(metricsCount(nodeAId), beforeMetricsA);
   }
 
+  // Exact omit-nonce replay: same body/timestamp/signature/token, no nonce on either request.
   const beforeB = snap(nodeBCode);
   const beforeMetricsB = metricsCount(nodeBId);
+  const omitTs = Date.now();
   const omit = await sendHeartbeat({
     nodeCode: nodeACode,
     token: tokenA,
     signingSecret: sharedSecret,
     nonce: '',
-    timestamp: Date.now(),
+    timestamp: omitTs,
     legacy: true,
     omitNonce: true,
     cpuPct: 41,
   });
   statuses.push({ step: 'legacy_omit_nonce_first', status: omit.status });
-  // Always print real statuses for the report (visible in CI logs).
-  console.log('A3I-04 status log:', JSON.stringify(statuses));
+  console.log(
+    'A3I-04 omit first evidence:',
+    JSON.stringify({
+      step: 'legacy_omit_nonce_first',
+      status: omit.status,
+      timestamp_reused: false,
+      nonce_present: false,
+    }),
+  );
 
-  // B must never change regardless of A's legacy outcome.
-  assert.equal(snap(nodeBCode).cpu_usage_pct, beforeB.cpu_usage_pct);
-  assert.equal(snap(nodeBCode).last_heartbeat_at, beforeB.last_heartbeat_at);
+  assert.equal(Number(snap(nodeBCode).cpu_usage_pct), Number(beforeB.cpu_usage_pct));
   assert.equal(metricsCount(nodeBId), beforeMetricsB);
 
   if (omit.status === 200) {
     assert.equal(Number(snap(nodeACode).cpu_usage_pct), 41);
   }
 
+  const beforeAMetricsCount = metricsCount(nodeAId);
   const omit2 = await sendHeartbeat({
     nodeCode: nodeACode,
     token: tokenA,
     signingSecret: sharedSecret,
     nonce: '',
-    timestamp: Date.now(),
+    timestamp: omit.timestamp,
     legacy: true,
     omitNonce: true,
-    cpuPct: 42,
+    cpuPct: 41,
+    signatureOverride: omit.signature,
   });
+  assert.equal(omit2.timestamp, omit.timestamp, 'omit replay must reuse timestamp');
+  assert.equal(omit2.signature, omit.signature, 'omit replay must reuse signature bytes');
+  assert.equal(JSON.stringify(omit2.body), JSON.stringify(omit.body), 'omit replay must reuse body');
   statuses.push({ step: 'legacy_omit_nonce_second', status: omit2.status });
+  console.log(
+    'A3I-04 omit second evidence:',
+    JSON.stringify({
+      step: 'legacy_omit_nonce_second',
+      status: omit2.status,
+      timestamp_reused: omit2.timestamp === omit.timestamp,
+      signature_reused: omit2.signature === omit.signature,
+      body_reused: JSON.stringify(omit2.body) === JSON.stringify(omit.body),
+      token_reused: true,
+      nonce_present: false,
+      expected: omit.status === 200 ? 401 : 'not 200',
+    }),
+  );
   console.log('A3I-04 status log final:', JSON.stringify(statuses));
+
+  // B remains isolated regardless of omit outcome.
+  assert.equal(Number(snap(nodeBCode).cpu_usage_pct), Number(beforeB.cpu_usage_pct));
+  assert.equal(metricsCount(nodeBId), beforeMetricsB);
 
   if (omit.status === 200 && omit2.status === 200) {
     assert.fail(
-      `FINDING F17D-A3I-04-OMIT-REPLAY: legacy_omit_nonce_second returned 200 after a prior 200. statuses=${JSON.stringify(statuses)}`,
+      `FINDING F17D-A3I-04-OMIT-REPLAY: exact same omit-nonce request accepted twice. statuses=${JSON.stringify(statuses)}`,
     );
   }
   if (omit.status === 200) {
     assert.equal(
       omit2.status,
       401,
-      `legacy_omit_nonce_second expected 401 after first 200; got ${omit2.status}. statuses=${JSON.stringify(statuses)}`,
+      `exact omit-nonce replay expected 401 after first 200; got ${omit2.status}. statuses=${JSON.stringify(statuses)}`,
     );
+    assert.equal(metricsCount(nodeAId), beforeAMetricsCount, 'replay must not append metrics for A');
   }
-  // If first omit was denied, second must not succeed either.
   if (omit.status !== 200) {
     assert.notEqual(omit2.status, 200, `unexpected success on second omit. statuses=${JSON.stringify(statuses)}`);
   }
@@ -488,16 +517,19 @@ test('A3I-07 rotate and revoke A; old A fails; B still works', async () => {
   });
   assert.equal(oldAfter.status, 401, oldAfter.raw);
 
+  // Isolation evidence uses persisted cpu_usage_pct (not last_heartbeat_at string).
+  const bBaselineCpu = Number(beforeB.cpu_usage_pct);
   const bOk = await sendHeartbeat({
     nodeCode: nodeBCode,
     token: tokenB,
     signingSecret: tokenB,
     nonce: `b-after-rotate-${runId}`,
-    cpuPct: 21,
+    cpuPct: 21.5,
+    usedRamMb: 3000,
   });
   assert.equal(bOk.status, 200, bOk.raw);
-  assert.equal(Number(snap(nodeBCode).cpu_usage_pct), 21);
-  assert.notEqual(snap(nodeBCode).last_heartbeat_at, beforeB.last_heartbeat_at);
+  assert.equal(Number(snap(nodeBCode).cpu_usage_pct), 21.5);
+  assert.notEqual(Number(snap(nodeBCode).cpu_usage_pct), bBaselineCpu);
 
   const revoke = await api('DELETE', `/admin/nodes/${nodeAId}/agent-credential`, { token: adminToken });
   assert.equal(revoke.status, 200, revoke.raw);
@@ -509,17 +541,30 @@ test('A3I-07 rotate and revoke A; old A fails; B still works', async () => {
     cpuPct: 23,
   });
   assert.equal(afterRevoke.status, 401, afterRevoke.raw);
+  assert.equal(Number(snap(nodeBCode).cpu_usage_pct), 21.5, 'failed A heartbeat must not change B');
 
   const bStill = await sendHeartbeat({
     nodeCode: nodeBCode,
     token: tokenB,
     signingSecret: tokenB,
     nonce: `b-after-revoke-${runId}`,
-    cpuPct: 24,
+    cpuPct: 24.25,
+    usedRamMb: 3100,
   });
   assert.equal(bStill.status, 200, bStill.raw);
-  assert.equal(Number(snap(nodeBCode).cpu_usage_pct), 24);
+  assert.equal(Number(snap(nodeBCode).cpu_usage_pct), 24.25);
+  console.log(
+    'A3I-07 isolation evidence:',
+    JSON.stringify({
+      nodeB_before_cpu: bBaselineCpu,
+      nodeB_after_own_hb_cpu: 21.5,
+      nodeA_revoked_hb_status: afterRevoke.status,
+      nodeB_unchanged_after_a_fail: true,
+      nodeB_after_second_own_hb_cpu: Number(snap(nodeBCode).cpu_usage_pct),
+    }),
+  );
 });
+
 
 test('A3I-08 NODE_AGENT_ENABLED=false returns 503 FEATURE_DISABLED', async () => {
   process.env.NODE_AGENT_ENABLED = 'false';

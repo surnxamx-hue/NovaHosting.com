@@ -1,4 +1,4 @@
-# Phase 17D-A3G — Feature-gate alignment verification (Windows)
+# Phase 17D-A3E/A3I-07 — Feature-gate alignment + two-node agent isolation (Windows)
 # Dedicated to branch phase17d-a3e/integration-test-feature-gate-alignment.
 # Local temp DB / localhost only. No deploy, migration, secrets, or remote bindings.
 # No continue-on-error. No || true.
@@ -15,6 +15,7 @@ on:
       - 'src/server/phase17d-a3b-dns-ownership.integration.test.ts'
       - 'src/server/full-api-authorization.integration.test.ts'
       - 'src/server/tenant-isolation.integration.test.ts'
+      - 'src/server/phase17d-a3i-two-node-agent-isolation.integration.test.ts'
       - '.github/workflows/nova-phase17d-a3e-feature-gate-alignment.yml'
 
 concurrency:
@@ -133,7 +134,33 @@ jobs:
         run: npx --no-install tsx --test src/server/tenant-isolation.integration.test.ts
 
   # ------------------------------------------------------------------
-  # Job E — Full quality gate
+  # Job E — A3I two-node agent isolation (legacy replay + node isolation)
+  # ------------------------------------------------------------------
+  a3i-agent-isolation:
+    name: A3I two-node agent isolation
+    runs-on: windows-latest
+    timeout-minutes: 30
+    needs: [a3b-dns-ownership]
+    if: github.ref == 'refs/heads/phase17d-a3e/integration-test-feature-gate-alignment'
+
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Install dependencies
+        shell: pwsh
+        run: npm ci --legacy-peer-deps
+
+      - name: Phase 17D-A3I two-node agent isolation
+        shell: pwsh
+        run: npx --no-install tsx --test src/server/phase17d-a3i-two-node-agent-isolation.integration.test.ts
+
+  # ------------------------------------------------------------------
+  # Job F — Full quality gate
   # ------------------------------------------------------------------
   full-quality-gate:
     name: Full quality gate (test + lint + build)
